@@ -1,6 +1,34 @@
 # Deploying Neighbor
 
-Two paths. Start with **A** (cheap, simple); move to **B** when you need more than one server.
+Start with **0** to show friends today, **A** for a real always-on server, **B** when you need more than one server.
+
+---
+
+## 0. Share from your own computer, free, in 5 minutes (Cloudflare Quick Tunnel)
+
+Good for a small test group. Your computer must stay on with Docker running.
+
+1. Install once (PowerShell): `winget install --id Cloudflare.cloudflared`, then reopen the terminal.
+2. With the app running (`docker compose up -d`), run:
+   ```powershell
+   cloudflared tunnel --url http://localhost:8080
+   ```
+3. It prints a link like `https://random-words.trycloudflare.com`. Share that. It changes every time you restart the command.
+4. In `.env` keep `DEV_SHOW_ADMIN_OTP=false`. Testers see their own code on screen; your admin code appears only in
+   `docker compose logs api` (look for `DEV OTP`). Anyone with the link can still log in as any *non-admin* number,
+   so share it only with people you trust until real SMS is set up.
+
+Limits: no uptime guarantee, about 200 requests at the same moment, link changes on restart.
+
+## Free always-on server options
+
+- **Oracle Cloud Always Free:** an ARM VM (2 OCPU / 12 GB since June 2026) is free with no time limit. Pick the
+  Mumbai or Hyderabad region and Ubuntu 24.04 (ARM); the Docker image builds for ARM automatically. Card needed for
+  sign-up; free capacity is sometimes unavailable, so retry later if creation fails. Then follow **A** below.
+- **AWS Free plan:** new accounts get up to $200 credit for 6 months; the account closes when it ends unless you
+  upgrade. Use a small EC2 (for example t4g.small) or Lightsail in ap-south-1 and follow **A**.
+- **No domain?** Use `<server-ip-with-dashes>.sslip.io` (for example `13-233-10-5.sslip.io`) as the Caddy site
+  name; it points to your IP and Caddy still gets a free HTTPS certificate.
 
 ---
 

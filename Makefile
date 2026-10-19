@@ -2,7 +2,7 @@
 
 # Local development (needs DATABASE_URL pointing at a PostGIS database)
 run:
-	cd server && DEV_MODE=true COOKIE_SECURE=false WEB_DIR=../web OTP_PEPPER=$${OTP_PEPPER:-dev-pepper-change-me-123456} go run ./cmd/api
+	cd server && DEV_MODE=true DEV_SHOW_ADMIN_OTP=true COOKIE_SECURE=false WEB_DIR=../web OTP_PEPPER=$${OTP_PEPPER:-dev-pepper-change-me-123456} go run ./cmd/api
 
 test:
 	cd server && go vet ./... && go test ./... -count=1

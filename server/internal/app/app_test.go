@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/neighbor-app/server/internal/config"
 	"github.com/neighbor-app/server/internal/db"
@@ -46,7 +47,7 @@ func setup(t *testing.T) (*httptest.Server, func(name string) *tc) {
 		t.Fatal(err)
 	}
 	cfg := config.Config{DatabaseURL: url, DevMode: true, OTPPepper: "test-pepper-0123456789", SMSProvider: "console",
-		WebDir: t.TempDir(), UploadDir: t.TempDir(), AdminPhones: []string{"+919999900001"}}
+		WebDir: t.TempDir(), UploadDir: t.TempDir(), AdminPhones: []string{"+919999900001"}, DevShowAdminOTP: true}
 	a := New(conn, cfg)
 	a.otpIPBurst, a.verifyIPBurst = 1000, 1000
 	srv := httptest.NewServer(a.Routes())
@@ -316,5 +317,47 @@ func TestOTPLimitsAndConcurrentOffers(t *testing.T) {
 	owner.must("POST", "/v1/posts/"+pid+"/actions", map[string]any{"action": "choose", "helper": ids[3]})
 	if code, _ := owner.do("POST", "/v1/posts/"+pid+"/actions", map[string]any{"action": "choose", "helper": ids[4]}); code != 409 {
 		t.Fatal("second choose should conflict")
+	}
+}
+
+// In DEV_MODE a shared test link must not reveal admin login codes.
+func TestDevModeHidesAdminOTP(t *testing.T) {
+	srv, newClient := setup(t) // resets the schema
+	_ = srv
+	ctx := context.Background()
+	conn, err := db.Open(ctx, os.Getenv("TEST_DATABASE_URL"), 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	cfg := config.Config{DatabaseURL: "x", DevMode: true, OTPPepper: "test-pepper-0123456789", SMSProvider: "console",
+		WebDir: t.TempDir(), UploadDir: t.TempDir(), AdminPhones: []string{"+919999900001"}}
+	a := New(conn, cfg)
+	a.otpIPBurst, a.verifyIPBurst = 1000, 1000
+	safe := httptest.NewServer(a.Routes())
+	defer safe.Close()
+	c := newClient("probe")
+	c.srv = safe
+
+	out := c.must("POST", "/v1/auth/otp", map[string]string{"phone": "+919999900001"})
+	if _, leaked := out["devCode"]; leaked || out["devAdmin"] != true {
+		t.Fatalf("admin code leaked in dev mode: %v", out)
+	}
+	out = c.must("POST", "/v1/auth/otp", map[string]string{"phone": "+919000000077"})
+	if _, ok := out["devCode"].(string); !ok {
+		t.Fatalf("normal user should still see the test code: %v", out)
+	}
+	// A user promoted to admin later is protected too.
+	if _, err := conn.Exec(`UPDATE users SET role = 'admin' WHERE phone = '+919000000077'`); err != nil {
+		t.Fatal(err)
+	}
+	c.must("POST", "/v1/auth/verify", map[string]string{"phone": "+919000000077", "code": out["devCode"].(string)})
+	if _, err := conn.Exec(`UPDATE users SET role = 'admin' WHERE phone = '+919000000077'`); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(31 * time.Second) // resend gap
+	out = c.must("POST", "/v1/auth/otp", map[string]string{"phone": "+919000000077"})
+	if _, leaked := out["devCode"]; leaked {
+		t.Fatalf("promoted admin code leaked: %v", out)
 	}
 }

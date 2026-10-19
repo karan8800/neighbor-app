@@ -122,9 +122,25 @@ func (a *App) sendOTP(w http.ResponseWriter, r *http.Request) error {
 	}
 	resp := map[string]any{"ok": true, "phone": phone}
 	if a.cfg.DevMode {
-		resp["devCode"] = code
+		if a.cfg.DevShowAdminOTP || !a.isAdminPhone(ctx, phone) {
+			resp["devCode"] = code
+		} else {
+			resp["devAdmin"] = true // admin codes stay in the server log only
+		}
 	}
 	return ok(w, resp)
+}
+
+// isAdminPhone reports whether this number logs in as an admin (from ADMIN_PHONES or made admin later).
+func (a *App) isAdminPhone(ctx context.Context, phone string) bool {
+	for _, p := range a.cfg.AdminPhones {
+		if p == phone {
+			return true
+		}
+	}
+	var admin bool
+	err := a.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE phone = $1 AND role = 'admin')`, phone).Scan(&admin)
+	return err != nil || admin // on a database error, treat as admin and keep the code hidden
 }
 
 func (a *App) verifyOTP(w http.ResponseWriter, r *http.Request) error {

@@ -23,22 +23,26 @@ type Config struct {
 	MSG91Template  string
 	CookieSecure   bool // Secure flag on cookies (true behind HTTPS)
 	TrustProxy     bool // read the client IP from X-Forwarded-For (only behind a load balancer)
+	// DevShowAdminOTP also shows admin login codes on screen in DEV_MODE. Off by default so a shared
+	// test link can't be used to log in as the admin; admins read their code from the server log.
+	DevShowAdminOTP bool
 }
 
 func Load() (Config, error) {
 	c := Config{
-		Addr:          env("ADDR", ":8080"),
-		DatabaseURL:   env("DATABASE_URL", ""),
-		MaxDBConns:    envInt("DB_MAX_CONNS", 20),
-		DevMode:       env("DEV_MODE", "false") == "true",
-		WebDir:        env("WEB_DIR", "../web"),
-		UploadDir:     env("UPLOAD_DIR", "./uploads"),
-		OTPPepper:     env("OTP_PEPPER", ""),
-		SMSProvider:   env("SMS_PROVIDER", "console"),
-		MSG91AuthKey:  env("MSG91_AUTH_KEY", ""),
-		MSG91Template: env("MSG91_TEMPLATE_ID", ""),
-		CookieSecure:  env("COOKIE_SECURE", "true") == "true",
-		TrustProxy:    env("TRUST_PROXY", "false") == "true",
+		Addr:            env("ADDR", ":8080"),
+		DatabaseURL:     env("DATABASE_URL", ""),
+		MaxDBConns:      envInt("DB_MAX_CONNS", 20),
+		DevMode:         env("DEV_MODE", "false") == "true",
+		WebDir:          env("WEB_DIR", "../web"),
+		UploadDir:       env("UPLOAD_DIR", "./uploads"),
+		OTPPepper:       env("OTP_PEPPER", ""),
+		SMSProvider:     env("SMS_PROVIDER", "console"),
+		MSG91AuthKey:    env("MSG91_AUTH_KEY", ""),
+		MSG91Template:   env("MSG91_TEMPLATE_ID", ""),
+		CookieSecure:    env("COOKIE_SECURE", "true") == "true",
+		TrustProxy:      env("TRUST_PROXY", "false") == "true",
+		DevShowAdminOTP: env("DEV_SHOW_ADMIN_OTP", "false") == "true",
 	}
 	for _, p := range strings.Split(env("ADMIN_PHONES", ""), ",") {
 		if p = strings.TrimSpace(p); p != "" {

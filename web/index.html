@@ -2549,7 +2549,7 @@ function showLogin() {
           if (raw.length < 10) return toast("Enter your 10-digit mobile number");
           const r = await http("POST", "/auth/otp", { phone: raw });
           phone = r.phone || raw;
-          $("#loginHint").textContent = `Code sent to ${phone}.` + (r.devCode ? ` Test mode code: ${r.devCode}` : "");
+          $("#loginHint").textContent = `Code sent to ${phone}.` + (r.devCode ? ` Test mode code: ${r.devCode}` : r.devAdmin ? " Admin number: find the code in the server log (docker compose logs api)." : "");
           toStep("code");
         } else {
           const code = $("#codeIn").value.replace(/\D/g, "");
