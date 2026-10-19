@@ -303,6 +303,15 @@ a.btn{text-decoration:none}
 .pay p{font-size:.92rem;overflow-wrap:anywhere}
 .pay .warn-t{color:var(--warn);font-weight:700}
 .pay .done-t{color:var(--accent);font-weight:700}
+.order-done{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;background:var(--accent);color:var(--accent-ink);font-weight:800;font-size:1.05rem}
+.order-done span{font-size:1.3rem}
+.pay .btn.big{width:100%;padding:13px 14px;font-size:1rem}
+.pay .acts.col{flex-direction:column;align-items:stretch}
+.pay-sticky{position:sticky;bottom:-16px;margin:0 -16px -16px;padding:12px 16px 16px;background:var(--surface);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.pay-sticky .hint{font-size:.85rem;color:var(--muted);text-align:center}
+.pay-sticky .btn.pulse{animation:paypulse 1s ease-in-out 3}
+@keyframes paypulse{50%{transform:scale(1.03);box-shadow:0 0 0 6px color-mix(in srgb,var(--accent) 25%,transparent)}}
+details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .qr-box{align-self:center;background:#ffffff;padding:12px;border-radius:14px;line-height:0}
 .qr-box img,.qr-box canvas{display:block;width:200px;height:200px;max-width:100%}
 .vpa{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:10px 12px;border-radius:12px;background:var(--sunk);font-weight:700;overflow-wrap:anywhere}
@@ -362,6 +371,12 @@ a.btn{text-decoration:none}
 .pp-zoom button{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-size:1.2rem;font-weight:700;color:var(--ink)}
 .pp-hint{position:absolute;left:8px;bottom:8px;right:56px;font-size:.78rem;color:var(--ink);background:color-mix(in srgb,var(--surface) 85%,transparent);padding:4px 8px;border-radius:8px}
 .pp-coords{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.88rem}
+.gps-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--surface));color:var(--accent);font-weight:700;font-size:.98rem}
+.gps-btn[disabled]{opacity:.6}
+.gps-st{font-size:.86rem;color:var(--muted);margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.gps-st b{color:var(--accent)}
+.gps-st .warn{color:var(--food)}
+.linkish{background:none;border:0;padding:0;color:var(--muted);text-decoration:underline;font-size:.86rem;cursor:pointer}
 .pin-row{display:flex;gap:8px;align-items:stretch}
 .pin-row input{flex:1;min-width:0}
 .pin-row .btn{flex:none}
@@ -716,6 +731,39 @@ function composePay(p, pay, conf) {
   return null;
 }
 
+// ---------- current location (GPS) ----------
+// Asks the browser for the device location. Works on https (Render) and on localhost.
+function getGPS() {
+  return new Promise((resolve, reject) => {
+    if (!window.isSecureContext) return reject(new Error("Current location needs a secure (https) link. Open the site with https://"));
+    if (!navigator.geolocation) return reject(new Error("This browser can't share location. Pick your area from the list instead."));
+    navigator.geolocation.getCurrentPosition(
+      pos => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy || 0) }),
+      err => reject(new Error(err.code === 1 ? "Location permission is blocked. Tap the lock icon next to the website address, allow Location, and try again."
+        : err.code === 3 ? "Finding your location took too long. Move near a window or turn on GPS, then try again."
+        : "We couldn't find your location. Turn on GPS / Location on your device and try again.")),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  });
+}
+function nearestPlace(lat, lng) {
+  let best = null;
+  for (const [n, a, b] of PLACES) { const d = km(lat, lng, a, b); if (!best || d < best.d) best = { n, d }; }
+  return best;
+}
+const accText = acc => acc ? (acc < 1000 ? `accurate to about ${acc} m` : `approximate, about ${(acc / 1000).toFixed(1)} km`) : "";
+function pinStatus(targetId) {
+  const el = document.getElementById(targetId + "St"), v = parsePin(document.getElementById(targetId)?.value);
+  if (!el) return;
+  const acc = Number(el.dataset.acc || 0);
+  el.innerHTML = v ? `<span>✓ <b>${esc(el.dataset.label || "Location added")}</b>${acc ? ` · ${accText(acc)}` : ""}</span>${acc > 300 ? `<span class="warn">Not exact. If needed, choose on the map.</span>` : ""}<button type="button" class="linkish" data-act="pin-clear" data-target="${esc(targetId)}">Remove</button>`
+    : `<span>Not added. The cook will see your area only.</span>`;
+}
+// One block used everywhere a delivery spot is asked: big "use my current location" button, a small map link.
+const gpsPinHTML = (id, value = "") => `<input type="hidden" id="${id}" value="${esc(value)}">
+  <button type="button" class="gps-btn" data-act="gps-pin" data-target="${id}">${ic("pin")} Use my current location</button>
+  <div class="gps-st" id="${id}St"></div>
+  <button type="button" class="linkish" style="margin-top:6px" data-act="pick-pin" data-target="${id}">Delivering somewhere else? Choose on map</button>`;
+
 // ---------- geo + money ----------
 function km(a, b, c, d) {
   const t = Math.PI / 180, dLa = (c - a) * t, dLo = (d - b) * t;
@@ -945,7 +993,7 @@ const api = {
                                : http("DELETE", `/posts/${encodeURIComponent(key)}/offer`)),
   cookUpdate: (key, en) => changed(http("POST", `/posts/${encodeURIComponent(key)}/track`, { stage: en.s, note: en.note || "", eta: en.eta || 0, photo: en.img || "" })),
   payUpdate: (key, patch, role) => changed(http("POST", `/posts/${encodeURIComponent(key)}/pay`,
-    role === "payer" ? { role, method: patch.method, ref: patch.ref || "" } : { role, state: patch.state })),
+    role === "payer" ? { role, method: patch.method, ref: patch.ref || "" } : { role, state: patch.state, method: patch.method || "" })),
   rate: (key, r) => action(key, { action: "rate", stars: r.stars }),
   async sendMsg(key, hid, _mid, t) {
     const r = await http("POST", `/posts/${encodeURIComponent(key)}/messages`, { with: hid, body: t });
@@ -1162,7 +1210,7 @@ function askHTML(k) {
       <label class="field"><span>YOU'LL PAY (₹)</span><input id="price" type="number" min="0" max="100000" step="10" value="150" required></label></div>
     <label class="field"><span>NEEDED BY</span><select id="until">${opts(UNTIL)}</select></label>
     <label class="field"><span>DELIVERY LANDMARK</span><input id="landmark" maxlength="140" placeholder="Near Shell petrol pump, Sunrise Apartments, Block B, flat 302"></label>
-    <div class="field"><span>EXACT DELIVERY LOCATION (OPTIONAL)</span><div class="pin-row"><input id="dropPin" inputmode="decimal" aria-label="Exact delivery location" placeholder="12.93521, 77.62448"><button type="button" class="btn sm ghost" data-act="pick-pin" data-target="dropPin">${ic("pin")} Pick on map</button></div></div>
+    <div class="field"><span>EXACT DELIVERY LOCATION (OPTIONAL)</span>${gpsPinHTML("dropPin")}</div>
     <p class="privacy">Your landmark and exact location stay private. They're shared only with the cook you choose, when you accept their offer. Without an exact location, the cook sees your area.</p>`;
   if (k === "rent") fields = `
     <label class="field"><span>WHAT DO YOU NEED</span><input id="title" required maxlength="80" placeholder="Helmet"></label>
@@ -1361,8 +1409,14 @@ function bindAskForm(k) {
     };
     attachCombo(toQ, { near: pickupOf, extras: () => [mapItem("to"), pinItem("to")], onPick: it => it.action ? pickWith("to") : setPoint("to", it) });
     attachCombo(fromQ, { near: () => haveLoc() ? { lat: S.me.lat, lng: S.me.lng } : null,
-      extras: q => [...(normQ(q) ? [] : [{ n: "Use my location", t: S.me.area || "Your area", icon: "pin", action: "me" }]), mapItem("from")],
-      onPick: it => it.action === "me" ? clearFrom() : it.action ? pickWith("from") : setPoint("from", it) });
+      extras: q => [...(normQ(q) ? [] : [{ n: "Use my current location", t: "Exact pickup from your phone's GPS", icon: "pin", action: "gps" },
+        { n: "My area", t: S.me.area || "Your area", icon: "pin", action: "me" }]), mapItem("from")],
+      onPick: it => it.action === "gps" ? useGpsPickup() : it.action === "me" ? clearFrom() : it.action ? pickWith("from") : setPoint("from", it) });
+    const useGpsPickup = async () => {
+      fromQ.value = "Finding your location…";
+      try { const g = await getGPS(); setPoint("from", { n: "My current location", t: accText(g.acc), lat: Math.round(g.lat * 1e5) / 1e5, lng: Math.round(g.lng * 1e5) / 1e5, exact: true }); }
+      catch (err) { fromQ.value = ride.from ? ride.from.n : ""; toast(err.message); }
+    };
     const clearFrom = () => { ride.from = null; fromQ.value = ""; $("#fromClr").hidden = true; bikePrice = null; draw(); };
     $("#fromClr").addEventListener("click", clearFrom);
     $("#toClr").addEventListener("click", () => { ride.to = null; toQ.value = ""; $("#toClr").hidden = true; bikePrice = null; draw(); toQ.focus(); });
@@ -1411,7 +1465,7 @@ function bindAskForm(k) {
       if (!cleanPost("check", d)) return toast("Something in the form looks off. Please check it.");
       const id = newId();
       const ok = await safe(() => api.addPost(id, drop ? { ...d, drop } : d), "create");
-      if (ok !== undefined) { lastPostAt = Date.now(); f.reset(); bikePrice = null; if (k === "bike") { ride = { from: null, to: null }; $("#fareBox").innerHTML = ""; $("#destChip").innerHTML = ""; $("#toClr").hidden = $("#fromClr").hidden = true; } toast("Request sent. Neighbors within 3 km can see it."); }
+      if (ok !== undefined) { lastPostAt = Date.now(); f.reset(); bikePrice = null; if (k === "bike") { ride = { from: null, to: null }; $("#fareBox").innerHTML = ""; $("#destChip").innerHTML = ""; $("#toClr").hidden = $("#fromClr").hidden = true; } if ($("#dropPin")) { $("#dropPin").value = ""; pinStatus("dropPin"); } toast("Request sent. Neighbors within 3 km can see it."); }
     });
   });
 }
@@ -1592,12 +1646,15 @@ function dropEditSheet(key, preset = null) {
   showSheet(`<div class="sh-head" style="--k:var(--food)"><span class="ic-sm">${ic("pin")}</span><div class="mid"><h3>Delivery details</h3><p>${esc(p.title)}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <form class="sh-body" id="dropForm" novalidate style="--k:var(--food)">
       <label class="field"><span>LANDMARK</span><input id="d_lm" maxlength="140" value="${esc(cur?.landmark || "")}" placeholder="Near Shell petrol pump, Block B, flat 302"></label>
-      <div class="field"><span>EXACT LOCATION (OPTIONAL)</span><div class="pin-row"><input id="d_pin" inputmode="decimal" aria-label="Exact location" value="${cur && cur.lat !== null ? esc(cur.lat + ", " + cur.lng) : ""}" placeholder="12.93521, 77.62448"><button type="button" class="btn sm ghost" id="d_pick">${ic("pin")} Pick on map</button></div></div>
+      <div class="field"><span>EXACT LOCATION (OPTIONAL)</span>${gpsPinHTML("d_pin", cur && cur.lat !== null ? cur.lat + ", " + cur.lng : "")}</div>
       <p class="privacy">${p.status === "accepted" ? `This updates what ${esc(nameOf(p.helper))} sees right away.` : "Kept private. Shared only with the cook you choose."}</p>
       <button class="btn full k" type="submit">Save</button>
     </form>`);
   const f = $("#dropForm");
-  $("#d_pick").addEventListener("click", () => {
+  pinStatus("d_pin");
+  // The map opens over this sheet; come back to it with what was typed so far.
+  f.querySelector('[data-act="pick-pin"]').addEventListener("click", e => {
+    e.stopPropagation();
     const landmark = $("#d_lm").value, start = parsePin($("#d_pin").value);
     pinPicker({ title: "Pick the delivery spot", start, maxKm: 10 },
       res => dropEditSheet(key, { landmark, lat: res.lat, lng: res.lng }),
@@ -1768,18 +1825,20 @@ function payHTML(p) {
   const how = pay?.method === "upi" ? "UPI" : "cash";
   if (pay?.state === "confirmed") {
     const fee = me === payee && pay.method === "upi" && pay.fee ? `<p class="muted">Neighbor fee of ₹${pay.fee} added to your dues. See Your earnings on Home.</p>` : "";
-    return `<div class="pay">${head}<p class="done-t">✓ ₹${pay.amount} paid by ${how}, confirmed by ${esc(me === payee ? "you" : nameOf(payee))}</p>${fee}</div>`;
+    return `<div class="pay"><div class="order-done"><span>✅</span>Order completed</div><p class="done-t">₹${pay.amount} paid by ${how}, received by ${esc(me === payee ? "you" : nameOf(payee))}</p>${fee}</div>`;
   }
-  if (pay?.state === "paid") {
-    if (me === payer) return `<div class="pay">${head}<p>You marked ₹${pay.amount} as paid by ${how}${pay.ref ? ` (ref ${esc(pay.ref)})` : ""}. Waiting for ${esc(nameOf(payee))} to confirm.</p></div>`;
-    return `<div class="pay">${head}<p>${esc(nameOf(payer))} says they paid ₹${pay.amount} by ${how}${pay.ref ? ` (ref ${esc(pay.ref)})` : ""}. ${pay.method === "upi" ? "Check your UPI app" : "Check the cash"}, then confirm.</p>
-      <div class="acts"><button class="btn sm" data-act="pay-confirm" data-pid="${pid}" ${w}>Yes, I received it</button><button class="btn sm ghost" data-act="pay-notrecv" data-pid="${pid}" ${w}>Not received</button></div></div>`;
+  // The person receiving the money finishes everything with one tap.
+  if (me === payee) {
+    if (pay?.state === "paid") return `<div class="pay">${head}<p><b>${esc(nameOf(payer))} says they paid ₹${pay.amount} by ${how}</b>${pay.ref ? ` (ref ${esc(pay.ref)})` : ""}. ${pay.method === "upi" ? "Check your UPI app" : "Check the cash"}, then tap below.</p>
+      <div class="acts col"><button class="btn big" data-act="pay-confirm" data-pid="${pid}" ${w}>✓ Payment received · Complete order</button><button class="btn sm ghost" data-act="pay-notrecv" data-pid="${pid}" ${w}>I didn't get it</button></div></div>`;
+    const warn = pay?.state === "notreceived" ? `<p class="warn-t">You marked the last payment as not received.</p>` : "";
+    return `<div class="pay">${head}${warn}<p>${esc(nameOf(payer))} will pay you ₹${p.price}. When the money reaches you, tap one button and the order is complete for both of you.${upiOf(me) ? "" : " Add your UPI ID to your profile so they can pay online."}</p>
+      <div class="acts col">${upiOf(me) ? "" : `<button class="btn sm ghost" data-act="loc">Add UPI ID</button>`}<button class="btn big" data-act="pay-gotupi" data-pid="${pid}" ${w}>✓ Got ₹${p.price} on UPI · Complete order</button><button class="btn big ghost" data-act="pay-gotcash" data-pid="${pid}" ${w}>✓ Got ₹${p.price} in cash · Complete order</button></div></div>`;
   }
-  const warn = pay?.state === "notreceived" ? `<p class="warn-t">${me === payer ? `${esc(nameOf(payee))} hasn't received your last payment. Please check and try again.` : "You marked the last payment as not received."}</p>` : "";
-  if (me === payer) return `<div class="pay">${head}${warn}<p>Pay ${esc(nameOf(payee))} for the ${esc(forWhat(p))}.</p>
+  if (pay?.state === "paid") return `<div class="pay">${head}<p>✓ You paid ₹${pay.amount} by ${how}${pay.ref ? ` (ref ${esc(pay.ref)})` : ""}. Waiting for ${esc(nameOf(payee))} to confirm. The order completes as soon as they do.</p></div>`;
+  const warn = pay?.state === "notreceived" ? `<p class="warn-t">${esc(nameOf(payee))} hasn't received your last payment. Please check and try again.</p>` : "";
+  return `<div class="pay">${head}${warn}<p>Pay ${esc(nameOf(payee))} for the ${esc(forWhat(p))}.</p>
     <div class="acts"><button class="btn sm" data-act="pay-upi" data-pid="${pid}" ${w}>Pay online (UPI)</button><button class="btn sm ghost" data-act="pay-cash" data-pid="${pid}" ${w}>I paid in cash</button></div></div>`;
-  return `<div class="pay">${head}${warn}<p>${esc(nameOf(payer))} will pay you ₹${p.price}.${upiOf(me) ? "" : " Add your UPI ID to your profile so they can pay online."}</p>
-    <div class="acts">${upiOf(me) ? "" : `<button class="btn sm" data-act="loc">Add UPI ID</button>`}<button class="btn sm ghost" data-act="pay-gotcash" data-pid="${pid}" ${w}>I got ₹${p.price} in cash</button></div></div>`;
 }
 function renderQR(el, text) {
   try {
@@ -1801,9 +1860,10 @@ function upiSheet(pid) {
       <p class="muted note">Scan with any UPI app (GPay, PhonePe, Paytm, BHIM). The amount fills in automatically.</p>
       <div class="vpa"><code>${esc(vpa)}</code>${copyBtn(vpa)}</div>
       <a class="btn full ghost" href="${esc(upiLink(vpa, nameOf(payee), p.price, "Neighbor: " + forWhat(p)))}">Open UPI app (on your phone)</a>
-      <form id="paidForm" class="sh-body" style="padding:0" novalidate>
-        <label class="field"><span>UPI REFERENCE / UTR (OPTIONAL)</span><input id="p_ref" maxlength="30" inputmode="numeric" placeholder="12-digit number from your UPI app"></label>
-        <button class="btn full" type="submit">I've paid ₹${p.price}</button>
+      <form id="paidForm" novalidate>
+        <details class="ref"><summary>Add UPI reference number (optional)</summary>
+          <label class="field" style="margin-top:8px"><span>UPI REFERENCE / UTR</span><input id="p_ref" maxlength="30" inputmode="numeric" placeholder="12-digit number from your UPI app"></label></details>
+        <div class="pay-sticky"><span class="hint">Paid in your UPI app? Tap this to close and tell ${esc(nameOf(payee))}.</span><button class="btn full" type="submit" id="paidBtn">✓ I've paid ₹${p.price}</button></div>
       </form>`
     : `<p>${esc(nameOf(payee))} hasn't added a UPI ID yet. Ask them in chat, or pay in cash.</p>
        <button class="btn full ghost" data-act="chat" data-pid="${esc(p.id)}" data-hid="${esc(p.kind === "sell" ? S.me.id : payee)}">${ic("chat")} Ask in chat</button>`;
@@ -1812,6 +1872,9 @@ function upiSheet(pid) {
   if (!vpa) return;
   renderQR($("#qr"), upiLink(vpa, nameOf(payee), p.price, "Neighbor: " + forWhat(p)));
   const f = $("#paidForm");
+  // Coming back from GPay/PhonePe: point at the button that finishes the step.
+  const back = () => { if (document.visibilityState !== "visible") return; const b = $("#paidBtn"); if (!b) return document.removeEventListener("visibilitychange", back); b.scrollIntoView({ block: "end", behavior: "smooth" }); b.classList.remove("pulse"); void b.offsetWidth; b.classList.add("pulse"); };
+  document.addEventListener("visibilitychange", back);
   f.addEventListener("submit", e => {
     e.preventDefault();
     const ref = $("#p_ref").value.replace(/\s+/g, "");
@@ -1868,7 +1931,7 @@ function earningsSheet() {
 function statusPill(p) {
   if (p.status === "accepted" && p.kind === "sell") return `<span class="pill ok">${esc(p.helper === S.me.id ? "You're buying this" : "Sold to " + nameOf(p.helper))}</span>`;
   if (p.status === "accepted") return `<span class="pill ok">${esc(p.helper === S.me.id ? "You said yes" : nameOf(p.helper) + " said yes")}</span>`;
-  if (p.status === "done") return `<span class="pill ok">Done</span>`;
+  if (p.status === "done") return `<span class="pill ok">Order completed</span>`;
   if (p.status === "open" && expired(p)) return `<span class="pill">Expired</span>`;
   return p.by === S.me.id ? `<span class="pill">Waiting for neighbors</span>` : "";
 }
@@ -2447,27 +2510,43 @@ const canDismiss = () => S.mode === "live" && haveLoc() && !!S.me.nick;
 
 function openLocSheet(first = false) {
   const idx = PLACES.findIndex(p => p[0] === S.me.area);
-  const custom = idx < 0 && haveLoc();
+  const custom = idx < 0 && haveLoc(), fromGps = custom && /^Near /.test(S.me.area || "");
   showSheet(`<div class="sh-head"><div class="mid"><h3>${first ? "Hello, Neighbor!" : "Your profile"}</h3><p>${first ? `You'll only see people within ${RADIUS} km` : `Logged in as ${esc(S.me.phone || "")}`}</p></div>${first ? "" : '<button class="x" data-act="close-sheet" aria-label="Close">×</button>'}</div>
     <form class="sh-body" id="locForm" novalidate>
       <label class="field"><span>${S.isAdmin ? "YOUR NAME (ADMIN, CHANGE IT IN THE ADMIN PANEL)" : "YOUR NAME (NEIGHBORS SEE THIS)"}</span><input id="l_nick" required maxlength="30" autocomplete="given-name" value="${esc(S.isAdmin ? S.cfg.adminName : S.me.nick)}" placeholder="e.g. Aman" ${S.isAdmin ? "readonly" : ""}></label>
-      <label class="field"><span>WHERE ARE YOU</span><select id="l_place">${PLACES.map((p, i) => `<option value="${i}" ${i === idx ? "selected" : ""}>${esc(p[0])}</option>`).join("")}
-        <option value="custom" ${custom ? "selected" : ""}>Enter exact location (lat, lng)</option></select></label>
-      <label class="field" id="l_customWrap" ${custom ? "" : "hidden"}><span>LAT, LNG</span><input id="l_custom" inputmode="decimal" placeholder="12.9352, 77.6245" value="${custom ? esc(S.me.lat + ", " + S.me.lng) : ""}"></label>
-      <p class="muted" style="font-size:.85rem">Pick the area closest to you. Live GPS will come in the app version.</p>
+      <div class="field"><span>WHERE ARE YOU</span><button type="button" class="gps-btn" id="l_gps">${ic("pin")} Use my current location</button><div class="gps-st" id="l_gpsSt">${fromGps ? `<span>✓ <b>Saved: ${esc(S.me.area)}</b> (from your current location)</span>` : ""}</div></div>
+      <label class="field"><span>OR PICK YOUR AREA</span><select id="l_place">${PLACES.map((p, i) => `<option value="${i}" ${i === idx ? "selected" : ""}>${esc(p[0])}</option>`).join("")}
+        <option value="gps" ${fromGps ? "selected" : ""} ${fromGps ? "" : "hidden"}>✓ My current location</option>
+        <option value="custom" ${custom && !fromGps ? "selected" : ""}>Enter exact location (lat, lng)</option></select></label>
+      <label class="field" id="l_customWrap" ${custom && !fromGps ? "" : "hidden"}><span>LAT, LNG</span><input id="l_custom" inputmode="decimal" placeholder="12.9352, 77.6245" value="${custom ? esc(S.me.lat + ", " + S.me.lng) : ""}"></label>
+      <p class="muted" style="font-size:.85rem">Your location is rounded to about 100 m, so neighbors never see your exact home.</p>
       <label class="field"><span>UPI ID TO RECEIVE PAYMENTS (OPTIONAL)</span><input id="l_upi" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(S.me.upi)}" placeholder="yourname@okaxis"></label>
       <p class="muted" style="font-size:.82rem">Neighbors who use this page can see your UPI ID so they can pay you. Never share bank passwords, PINs or OTPs. No one from Neighbor will ask for them.</p>
       <button class="btn full" type="submit">${first ? "Get started" : "Save"}</button>
       ${first ? "" : `<button type="button" class="btn full ghost" data-act="logout">Log out (switch account)</button>`}
     </form>`);
   const sel = $("#l_place");
-  sel.addEventListener("change", () => { $("#l_customWrap").hidden = sel.value !== "custom"; });
+  let gps = null; // set when "Use my current location" succeeds
+  sel.addEventListener("change", () => { $("#l_customWrap").hidden = sel.value !== "custom"; gps = null; $("#l_gpsSt").innerHTML = ""; });
+  $("#l_gps").addEventListener("click", e => busy(e.currentTarget, async () => {
+    try {
+      const g = await getGPS();
+      const near = nearestPlace(g.lat, g.lng);
+      // rounded to about 100 m so your exact home isn't shared
+      gps = { lat: Math.round(g.lat * 1000) / 1000, lng: Math.round(g.lng * 1000) / 1000,
+        area: near && near.d <= 3 ? `Near ${near.n}` : `Pin ${g.lat.toFixed(3)}, ${g.lng.toFixed(3)}` };
+      const o = sel.querySelector('option[value="gps"]'); o.hidden = false; sel.value = "gps"; $("#l_customWrap").hidden = true;
+      $("#l_gpsSt").innerHTML = `<span>✓ <b>Found you: ${esc(gps.area)}</b>${g.acc ? ` · ${accText(g.acc)}` : ""}</span>`;
+    } catch (err) { toast(err.message); }
+  }));
   $("#locForm").addEventListener("submit", async e => {
     e.preventDefault();
     const nick = str($("#l_nick").value, 30); if (!nick) { $("#l_nick").focus(); return toast("Enter your name"); }
     if (reservedName(nick)) { $("#l_nick").focus(); return toast("That name is reserved for the admin. Please use your own name."); }
     let area, lat, lng;
-    if (sel.value === "custom") {
+    if (gps) [area, lat, lng] = [gps.area, gps.lat, gps.lng];
+    else if (sel.value === "gps") [area, lat, lng] = [S.me.area, S.me.lat, S.me.lng];
+    else if (sel.value === "custom") {
       const m = $("#l_custom").value.split(",").map(s => Number(s.trim()));
       if (m.length !== 2 || !okLat(m[0]) || !okLng(m[1])) { $("#l_custom").focus(); return toast("Use this format: 12.9352, 77.6245"); }
       // rounded to about 100 m so your exact home isn't shared
@@ -2537,9 +2616,28 @@ document.addEventListener("click", e => {
     });
   }
   if (act === "pick-pin") {
-    const input = document.getElementById(a.dataset.target); if (!input) return;
+    const id = a.dataset.target, input = document.getElementById(id); if (!input) return;
     if (!haveLoc()) return openLocSheet();
-    return pinPicker({ title: "Pick the delivery spot", start: parsePin(input.value), maxKm: 10 }, res => { input.value = `${res.lat}, ${res.lng}`; });
+    return pinPicker({ title: "Pick the delivery spot", start: parsePin(input.value), maxKm: 10 }, res => {
+      const el = document.getElementById(id); if (!el) return;
+      el.value = `${res.lat}, ${res.lng}`;
+      const st = document.getElementById(id + "St"); if (st) { st.dataset.label = "Spot chosen on map"; st.dataset.acc = ""; }
+      pinStatus(id);
+    });
+  }
+  if (act === "pin-clear") { const el = document.getElementById(a.dataset.target); if (el) { el.value = ""; pinStatus(a.dataset.target); } return; }
+  if (act === "gps-pin") {
+    const id = a.dataset.target;
+    return busy(a, async () => {
+      try {
+        const g = await getGPS();
+        if (haveLoc() && km(S.me.lat, S.me.lng, g.lat, g.lng) > 10) return toast("Your current location is more than 10 km from your area. Update your area first (top right).");
+        const el = document.getElementById(id); if (!el) return;
+        el.value = `${Math.round(g.lat * 1e5) / 1e5}, ${Math.round(g.lng * 1e5) / 1e5}`;
+        const st = document.getElementById(id + "St"); if (st) { st.dataset.label = "Current location added"; st.dataset.acc = String(g.acc); }
+        pinStatus(id);
+      } catch (err) { toast(err.message); }
+    });
   }
   if (act === "delivery") return deliverySheet(pid);
   if (!p) return toast(MESSAGES.gone);
@@ -2559,12 +2657,14 @@ document.addEventListener("click", e => {
       closeSheet(); toast(p.kind === "food" ? `Accepted ${nameOf(hid)}'s offer. You'll see each cooking step here.` : `Confirmed with ${nameOf(hid)}`);
     } else if (act === "pay-cash") {
       if (await safe(() => api.payUpdate(pid, { method: "cash", ref: "", at: Date.now() }, "payer"), "pay") !== undefined) toast(`Marked as paid in cash. ${nameOf(payeeOf(p))} will confirm.`);
-    } else if (act === "pay-confirm") {
-      if (await safe(() => api.payUpdate(pid, { state: "confirmed", at: Date.now() }, "payee"), "pay") !== undefined) toast("Payment confirmed. Thank you!");
+    } else if (act === "pay-confirm" || act === "pay-gotupi" || act === "pay-gotcash") {
+      const method = act === "pay-gotupi" ? "upi" : act === "pay-gotcash" ? "cash" : (p.pay?.method || "cash");
+      if (await safe(() => api.payUpdate(pid, { state: "confirmed", method, at: Date.now() }, "payee"), "pay") === undefined) return;
+      const other = payerOf(p);
+      await safe(() => api.sendMsg(pid, p.kind === "sell" ? other : S.me.id, newId(), `Got your ₹${p.price}${method === "upi" ? " on UPI" : " in cash"}. Order completed. Thank you!`), "msg");
+      toast(`✅ Order completed. ₹${p.price} received.`);
     } else if (act === "pay-notrecv") {
       if (await safe(() => api.payUpdate(pid, { state: "notreceived", at: Date.now() }, "payee"), "pay") !== undefined) toast(`${nameOf(payerOf(p))} will see that it hasn't arrived.`);
-    } else if (act === "pay-gotcash") {
-      if (await safe(() => api.payUpdate(pid, { state: "confirmed", method: "cash", at: Date.now() }, "payee"), "pay") !== undefined) toast("Cash payment recorded");
     } else if (act === "withdraw") {
       if (await safe(() => api.offer(pid, null), "withdraw") !== undefined) { closeSheet(); toast(p.kind === "food" ? "Offer withdrawn" : "Withdrawn"); }
     } else if (act === "rate") {
@@ -2617,6 +2717,7 @@ function notifyChanges(prev, next) {
         if (fresh.length) { const h = fresh[0]; return toast(p.kind === "food" ? `${nameOf(h)} offered to cook "${p.title}" for ₹${p.offers[h].price}. Confirm on the Home page.` : `${nameOf(h)} accepted your ${KINDS[p.kind].short.toLowerCase()} request. Confirm on the Home page.`); }
       }
       if (p.kind === "food" && p.by === S.me.id && p.status === "accepted" && o.status === "accepted" && curStage(p) !== curStage(o)) return toast(`Your food: ${stageOf(curStage(p)).label}`);
+      if (p.pay?.state === "confirmed" && o.pay?.state !== "confirmed" && payerOf(p) === S.me.id) return toast(`✅ Order completed. ${nameOf(payeeOf(p))} confirmed your payment of ₹${p.pay.amount}.`);
       if (p.helper === S.me.id && p.status === "accepted" && o.helper !== S.me.id) return toast(p.kind === "food" ? `${nameOf(p.by)} accepted your offer! Tap Update progress as you cook.` : `${nameOf(p.by)} chose you!`);
     }
   } catch (e) { console.warn(e); }

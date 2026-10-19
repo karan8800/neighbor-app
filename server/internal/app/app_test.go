@@ -199,6 +199,9 @@ func TestFoodDealEndToEnd(t *testing.T) {
 	if pay["state"] != "confirmed" || pay["fee"].(float64) != 7 { // 5% of 130 = 6.5 -> 7
 		t.Fatalf("payment wrong: %v", pay)
 	}
+	if st := findPost(feed, pid)["status"]; st != "done" {
+		t.Fatalf("confirming the payment should complete the order, status=%v", st)
+	}
 	if e := feed["earnings"].(map[string]any); e["online"].(float64) != 130 || e["fees"].(float64) != 7 {
 		t.Fatalf("earnings wrong: %v", e)
 	}
@@ -207,8 +210,10 @@ func TestFoodDealEndToEnd(t *testing.T) {
 	}
 	cook.must("POST", "/v1/me/dues", map[string]any{"amount": 7})
 
-	// done + rating only by owner
-	asha.must("POST", "/v1/posts/"+pid+"/actions", map[string]any{"action": "done"})
+	// already completed by the payment; rating only by owner
+	if code, _ := asha.do("POST", "/v1/posts/"+pid+"/actions", map[string]any{"action": "done"}); code != 409 {
+		t.Fatal("order should already be done")
+	}
 	if code, _ := cook.do("POST", "/v1/posts/"+pid+"/actions", map[string]any{"action": "rate", "stars": 5}); code != 403 {
 		t.Fatal("cook must not rate himself")
 	}
@@ -359,5 +364,33 @@ func TestDevModeHidesAdminOTP(t *testing.T) {
 	out = c.must("POST", "/v1/auth/otp", map[string]string{"phone": "+919000000077"})
 	if _, leaked := out["devCode"]; leaked {
 		t.Fatalf("promoted admin code leaked: %v", out)
+	}
+}
+
+// The receiver can confirm money that arrived without the payer pressing "I've paid",
+// and that single confirmation completes the order. Only the receiver can do it.
+func TestReceiverConfirmCompletesOrder(t *testing.T) {
+	_, client := setup(t)
+	owner, helper, admin := client("owner"), client("helper"), client("admin")
+	owner.login("+919876500031", 12.9121, 77.6446, "Neha")
+	helperID := helper.login("+919876500032", 12.9150, 77.6400, "Ravi")
+	admin.login("+919999900001", 12.92, 77.64, "Boss")
+	admin.must("PUT", "/v1/admin/config", map[string]any{"adminName": "Karan", "notice": "", "fee": 10, "adminUpi": "karan@okaxis"})
+
+	pid := owner.must("POST", "/v1/posts", map[string]any{"kind": "rent", "title": "Helmet", "details": "", "price": 60, "dur": "1 day"})["id"].(string)
+	helper.must("PUT", "/v1/posts/"+pid+"/offer", map[string]any{"price": 0, "eta": 0})
+	owner.must("POST", "/v1/posts/"+pid+"/actions", map[string]any{"action": "choose", "helper": helperID})
+
+	if code, _ := owner.do("POST", "/v1/posts/"+pid+"/pay", map[string]any{"role": "payee", "state": "confirmed", "method": "upi"}); code != 403 {
+		t.Fatal("the payer must not confirm receiving money")
+	}
+	helper.must("POST", "/v1/posts/"+pid+"/pay", map[string]any{"role": "payee", "state": "confirmed", "method": "upi"})
+	p := findPost(owner.must("GET", "/v1/feed", nil), pid)
+	pay := p["pay"].(map[string]any)
+	if p["status"] != "done" || pay["state"] != "confirmed" || pay["method"] != "upi" || pay["fee"].(float64) != 6 {
+		t.Fatalf("expected completed order with UPI fee 6, got status=%v pay=%v", p["status"], pay)
+	}
+	if code, out := helper.do("POST", "/v1/posts/"+pid+"/pay", map[string]any{"role": "payee", "state": "confirmed"}); code != 409 || errCode(out) != "paydone" {
+		t.Fatalf("second confirm should be refused: %d %v", code, out)
 	}
 }

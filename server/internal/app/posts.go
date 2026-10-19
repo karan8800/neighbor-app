@@ -489,20 +489,38 @@ func (a *App) pay(w http.ResponseWriter, r *http.Request) error {
 		if u.ID != p.payeeID() {
 			return errf(http.StatusForbidden, "notpayee", "Only the person receiving the money can confirm it.")
 		}
-		switch {
-		case in.State == "confirmed" && !exists: // cash handed over directly
-			_, err = tx.ExecContext(ctx, `INSERT INTO payments (post_id, payer_id, payee_id, method, state, amount, fee, confirmed_at) VALUES ($1, $2, $3, 'cash', 'confirmed', $4, 0, now())`,
-				p.ID, p.payerID(), p.payeeID(), p.Price)
-		case in.State == "confirmed":
+		// The receiver confirming the money is the last step: it also completes the order for both sides.
+		feeFor := func(m string, amt int) (int, error) {
+			if m != "upi" {
+				return 0, nil
+			}
 			cfg, cerr := a.configFresh(ctx)
 			if cerr != nil {
-				return cerr
+				return 0, cerr
 			}
-			fee := 0
-			if method == "upi" {
-				fee = int(math.Round(float64(amount) * cfg.feePctNow() / 100)) // the server decides the fee, never the client
+			return int(math.Round(float64(amt) * cfg.feePctNow() / 100)), nil // the server decides the fee, never the client
+		}
+		switch {
+		case in.State == "confirmed" && !exists: // received without the payer marking it (cash in hand, or UPI they saw arrive)
+			m := in.Method
+			if m != "upi" {
+				m = "cash"
 			}
-			_, err = tx.ExecContext(ctx, `UPDATE payments SET state = 'confirmed', fee = $2, confirmed_at = now(), updated_at = now() WHERE post_id = $1`, p.ID, fee)
+			fee, ferr := feeFor(m, p.Price)
+			if ferr != nil {
+				return ferr
+			}
+			_, err = tx.ExecContext(ctx, `INSERT INTO payments (post_id, payer_id, payee_id, method, state, amount, fee, confirmed_at) VALUES ($1, $2, $3, $4, 'confirmed', $5, $6, now())`,
+				p.ID, p.payerID(), p.payeeID(), m, p.Price, fee)
+		case in.State == "confirmed":
+			if in.Method == "cash" || in.Method == "upi" {
+				method = in.Method // the receiver knows how the money actually arrived
+			}
+			fee, ferr := feeFor(method, amount)
+			if ferr != nil {
+				return ferr
+			}
+			_, err = tx.ExecContext(ctx, `UPDATE payments SET state = 'confirmed', method = $2, fee = $3, confirmed_at = now(), updated_at = now() WHERE post_id = $1`, p.ID, method, fee)
 		case in.State == "notreceived" && exists && state == "paid":
 			_, err = tx.ExecContext(ctx, `UPDATE payments SET state = 'notreceived', updated_at = now() WHERE post_id = $1`, p.ID)
 		default:
@@ -513,6 +531,11 @@ func (a *App) pay(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err != nil {
 		return err
+	}
+	if in.Role == "payee" && in.State == "confirmed" && p.Status == "accepted" {
+		if _, err := tx.ExecContext(ctx, `UPDATE posts SET status = 'done', updated_at = now() WHERE id = $1`, p.ID); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
