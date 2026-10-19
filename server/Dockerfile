@@ -13,7 +13,7 @@ COPY --from=build /out/neighbor-api /app/neighbor-api
 COPY web/ /app/web/
 RUN mkdir -p /app/uploads && chown app /app/uploads
 USER app
-ENV ADDR=:8080 WEB_DIR=/app/web UPLOAD_DIR=/app/uploads
+ENV WEB_DIR=/app/web UPLOAD_DIR=/app/uploads
 EXPOSE 8080
-HEALTHCHECK --interval=15s --timeout=3s --retries=3 CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
+HEALTHCHECK --interval=15s --timeout=3s --retries=3 CMD wget -qO- http://127.0.0.1:${PORT:-8080}/healthz || exit 1
 ENTRYPOINT ["/app/neighbor-api"]

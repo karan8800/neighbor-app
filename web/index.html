@@ -216,6 +216,7 @@ a.btn{text-decoration:none}
 .note{font-size:.83rem;text-align:center}
 .top-r{display:flex;align-items:center;gap:8px;min-width:0;max-width:72%;justify-content:flex-end}
 .top-r .loc{max-width:100%}
+.me{flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--ink);color:var(--bg);font-weight:800;font-size:.95rem;display:grid;place-items:center;padding:0}
 .adm{display:inline-flex;align-items:center;gap:5px;flex:none;padding:7px 11px;border-radius:999px;border:0;background:var(--ink);color:var(--bg);font-weight:700;font-size:.85rem}
 .adm svg.i{width:17px;height:17px}
 .pill.adm-tag{background:var(--ink);color:var(--bg);font-size:.68rem;padding:1px 7px;margin-left:6px;vertical-align:2px;letter-spacing:.04em;text-transform:uppercase}
@@ -370,7 +371,7 @@ a.btn{text-decoration:none}
 <div class="app">
   <header class="top">
     <button class="brand" data-go="home" aria-label="Neighbor home"><span class="ring"></span>neighbor</button>
-    <div class="top-r"><button class="adm" id="admBtn" data-go="admin" hidden></button><button class="loc" id="locBtn" data-act="loc"></button></div>
+    <div class="top-r"><button class="adm" id="admBtn" data-go="admin" hidden></button><button class="loc" id="locBtn" data-act="loc"></button><button class="me" id="meBtn" data-act="me" aria-label="Your account and log out" hidden></button></div>
   </header>
   <div id="banner"></div>
   <main id="view"></main>
@@ -960,6 +961,7 @@ function renderShell() {
   const k = KINDS[S.view] ? S.view : null;
   document.documentElement.style.setProperty("--k", k ? kc(k) : "var(--accent)");
   $("#locBtn").innerHTML = `${ic("pin")}<span>${esc(S.me.area || "Set your area")}</span>`;
+  const mb = $("#meBtn"); mb.hidden = !S.me.phone; mb.textContent = (S.isAdmin ? S.cfg.adminName : S.me.nick || "?").trim().charAt(0).toUpperCase() || "?";
   const ab = $("#admBtn"); ab.hidden = !S.isAdmin; ab.innerHTML = `${ic("shield")}Admin`; if (S.view === "admin") ab.setAttribute("aria-current", "page"); else ab.removeAttribute("aria-current");
   const tabs = [["home","Home","home"],["bike","Bike","bike"],["food","Food","food"],["rent","Rent","rent"],["sell","Market","sell"],["chats","Chats","chat"]];
   const unread = unreadCount();
@@ -2359,7 +2361,7 @@ const canDismiss = () => S.mode === "live" && haveLoc() && !!S.me.nick;
 function openLocSheet(first = false) {
   const idx = PLACES.findIndex(p => p[0] === S.me.area);
   const custom = idx < 0 && haveLoc();
-  showSheet(`<div class="sh-head"><div class="mid"><h3>${first ? "Hello, Neighbor!" : "Your profile"}</h3><p>You'll only see people within ${RADIUS} km</p></div>${first ? "" : '<button class="x" data-act="close-sheet" aria-label="Close">×</button>'}</div>
+  showSheet(`<div class="sh-head"><div class="mid"><h3>${first ? "Hello, Neighbor!" : "Your profile"}</h3><p>${first ? `You'll only see people within ${RADIUS} km` : `Logged in as ${esc(S.me.phone || "")}`}</p></div>${first ? "" : '<button class="x" data-act="close-sheet" aria-label="Close">×</button>'}</div>
     <form class="sh-body" id="locForm" novalidate>
       <label class="field"><span>${S.isAdmin ? "YOUR NAME (ADMIN, CHANGE IT IN THE ADMIN PANEL)" : "YOUR NAME (NEIGHBORS SEE THIS)"}</span><input id="l_nick" required maxlength="30" autocomplete="given-name" value="${esc(S.isAdmin ? S.cfg.adminName : S.me.nick)}" placeholder="e.g. Aman" ${S.isAdmin ? "readonly" : ""}></label>
       <label class="field"><span>WHERE ARE YOU</span><select id="l_place">${PLACES.map((p, i) => `<option value="${i}" ${i === idx ? "selected" : ""}>${esc(p[0])}</option>`).join("")}
@@ -2369,7 +2371,7 @@ function openLocSheet(first = false) {
       <label class="field"><span>UPI ID TO RECEIVE PAYMENTS (OPTIONAL)</span><input id="l_upi" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(S.me.upi)}" placeholder="yourname@okaxis"></label>
       <p class="muted" style="font-size:.82rem">Neighbors who use this page can see your UPI ID so they can pay you. Never share bank passwords, PINs or OTPs. No one from Neighbor will ask for them.</p>
       <button class="btn full" type="submit">${first ? "Get started" : "Save"}</button>
-      ${first ? "" : `<p class="muted" style="font-size:.85rem;text-align:center">Logged in as ${esc(S.me.phone || "")}</p><button type="button" class="btn full ghost" data-act="logout">Log out</button>`}
+      ${first ? "" : `<button type="button" class="btn full ghost" data-act="logout">Log out (switch account)</button>`}
     </form>`);
   const sel = $("#l_place");
   sel.addEventListener("change", () => { $("#l_customWrap").hidden = sel.value !== "custom"; });
@@ -2420,7 +2422,7 @@ document.addEventListener("click", e => {
   const act = a.dataset.act, pid = a.dataset.pid, p = pid ? S.posts.get(pid) : null;
   if (act === "scrim") { if (e.target === a && canDismiss()) closeSheet(); return; }
   if (act === "close-sheet") return closeSheet();
-  if (act === "loc") return openLocSheet();
+  if (act === "loc" || act === "me") return openLocSheet();
   if (act === "reconnect") { loadFeed(); connectWS(); return; }
   if (act === "logout") return logout();
   if (act === "chat") return openChat(pid, a.dataset.hid || undefined);

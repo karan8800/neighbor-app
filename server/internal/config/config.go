@@ -3,6 +3,7 @@ package config
 
 import (
 	"errors"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -30,8 +31,8 @@ type Config struct {
 
 func Load() (Config, error) {
 	c := Config{
-		Addr:            env("ADDR", ":8080"),
-		DatabaseURL:     env("DATABASE_URL", ""),
+		Addr:            env("ADDR", portAddr()),
+		DatabaseURL:     normalizeDBURL(env("DATABASE_URL", "")),
 		MaxDBConns:      envInt("DB_MAX_CONNS", 20),
 		DevMode:         env("DEV_MODE", "false") == "true",
 		WebDir:          env("WEB_DIR", "../web"),
@@ -78,4 +79,36 @@ func envInt(k string, d int) int {
 		return v
 	}
 	return d
+}
+
+// portAddr honours PORT, which hosts like Render and Railway set, when ADDR isn't given.
+func portAddr() string {
+	if p := os.Getenv("PORT"); p != "" {
+		return ":" + p
+	}
+	return ":8080"
+}
+
+// normalizeDBURL makes hosted connection strings (for example Neon) work with lib/pq:
+// it drops the channel_binding option lib/pq doesn't know and switches a "-pooler" host to the
+// direct host, because realtime updates use LISTEN/NOTIFY, which poolers don't support.
+func normalizeDBURL(raw string) string {
+	if !strings.HasPrefix(raw, "postgres://") && !strings.HasPrefix(raw, "postgresql://") {
+		return raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	q := u.Query()
+	q.Del("channel_binding")
+	u.RawQuery = q.Encode()
+	if host := u.Hostname(); strings.Contains(host, "-pooler.") {
+		h := strings.Replace(host, "-pooler.", ".", 1)
+		if port := u.Port(); port != "" {
+			h += ":" + port
+		}
+		u.Host = h
+	}
+	return u.String()
 }

@@ -20,6 +20,25 @@ Good for a small test group. Your computer must stay on with Docker running.
 
 Limits: no uptime guarantee, about 200 requests at the same moment, link changes on restart.
 
+## Free hosted link from GitHub: Render (app) + Neon (database)
+
+No server to manage; you get a fixed link like `https://neighbor-app.onrender.com`.
+
+1. **Neon** (neon.com): sign up with GitHub, create a project (region: Singapore or Mumbai if offered).
+   Copy the connection string. It looks like `postgresql://...neon.tech/neondb?sslmode=require...`.
+   The server removes `channel_binding` and switches `-pooler` hosts to direct automatically.
+2. **Render** (render.com): sign up with GitHub and allow access to the `neighbor-app` repo.
+   New → Web Service → pick the repo → Language **Docker**, Instance type **Free**.
+   Advanced: Dockerfile Path `./server/Dockerfile`, Docker Build Context Directory `.`, Health Check Path `/healthz`.
+3. Environment variables: `DATABASE_URL` (from Neon), `OTP_PEPPER` (40+ random characters),
+   `ADMIN_PHONES=+91...`, `DEV_MODE=true`, `SMS_PROVIDER=console`, `COOKIE_SECURE=true`, `TRUST_PROXY=true`,
+   `DB_MAX_CONNS=5`.
+4. Create. The first build takes a few minutes; then open the `onrender.com` link.
+
+Free-tier limits: the app sleeps after 15 minutes without visitors and takes about a minute to wake;
+uploaded photos are lost when it restarts (Render free has no persistent disk); Neon free has 1 GB storage
+and limited compute hours. Fine for testing with friends, not for a real launch.
+
 ## Free always-on server options
 
 - **Oracle Cloud Always Free:** an ARM VM (2 OCPU / 12 GB since June 2026) is free with no time limit. Pick the
