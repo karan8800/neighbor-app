@@ -183,6 +183,7 @@ details.sellbox form.ask{margin-top:0;border-top:1px solid var(--line);border-ra
 .sh-head p{font-size:.85rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .x{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--bg);display:grid;place-items:center;font-size:1.2rem;flex:none}
 .sh-body{padding:16px;overflow:auto;display:flex;flex-direction:column;gap:14px}
+.sh-body>*{flex-shrink:0}
 .msgs{flex:1;min-height:220px;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:8px;background:var(--bg)}
 .msg{flex-shrink:0;width:fit-content;max-width:78%;min-width:64px;padding:8px 12px;border-radius:16px;background:var(--surface);border:1px solid var(--line);overflow-wrap:break-word;word-break:normal;white-space:pre-wrap;line-height:1.4;align-self:flex-start}
 .msg.me{align-self:flex-end;background:var(--accent);color:var(--accent-ink);border-color:transparent;border-bottom-right-radius:5px}
@@ -348,6 +349,51 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .confirm-box .ch{font-weight:700;display:flex;align-items:center;gap:8px}
 .confirm-box .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .confirm-box .row .mid{flex:1;min-width:150px;font-size:.92rem;line-height:1.35}
+.quick-links{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.quick-links .chip{gap:8px}
+.due-banner{display:flex;align-items:center;gap:12px;margin-top:14px;padding:12px 14px;border-radius:var(--r);border:1.5px solid var(--food);background:color-mix(in srgb,var(--food) 9%,var(--surface));width:100%;text-align:left;color:var(--ink)}
+.due-banner .mid{flex:1;min-width:0}
+.due-banner b{color:var(--food);font-size:1.05rem}
+.due-banner span{display:block;font-size:.85rem;color:var(--muted)}
+.btn.red{background:var(--food);color:#fff}
+.me-btn{position:relative}
+.me-btn.due::after{content:"";position:absolute;top:-2px;right:-2px;width:12px;height:12px;border-radius:50%;background:var(--food);border:2px solid var(--bg)}
+.menu{display:flex;flex-direction:column;gap:8px}
+.menu button{display:flex;align-items:center;gap:12px;width:100%;padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-weight:700;font-size:1rem;text-align:left}
+.menu button .mid{flex:1}
+.menu button small{display:block;font-weight:500;color:var(--muted);font-size:.85rem}
+.menu .red-t{color:var(--food);font-weight:800;font-size:.85rem}
+.hist{display:flex;flex-direction:column;gap:8px}
+.hist-row{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);border-left:4px solid var(--k);background:var(--surface);color:var(--ink);text-align:left}
+.hist-row .ic{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--k);color:var(--surface)}
+.hist-row .t{font-weight:700;line-height:1.25}
+.hist-row .s{font-size:.82rem;color:var(--muted)}
+.hist-row .r{text-align:right;font-weight:800}
+.fee-due{display:inline-block;margin-top:5px;font-size:.78rem;font-weight:800;color:#fff;background:var(--food);border-radius:999px;padding:2px 9px}
+.bill{border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.bill-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:14px;background:color-mix(in srgb,var(--k) 10%,var(--surface));border-bottom:1px dashed var(--line)}
+.bill-h b{font-size:1.05rem}
+.bill-h small{display:block;color:var(--muted);font-size:.82rem}
+.bill-row{display:flex;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:.93rem}
+.bill-row:last-child{border-bottom:0}
+.bill-row .l{color:var(--muted)}
+.bill-row .v{text-align:right;font-weight:600}
+.bill-row .v small{display:block;font-weight:500;color:var(--muted);font-size:.8rem}
+.bill-row.tot{font-size:1.05rem;font-weight:800;background:var(--sunk)}
+.bill-fee{margin-top:12px;border:1.5px solid var(--food);background:color-mix(in srgb,var(--food) 8%,var(--surface));border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.bill-fee .fee-row{display:flex;justify-content:space-between;font-weight:800;color:var(--food)}
+.bill-fee.ok{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--surface))}
+.bill-fee.ok .fee-row{color:var(--accent)}
+.plink{background:none;border:0;padding:0;color:var(--accent);font-weight:700;text-decoration:underline;cursor:pointer;font-size:inherit}
+.prof-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.prof-stats div{border:1px solid var(--line);border-radius:12px;padding:10px}
+.prof-stats b{display:block;font-size:1.2rem}
+.prof-stats span{font-size:.82rem;color:var(--muted)}
+.help-mail{display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--sunk);flex-wrap:wrap}
+.help-mail code{flex:1;min-width:0;overflow-wrap:anywhere;font-size:.95rem}
+.faq details{border-bottom:1px solid var(--line);padding:10px 0}
+.faq summary{font-weight:700;cursor:pointer}
+.faq p{color:var(--muted);font-size:.92rem;margin-top:6px}
 .earn{display:flex;align-items:center;gap:12px;margin-top:14px;padding:12px 14px;border-radius:var(--r);background:var(--surface);border:1px solid var(--line);width:100%;text-align:left}
 .earn .mid{flex:1;min-width:0}
 .earn b{font-family:var(--display);font-size:1.2rem}
@@ -1038,7 +1084,7 @@ function renderShell() {
   const k = KINDS[S.view] ? S.view : null;
   document.documentElement.style.setProperty("--k", k ? kc(k) : "var(--accent)");
   $("#locBtn").innerHTML = `${ic("pin")}<span>${esc(S.me.area || "Set your area")}</span>`;
-  const mb = $("#meBtn"); mb.hidden = !S.me.phone; mb.textContent = (S.isAdmin ? S.cfg.adminName : S.me.nick || "?").trim().charAt(0).toUpperCase() || "?";
+  const mb = $("#meBtn"); mb.hidden = !S.me.phone; mb.classList.toggle("due", feeDue() > 0); mb.textContent = (S.isAdmin ? S.cfg.adminName : S.me.nick || "?").trim().charAt(0).toUpperCase() || "?";
   const ab = $("#admBtn"); ab.hidden = !S.isAdmin; ab.innerHTML = `${ic("shield")}Admin`; if (S.view === "admin") ab.setAttribute("aria-current", "page"); else ab.removeAttribute("aria-current");
   const tabs = [["home","Home","home"],["bike","Bike","bike"],["food","Food","food"],["rent","Rent","rent"],["sell","Market","sell"],["chats","Chats","chat"]];
   const unread = unreadCount();
@@ -1077,7 +1123,8 @@ function renderView() {
 function homeHTML() {
   return `
   <section class="hello"><h1>Hello, ${S.me.nick ? esc(S.me.nick) : "Neighbor"}</h1>
-    <p>Everyone within ${RADIUS} km can ask for help here, and offer it. Get things done and make friends along the way.</p></section>
+    <p>Everyone within ${RADIUS} km can ask for help here, and offer it. Get things done and make friends along the way.</p>
+    <div class="quick-links"><button class="chip" data-act="history">🧾 Order history</button><button class="chip" data-act="help">❓ Help</button></div></section>
   <div id="notice"></div><div id="earnSlot"></div>
   <section id="today" aria-label="What people posted today"></section>
   <section class="radar" aria-label="Requests within 3 km">
@@ -1091,7 +1138,7 @@ function homeHTML() {
   <h2>Happening nearby</h2><div class="list" id="feed"></div>`;
 }
 function refreshHome() {
-  $("#earnSlot").innerHTML = S.mode === "loading" ? "" : earningsCard();
+  $("#earnSlot").innerHTML = S.mode === "loading" ? "" : dueBanner() + earningsCard();
   $("#today").innerHTML = S.mode === "loading" ? "" : todayHTML();
   $("#notice").innerHTML = S.cfg.notice ? `<div class="notice">${ic("shield")}<div><b>From ${esc(S.cfg.adminName)} (Admin)</b><p>${esc(S.cfg.notice)}</p></div></div>` : "";
   const all = visibleOthers().filter(p => p.status === "open");
@@ -1902,7 +1949,11 @@ function feeSheet(pid) {
   const p = S.posts.get(pid), pay = p?.pay;
   if (!p || !pay || pay.state !== "confirmed" || payeeOf(p) !== S.me.id || !pay.fee) return toast("There's no app fee on this order.");
   if (pay.feePaid) return toast("Already paid. Thank you!");
-  const vpa = S.cfg.adminUpi, note = "Neighbor app fee: " + forWhat(p);
+  return feeSheetFor({ pid, amount: pay.amount, fee: pay.fee, label: forWhat(p) });
+}
+function feeSheetFor({ pid, amount, fee, label, after }) {
+  const pay = { amount, fee };
+  const vpa = S.cfg.adminUpi, note = "Neighbor app fee: " + label;
   const body = vpa ? `
       <div class="breakdown num"><div><span>Order amount</span><span>₹${pay.amount}</span></div><div class="tot"><span>App fee to pay</span><span>₹${pay.fee}</span></div></div>
       <div class="qr-box"><div id="qrFeeOne"></div></div>
@@ -1915,7 +1966,7 @@ function feeSheet(pid) {
         <div class="pay-sticky"><span class="hint">Paid? Tap this so ${esc(S.cfg.adminName)} can see it.</span><button class="btn full" type="submit" id="feePaidBtn">✓ I've paid ₹${pay.fee}</button></div>
       </form>`
     : `<p>The admin hasn't added a UPI ID for app fees yet. You can pay later from this order card.</p>`;
-  showSheet(`<div class="sh-head"><div class="mid"><h3>Pay app fee</h3><p>₹${pay.fee} for the ${esc(forWhat(p))}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+  showSheet(`<div class="sh-head"><div class="mid"><h3>Pay app fee</h3><p>₹${pay.fee} for the ${esc(label)}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body">${body}</div>`);
   if (!vpa) return;
   renderQR($("#qrFeeOne"), upiLink(vpa, S.cfg.adminName, pay.fee, note));
@@ -1928,9 +1979,124 @@ function feeSheet(pid) {
     if (ref && !/^[A-Za-z0-9]{6,30}$/.test(ref)) return toast("The reference should be letters and numbers only");
     busy(f.querySelector("button[type=submit]"), async () => {
       if (await safe(() => changed(http("POST", `/posts/${encodeURIComponent(pid)}/fee`, { ref })), "fee") === undefined) return;
-      closeSheet(); toast(`Thank you! ${S.cfg.adminName} will see your ₹${pay.fee} app fee.`);
+      closeSheet(); toast(`Thank you! ${S.cfg.adminName} will see your ₹${pay.fee} app fee.`); if (after) after();
     });
   });
+}
+// ---------- account menu, order history, bill, profiles, help ----------
+const HELP_EMAIL = "karanshrivastav359@gmail.com";
+let HIST = [];
+const feeDue = () => { const e = S.earn; return e ? Math.max(0, e.fees - e.claimed) : 0; };
+const fmtDT = ms => { try { return ms ? new Date(ms).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : ""; } catch { return ""; } };
+const orderNo = id => "#" + String(id || "").slice(-6).toUpperCase();
+const histTitle = it => it.kind === "bike" ? `Ride to ${it.toName || "destination"}` : it.kind === "rent" ? `${it.title} (rent)` : it.title;
+const ROLE = {
+  bike: { by: "Ride asked by", helper: "Ride given by", done: "Ride completed" },
+  food: { by: "Ordered by", helper: "Cooked & delivered by", done: "Delivered" },
+  rent: { by: "Asked by", helper: "Lent by", done: "Completed" },
+  sell: { by: "Sold by", helper: "Bought by", done: "Completed" }
+};
+const plink = (p, me) => `<button class="plink" data-act="person" data-uid="${esc(p.id)}">${esc(p.id === me ? "You" : p.name || "Neighbor")}</button>`;
+function dueBanner() {
+  const due = feeDue(); if (!due) return "";
+  return `<button class="due-banner" data-act="history"><span style="font-size:1.4rem">⚠️</span><div class="mid"><b class="num">App fee pending: ₹${due}</b><span>${S.cfg.adminUpi ? `${feeNow()}%` : "Your"} commission on completed online orders. Tap to see the orders and pay now.</span></div><span class="btn sm red">Pay now</span></button>`;
+}
+function accountSheet() {
+  const due = feeDue();
+  showSheet(`<div class="sh-head"><div class="mid"><h3>${esc(S.isAdmin ? S.cfg.adminName : S.me.nick || "Your account")}</h3><p>${esc(S.me.phone || "")} · ${esc(S.me.area || "Area not set")}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body"><div class="menu">
+      <button data-act="history"><span>🧾</span><span class="mid">Order history<small>Bills for every order you made or delivered</small></span>${due ? `<span class="red-t num">₹${due} due</span>` : ""}</button>
+      <button data-act="help"><span>❓</span><span class="mid">Help & contact<small>Questions, problems, write to us</small></span></button>
+      <button data-act="loc"><span>✏️</span><span class="mid">Edit profile<small>Name, location, UPI ID</small></span></button>
+      <button data-act="logout"><span>↩️</span><span class="mid">Log out<small>Switch to another account</small></span></button>
+    </div></div>`);
+}
+async function historySheet() {
+  showSheet(`<div class="sh-head"><div class="mid"><h3>Order history</h3><p>Every order you made or delivered</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" id="histBody"><div class="sys">Loading your orders…</div></div>`);
+  let r;
+  try { r = await http("GET", "/me/history"); } catch (e) { const b = $("#histBody"); if (b) b.innerHTML = `<div class="empty"><b>Couldn't load your history</b>${esc(e.serverMessage || "Check your internet and try again.")}</div>`; return; }
+  HIST = (Array.isArray(r?.items) ? r.items : []).filter(it => it && KINDS[it.kind] && okId(it.by?.id) && okId(it.helper?.id));
+  const b = $("#histBody"); if (!b) return;
+  if (!HIST.length) { b.innerHTML = emptyHTML("No orders yet", "When you order something or help a neighbor, the bill shows up here."); return; }
+  const unpaid = HIST.filter(it => it.pay?.fee > 0 && !it.pay.feePaid);
+  b.innerHTML = (unpaid.length ? `<div class="bill-fee"><div class="fee-row"><span>App fee not paid on ${unpaid.length} ${unpaid.length === 1 ? "order" : "orders"}</span><span class="num">₹${unpaid.reduce((t, it) => t + it.pay.fee, 0)}</span></div><p class="muted" style="font-size:.88rem">Tap "Pay now" on each order below.</p></div>` : "")
+    + `<div class="hist">${HIST.map((it, i) => {
+      const me = S.me.id, iOrdered = it.by.id === me, other = iOrdered ? it.helper : it.by;
+      const role = it.kind === "sell" ? (iOrdered ? "You sold" : "You bought") : iOrdered ? "You ordered" : it.kind === "bike" ? "You gave the ride" : it.kind === "food" ? "You cooked" : "You lent";
+      const feeDueHere = it.pay?.fee > 0 && !it.pay.feePaid;
+      return `<button class="hist-row" data-act="bill" data-i="${i}" style="--k:${kc(it.kind)}"><span class="ic">${ic(it.kind)}</span>
+        <span><span class="t">${esc(histTitle(it))}</span><span class="s" style="display:block">${role} · with ${esc(other.name)} · ${esc(fmtDT(it.doneAt || it.dealAt || it.createdAt))}</span>
+          ${it.status === "done" ? "" : `<span class="s" style="display:block;color:var(--warn)">In progress</span>`}
+          ${feeDueHere ? `<span class="fee-due num">App fee ₹${it.pay.fee} · Pay now</span>` : ""}</span>
+        <span class="r num">₹${it.price}</span></button>`;
+    }).join("")}</div>`;
+}
+function billSheet(i) {
+  const it = HIST[i]; if (!it) return;
+  const me = S.me.id, R = ROLE[it.kind] || ROLE.food, pay = it.pay;
+  const payer = it.kind === "sell" ? it.helper : it.by, payee = it.kind === "sell" ? it.by : it.helper;
+  const row = (l, v, sub = "") => `<div class="bill-row"><span class="l">${l}</span><span class="v">${v}${sub ? `<small>${sub}</small>` : ""}</span></div>`;
+  const payRow = pay ? row("Payment", pay.state === "confirmed" ? `✓ Paid by ${pay.method === "upi" ? "UPI" : "cash"}` : pay.state === "paid" ? "Marked paid, waiting" : "Not received",
+      [pay.confirmedAt ? `Received ${fmtDT(pay.confirmedAt)}` : pay.paidAt ? `Paid ${fmtDT(pay.paidAt)}` : "", pay.ref ? `Ref ${esc(pay.ref)}` : ""].filter(Boolean).join(" · "))
+    : row("Payment", it.price > 0 ? "Not paid yet" : "Free");
+  let fee = "";
+  if (pay && pay.fee > 0) {
+    const pct = Math.round(pay.fee / Math.max(1, pay.amount) * 1000) / 10;
+    fee = pay.feePaid
+      ? `<div class="bill-fee ok"><div class="fee-row"><span>App fee (${pct}% of ₹${pay.amount})</span><span class="num">₹${pay.fee}</span></div><p class="muted" style="font-size:.88rem">✓ Paid to ${esc(S.cfg.adminName)} ${esc(fmtDT(pay.feePaidAt))}</p></div>`
+      : `<div class="bill-fee"><div class="fee-row"><span>App fee (${pct}% of ₹${pay.amount})</span><span class="num">₹${pay.fee}</span></div><p style="font-size:.88rem;color:var(--food);font-weight:700">Not paid yet. You promised this to the app for this order.</p>
+          <button class="btn full red" data-act="hist-fee" data-i="${i}">Pay now ₹${pay.fee}</button></div>`;
+  }
+  const subject = encodeURIComponent(`Problem with order ${orderNo(it.id)}`);
+  showSheet(`<div class="sh-head" style="--k:${kc(it.kind)}"><span class="ic-sm">${ic(it.kind)}</span><div class="mid"><h3>Order ${orderNo(it.id)}</h3><p>${KINDS[it.kind].label}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" style="--k:${kc(it.kind)}">
+      <div class="bill"><div class="bill-h"><div><b>${esc(histTitle(it))}</b><small>${esc(it.area || "")}</small></div><span class="pill ${it.status === "done" ? "ok" : ""}">${it.status === "done" ? "Order completed" : "In progress"}</span></div>
+        ${row(R.by, plink(it.by, me), fmtDT(it.createdAt))}
+        ${row(R.helper, plink(it.helper, me), it.dealAt ? `Accepted ${fmtDT(it.dealAt)}` : "")}
+        ${row(R.done, it.deliveredAt || it.doneAt ? esc(fmtDT(it.deliveredAt || it.doneAt)) : "Not yet")}
+        ${payRow}
+        ${it.rating ? row("Rating", "★".repeat(it.rating) + "☆".repeat(5 - it.rating)) : ""}
+        <div class="bill-row tot"><span>Amount ${payer.id === me ? "you paid" : payee.id === me ? "you received" : ""}</span><span class="num">₹${pay ? pay.amount : it.price}</span></div>
+      </div>
+      ${fee}
+      <a class="btn full ghost" href="mailto:${HELP_EMAIL}?subject=${subject}">Report a problem with this order</a>
+      <button class="btn full ghost" data-act="history">← All orders</button>
+    </div>`);
+}
+async function personSheet(uid) {
+  if (!okId(uid)) return;
+  showSheet(`<div class="sh-head"><div class="mid"><h3>Profile</h3><p>Loading…</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div><div class="sh-body" id="profBody"></div>`);
+  let p;
+  try { p = await http("GET", `/people/${encodeURIComponent(uid)}`); } catch (e) { closeSheet(); return toast(e.status === 404 ? "This profile isn't available." : e.serverMessage || "Couldn't load the profile."); }
+  const helped = p.helped && typeof p.helped === "object" ? p.helped : {};
+  const word = { bike: "rides given", food: "meals cooked", rent: "things lent", sell: "things bought" };
+  const stats = Object.keys(word).filter(k => helped[k]?.n).map(k => `<div><b class="num">${Math.round(numIn(helped[k].n, 0, 1e6, 0))}${helped[k].avg ? ` · ★${Number(helped[k].avg).toFixed(1)}` : ""}</b><span>${word[k]}</span></div>`).join("");
+  showSheet(`<div class="sh-head">${av(uid)}<div class="mid"><h3>${esc(str(p.name, 30) || "Neighbor")}${p.isAdmin ? ' <span class="pill adm-tag">Admin</span>' : ""}</h3><p>${esc(str(p.area, 60) || "")}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body">
+      <div class="prof-stats">${stats}<div><b class="num">${Math.round(numIn(p.ordersDone, 0, 1e6, 0))}</b><span>orders completed</span></div><div><b>${esc(new Date(p.joinedAt || Date.now()).toLocaleDateString("en-IN", { month: "short", year: "numeric" }))}</b><span>member since</span></div></div>
+      <p class="muted" style="font-size:.85rem">You can see this profile because you've ordered from or helped each other. Phone numbers stay private.</p>
+      <button class="btn full ghost" data-act="history">← Order history</button>
+    </div>`);
+}
+function helpSheet() {
+  const mail = `mailto:${HELP_EMAIL}?subject=${encodeURIComponent("Neighbor help")}&body=${encodeURIComponent(`My number: ${S.me.phone || ""}\n\nMy question:\n`)}`;
+  showSheet(`<div class="sh-head"><div class="mid"><h3>Help & contact</h3><p>We're here to help</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body">
+      <h4>Contact us</h4>
+      <div class="help-mail"><span>✉️</span><code>${HELP_EMAIL}</code>${copyBtn(HELP_EMAIL)}</div>
+      <a class="btn full" href="${esc(mail)}">Write an email</a>
+      <p class="muted" style="font-size:.85rem">Tell us your phone number and the order number (from Order history) so we can help faster.</p>
+      <h4>Common questions</h4>
+      <div class="faq">
+        <details><summary>How do I pay?</summary><p>After the neighbor accepts, pay by UPI (scan the QR or open your UPI app) or in cash. Then tap "I've paid". The person who receives the money taps "Payment received" and the order is completed.</p></details>
+        <details><summary>What is the app fee?</summary><p>When you earn money on Neighbor through an online (UPI) payment, ${S.cfg.adminUpi ? feeNow() + "%" : "a small part"} of it is the app fee. Pay it from the order card or from Order history. Cash orders have no app fee.</p></details>
+        <details><summary>Why can't I chat anymore?</summary><p>Chat closes when the order is completed, or when the request went to someone else. Your old messages stay readable.</p></details>
+        <details><summary>Is my location shared?</summary><p>Only your area, rounded to about 100 m. Your exact delivery spot is shared only with the person you choose, after you accept them.</p></details>
+        <details><summary>Something went wrong with an order</summary><p>Open Order history, tap the order and use "Report a problem with this order". Never share your UPI PIN or OTP with anyone.</p></details>
+      </div>
+      <button class="btn full ghost" data-act="history">🧾 Order history</button>
+    </div>`);
 }
 // money a person earned as the receiver, and the Neighbor fee they owe on online payments
 function earningsOf(uid) {
@@ -2649,7 +2815,13 @@ document.addEventListener("click", e => {
   const act = a.dataset.act, pid = a.dataset.pid, p = pid ? S.posts.get(pid) : null;
   if (act === "scrim") { if (e.target === a && canDismiss()) closeSheet(); return; }
   if (act === "close-sheet") return closeSheet();
-  if (act === "loc" || act === "me") return openLocSheet();
+  if (act === "loc") return openLocSheet();
+  if (act === "me") return accountSheet();
+  if (act === "history") return historySheet();
+  if (act === "help") return helpSheet();
+  if (act === "bill") return billSheet(Number(a.dataset.i));
+  if (act === "person") return personSheet(a.dataset.uid);
+  if (act === "hist-fee") { const it = HIST[Number(a.dataset.i)]; if (!it) return; return feeSheetFor({ pid: it.id, amount: it.pay.amount, fee: it.pay.fee, label: histTitle(it), after: () => historySheet() }); }
   if (act === "reconnect") { loadFeed(); connectWS(); return; }
   if (act === "logout") return logout();
   if (act === "chat") return openChat(pid, a.dataset.hid || undefined);

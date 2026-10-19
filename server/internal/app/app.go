@@ -105,6 +105,8 @@ func (a *App) Routes() http.Handler {
 			r.Get("/me", h(a.getMe))
 			r.Patch("/me", h(a.updateMe))
 			r.Post("/me/dues", h(a.claimDues))
+			r.Get("/me/history", h(a.history))
+			r.Get("/people/{id}", h(a.person))
 			r.Get("/feed", h(a.feed))
 			r.Get("/ws", a.serveWS)
 

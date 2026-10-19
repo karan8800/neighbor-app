@@ -421,6 +421,30 @@ func TestReceiverConfirmCompletesOrder(t *testing.T) {
 	if e := feed["earnings"].(map[string]any); e["claimed"].(float64) != 6 {
 		t.Fatalf("dues not updated: %v", e)
 	}
+	// order history: both sides see the deal; only the earner sees the app fee
+	hh := helper.must("GET", "/v1/me/history", nil)["items"].([]any)
+	if len(hh) != 1 {
+		t.Fatalf("helper history: %v", hh)
+	}
+	h0 := hh[0].(map[string]any)
+	hp := h0["pay"].(map[string]any)
+	if h0["status"] != "done" || h0["doneAt"] == nil || hp["fee"].(float64) != 6 || hp["feePaid"] != true || h0["by"].(map[string]any)["name"] != "Neha" {
+		t.Fatalf("helper history item wrong: %v", h0)
+	}
+	oh := owner.must("GET", "/v1/me/history", nil)["items"].([]any)
+	if op := oh[0].(map[string]any)["pay"].(map[string]any); op["fee"] != nil {
+		t.Fatalf("payer must not see the earner's app fee: %v", op)
+	}
+	// profiles: open for people you've dealt with, hidden from strangers
+	prof := owner.must("GET", "/v1/people/"+helperID, nil)
+	if prof["name"] != "Ravi" || prof["helped"].(map[string]any)["rent"].(map[string]any)["n"].(float64) != 1 {
+		t.Fatalf("profile wrong: %v", prof)
+	}
+	stranger := client("stranger")
+	stranger.login("+919876500039", 12.9121, 77.6446, "Zoya")
+	if code, _ := stranger.do("GET", "/v1/people/"+helperID, nil); code != 404 {
+		t.Fatal("stranger should not see this profile")
+	}
 	ov := admin.must("GET", "/v1/admin/overview", nil)
 	fl := ov["fees"].([]any)
 	if len(fl) != 1 || fl[0].(map[string]any)["paid"] != true || fl[0].(map[string]any)["fee"].(float64) != 6 {

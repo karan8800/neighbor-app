@@ -215,7 +215,7 @@ func (a *App) postAction(w http.ResponseWriter, r *http.Request) error {
 		if p.Status != "accepted" {
 			return conflict("state", "Only a confirmed deal can be marked done.")
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE posts SET status = 'done', updated_at = now() WHERE id = $1`, p.ID)
+		_, err = tx.ExecContext(ctx, `UPDATE posts SET status = 'done', done_at = now(), updated_at = now() WHERE id = $1`, p.ID)
 	case "reopen":
 		if p.Status != "accepted" {
 			return conflict("state", "Only a confirmed deal can be reopened.")
@@ -533,7 +533,7 @@ func (a *App) pay(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if in.Role == "payee" && in.State == "confirmed" && p.Status == "accepted" {
-		if _, err := tx.ExecContext(ctx, `UPDATE posts SET status = 'done', updated_at = now() WHERE id = $1`, p.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE posts SET status = 'done', done_at = now(), updated_at = now() WHERE id = $1`, p.ID); err != nil {
 			return err
 		}
 		// last line of the chat, from the person who received the money
