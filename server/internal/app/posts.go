@@ -536,10 +536,73 @@ func (a *App) pay(w http.ResponseWriter, r *http.Request) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE posts SET status = 'done', updated_at = now() WHERE id = $1`, p.ID); err != nil {
 			return err
 		}
+		// last line of the chat, from the person who received the money
+		if _, err := tx.ExecContext(ctx, `INSERT INTO messages (post_id, helper_id, sender_id, body) VALUES ($1, $2, $3, $4)`,
+			p.ID, p.HelperID.Int64, u.ID, fmt.Sprintf("✅ Payment of ₹%d received. Order completed. Thank you!", p.Price)); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	a.changed(context.WithoutCancel(ctx), p.ID, p.PublicID, false)
+	return ok(w, nil)
+}
+
+// payFee records that the earner paid the app fee for one completed order to the admin's UPI ID.
+// The admin still checks their UPI app and confirms it in the admin panel.
+func (a *App) payFee(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Ref string `json:"ref"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	ref := strings.ReplaceAll(in.Ref, " ", "")
+	if !refRe.MatchString(ref) {
+		return badRequest("The reference should be letters and numbers only.")
+	}
+	ctx, u := r.Context(), currentUser(r)
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	p, err := loadPost(ctx, tx, chi.URLParam(r, "id"), true)
+	if err != nil {
+		return err
+	}
+	var payee int64
+	var state string
+	var fee int
+	var paidAt sql.NullTime
+	err = tx.QueryRowContext(ctx, `SELECT payee_id, state, fee, fee_paid_at FROM payments WHERE post_id = $1 FOR UPDATE`, p.ID).Scan(&payee, &state, &fee, &paidAt)
+	if err == sql.ErrNoRows {
+		return conflict("nofee", "There's no app fee on this order.")
+	}
+	if err != nil {
+		return err
+	}
+	if payee != u.ID {
+		return errf(http.StatusForbidden, "notpayee", "Only the person who earned this order pays its app fee.")
+	}
+	if state != "confirmed" || fee <= 0 {
+		return conflict("nofee", "There's no app fee on this order.")
+	}
+	if paidAt.Valid {
+		return conflict("feepaid", "You've already paid the app fee for this order.")
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE payments SET fee_paid_at = now(), fee_ref = $2, updated_at = now() WHERE post_id = $1`, p.ID, ref); err != nil {
+		return err
+	}
+	// keeps the running "dues" total (Your earnings card, admin ledger) in step
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET dues_claimed = dues_claimed + $2 WHERE id = $1`, u.ID, fee); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	a.audit(r, "fee.paid", p.PublicID, map[string]any{"fee": fee, "ref": ref})
 	a.changed(context.WithoutCancel(ctx), p.ID, p.PublicID, false)
 	return ok(w, nil)
 }
@@ -617,6 +680,14 @@ func (a *App) sendMessage(w http.ResponseWriter, r *http.Request) error {
 	hid, other, err := a.threadFor(r, p, in.With)
 	if err != nil {
 		return err
+	}
+	// Chat stays open while the deal is being made. Once the order is complete, or it went to
+	// someone else, nobody can send new messages (the history stays readable).
+	if p.Status == "done" || p.Status == "closed" {
+		return conflict("chat_closed", "This order is completed, so the chat is closed.")
+	}
+	if p.Status == "accepted" && p.HelperID.Valid && hid != p.HelperID.Int64 {
+		return conflict("chat_closed", "This request went to someone else, so this chat is closed.")
 	}
 	var id int64
 	var at time.Time

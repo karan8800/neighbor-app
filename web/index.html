@@ -184,12 +184,17 @@ details.sellbox form.ask{margin-top:0;border-top:1px solid var(--line);border-ra
 .x{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--bg);display:grid;place-items:center;font-size:1.2rem;flex:none}
 .sh-body{padding:16px;overflow:auto;display:flex;flex-direction:column;gap:14px}
 .msgs{flex:1;min-height:220px;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:8px;background:var(--bg)}
-.msg{max-width:78%;padding:8px 12px;border-radius:16px;background:var(--surface);border:1px solid var(--line);overflow-wrap:anywhere}
+.msg{flex-shrink:0;width:fit-content;max-width:78%;min-width:64px;padding:8px 12px;border-radius:16px;background:var(--surface);border:1px solid var(--line);overflow-wrap:break-word;word-break:normal;white-space:pre-wrap;line-height:1.4;align-self:flex-start}
 .msg.me{align-self:flex-end;background:var(--accent);color:var(--accent-ink);border-color:transparent;border-bottom-right-radius:5px}
 .msg:not(.me){border-bottom-left-radius:5px}
 .msg time{display:block;font-size:.7rem;opacity:.7;margin-top:2px}
-.sys{align-self:center;font-size:.8rem;color:var(--muted);text-align:center;max-width:90%}
+.sys{flex-shrink:0;align-self:center;font-size:.8rem;color:var(--muted);text-align:center;max-width:90%}
 .compose{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--line)}
+.compose[hidden]{display:none}
+.chat-closed{padding:14px 16px;border-top:1px solid var(--line);text-align:center;font-weight:700;color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--surface))}
+.chat-closed small{display:block;font-weight:500;color:var(--muted);margin-top:2px}
+.fee-box{border-top:1px dashed var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px}
+.fee-box .fee-row{display:flex;justify-content:space-between;gap:10px;font-weight:700}
 .compose input{flex:1}
 .toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:30;
   background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:500;max-width:calc(100% - 32px);text-align:center}
@@ -216,7 +221,7 @@ a.btn{text-decoration:none}
 .note{font-size:.83rem;text-align:center}
 .top-r{display:flex;align-items:center;gap:8px;min-width:0;max-width:72%;justify-content:flex-end}
 .top-r .loc{max-width:100%}
-.me{flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--ink);color:var(--bg);font-weight:800;font-size:.95rem;display:grid;place-items:center;padding:0}
+.me-btn{flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--ink);color:var(--bg);font-weight:800;font-size:.95rem;display:grid;place-items:center;padding:0}
 .adm{display:inline-flex;align-items:center;gap:5px;flex:none;padding:7px 11px;border-radius:999px;border:0;background:var(--ink);color:var(--bg);font-weight:700;font-size:.85rem}
 .adm svg.i{width:17px;height:17px}
 .pill.adm-tag{background:var(--ink);color:var(--bg);font-size:.68rem;padding:1px 7px;margin-left:6px;vertical-align:2px;letter-spacing:.04em;text-transform:uppercase}
@@ -410,7 +415,7 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 <div class="app">
   <header class="top">
     <button class="brand" data-go="home" aria-label="Neighbor home"><span class="ring"></span>neighbor</button>
-    <div class="top-r"><button class="adm" id="admBtn" data-go="admin" hidden></button><button class="loc" id="locBtn" data-act="loc"></button><button class="me" id="meBtn" data-act="me" aria-label="Your account and log out" hidden></button></div>
+    <div class="top-r"><button class="adm" id="admBtn" data-go="admin" hidden></button><button class="loc" id="locBtn" data-act="loc"></button><button class="me-btn" id="meBtn" data-act="me" aria-label="Your account and log out" hidden></button></div>
   </header>
   <div id="banner"></div>
   <main id="view"></main>
@@ -681,7 +686,7 @@ function cleanPay(d) {
   if (!d || typeof d !== "object" || !PAY_METHODS.includes(d.method) || !PAY_STATES.includes(d.state)) return null;
   const amount = Math.round(numIn(d.amount, 0, 100000, 0));
   return { method: d.method, state: d.state, amount, fee: d.method === "upi" ? Math.round(numIn(d.fee, 0, amount, 0)) : 0,
-    ref: typeof d.ref === "string" && /^[A-Za-z0-9]{0,30}$/.test(d.ref) ? d.ref : "", at: tsOk(d.at) };
+    ref: typeof d.ref === "string" && /^[A-Za-z0-9]{0,30}$/.test(d.ref) ? d.ref : "", at: tsOk(d.at), feePaid: d.feePaid === true };
 }
 
 const ADMIN_DEFAULT = "Karan";
@@ -1824,7 +1829,11 @@ function payHTML(p) {
   const head = `<div class="pay-h"><span>Payment</span><b class="num">₹${p.price}</b></div>`;
   const how = pay?.method === "upi" ? "UPI" : "cash";
   if (pay?.state === "confirmed") {
-    const fee = me === payee && pay.method === "upi" && pay.fee ? `<p class="muted">Neighbor fee of ₹${pay.fee} added to your dues. See Your earnings on Home.</p>` : "";
+    const fee = me !== payee || !pay.fee ? "" : pay.feePaid
+      ? `<div class="fee-box"><p class="done-t">✓ App fee ₹${pay.fee} paid to ${esc(S.cfg.adminName)}. Thank you!</p></div>`
+      : `<div class="fee-box"><div class="fee-row"><span>App fee (${Math.round(pay.fee / Math.max(1, pay.amount) * 1000) / 10}% of ₹${pay.amount})</span><span class="num">₹${pay.fee}</span></div>
+          <p class="muted">You promised this to the app for the order. It goes to ${esc(S.cfg.adminName)} (Admin).</p>
+          <button class="btn big" data-act="fee-pay" data-pid="${pid}" ${w}>Pay app fee ₹${pay.fee}</button></div>`;
     return `<div class="pay"><div class="order-done"><span>✅</span>Order completed</div><p class="done-t">₹${pay.amount} paid by ${how}, received by ${esc(me === payee ? "you" : nameOf(payee))}</p>${fee}</div>`;
   }
   // The person receiving the money finishes everything with one tap.
@@ -1885,6 +1894,41 @@ function upiSheet(pid) {
         await safe(() => api.sendMsg(pid, p.kind === "sell" ? S.me.id : payee, newId(), `I've paid ₹${p.price} by UPI${ref ? " (ref " + ref + ")" : ""}. Please confirm when you get it.`), "msg");
         closeSheet(); toast(`Marked as paid. ${nameOf(payee)} will confirm.`);
       }
+    });
+  });
+}
+// Pay the app fee for one completed order: admin's UPI with the amount filled in.
+function feeSheet(pid) {
+  const p = S.posts.get(pid), pay = p?.pay;
+  if (!p || !pay || pay.state !== "confirmed" || payeeOf(p) !== S.me.id || !pay.fee) return toast("There's no app fee on this order.");
+  if (pay.feePaid) return toast("Already paid. Thank you!");
+  const vpa = S.cfg.adminUpi, note = "Neighbor app fee: " + forWhat(p);
+  const body = vpa ? `
+      <div class="breakdown num"><div><span>Order amount</span><span>₹${pay.amount}</span></div><div class="tot"><span>App fee to pay</span><span>₹${pay.fee}</span></div></div>
+      <div class="qr-box"><div id="qrFeeOne"></div></div>
+      <p class="muted note">Scan with any UPI app, or tap the button below on your phone. The amount ₹${pay.fee} fills in automatically.</p>
+      <div class="vpa"><code>${esc(vpa)}</code>${copyBtn(vpa)}</div>
+      <a class="btn full ghost" href="${esc(upiLink(vpa, S.cfg.adminName, pay.fee, note))}">Open UPI app (on your phone)</a>
+      <form id="feeForm" novalidate>
+        <details class="ref"><summary>Add UPI reference number (optional)</summary>
+          <label class="field" style="margin-top:8px"><span>UPI REFERENCE / UTR</span><input id="f_ref" maxlength="30" inputmode="numeric" placeholder="12-digit number from your UPI app"></label></details>
+        <div class="pay-sticky"><span class="hint">Paid? Tap this so ${esc(S.cfg.adminName)} can see it.</span><button class="btn full" type="submit" id="feePaidBtn">✓ I've paid ₹${pay.fee}</button></div>
+      </form>`
+    : `<p>The admin hasn't added a UPI ID for app fees yet. You can pay later from this order card.</p>`;
+  showSheet(`<div class="sh-head"><div class="mid"><h3>Pay app fee</h3><p>₹${pay.fee} for the ${esc(forWhat(p))}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body">${body}</div>`);
+  if (!vpa) return;
+  renderQR($("#qrFeeOne"), upiLink(vpa, S.cfg.adminName, pay.fee, note));
+  const back = () => { if (document.visibilityState !== "visible") return; const b = $("#feePaidBtn"); if (!b) return document.removeEventListener("visibilitychange", back); b.scrollIntoView({ block: "end", behavior: "smooth" }); b.classList.remove("pulse"); void b.offsetWidth; b.classList.add("pulse"); };
+  document.addEventListener("visibilitychange", back);
+  const f = $("#feeForm");
+  f.addEventListener("submit", e => {
+    e.preventDefault();
+    const ref = $("#f_ref").value.replace(/\s+/g, "");
+    if (ref && !/^[A-Za-z0-9]{6,30}$/.test(ref)) return toast("The reference should be letters and numbers only");
+    busy(f.querySelector("button[type=submit]"), async () => {
+      if (await safe(() => changed(http("POST", `/posts/${encodeURIComponent(pid)}/fee`, { ref })), "fee") === undefined) return;
+      closeSheet(); toast(`Thank you! ${S.cfg.adminName} will see your ₹${pay.fee} app fee.`);
     });
   });
 }
@@ -2056,7 +2100,8 @@ function openChat(pid, hid) {
   showSheet(`<div class="sh-head" id="chatHead"></div>
     <div class="msgs" id="msgs" aria-live="polite"><div class="sys">Loading messages…</div></div>
     <form class="compose" id="compose"><input id="msgIn" autocomplete="off" maxlength="500" placeholder="Message ${esc(nameOf(other))}…" aria-label="Message">
-      <button class="btn" type="submit" data-needs-write="1" ${S.canWrite ? "" : "disabled"}>Send</button></form>`, () => { try { msgUnsub?.(); } catch {} msgUnsub = null; S.chat = null; refresh(); });
+      <button class="btn" type="submit" data-needs-write="1" ${S.canWrite ? "" : "disabled"}>Send</button></form>
+    <div class="chat-closed" id="chatClosed" hidden></div>`, () => { try { msgUnsub?.(); } catch {} msgUnsub = null; S.chat = null; refresh(); });
   refreshChatHead();
   const draw = raw => {
     const box = $("#msgs"); if (!box || !S.chat || S.chat.pid !== pid || S.chat.hid !== hid) return;
@@ -2105,6 +2150,12 @@ function refreshChatHead() {
     act = `<button class="btn sm k" style="--k:var(--sell)" data-act="pick" data-pid="${esc(p.id)}" data-hid="${esc(S.chat.hid)}" ${S.canWrite ? "" : "disabled"}>Sold to them</button>`;
   } else if (mine && p.kind !== "sell" && p.status === "open" && !expired(p)) act = `<button class="btn sm k" style="--k:${kc(p.kind)}" data-act="pick" data-pid="${esc(p.id)}" data-hid="${esc(S.chat.hid)}" ${S.canWrite ? "" : "disabled"}>Go with them</button>`;
   else if (confirmed && p.kind === "bike") act = `<button class="btn sm k" style="--k:var(--bike)" data-act="route" data-pid="${esc(p.id)}">${ic("route")} Route</button>`;
+  // No new messages once the order is complete, or after it went to someone else.
+  const closedWhy = p.status === "done" ? ["✅ Order completed", "Chat is closed for this order."]
+    : p.status === "closed" ? ["This request was removed", "Chat is closed."]
+    : p.status === "accepted" && p.helper && p.helper !== S.chat.hid ? ["This went to someone else", "Chat is closed."] : null;
+  const form = $("#compose"), cl = $("#chatClosed");
+  if (form && cl) { form.hidden = !!closedWhy; cl.hidden = !closedWhy; cl.innerHTML = closedWhy ? `${closedWhy[0]}<small>${closedWhy[1]}</small>` : ""; }
   h.innerHTML = `${av(other)}<div class="mid"><h3>${esc(nameOf(other))}</h3><p>${KINDS[p.kind].short} · ${esc(about(p))}${confirmed ? " · Confirmed" : ""}</p></div>${act}<button class="x" data-act="close-sheet" aria-label="Close">×</button>`;
 }
 
@@ -2195,6 +2246,8 @@ function adminHTML() {
   <h2>Payments</h2>
   <div class="stat-grid num" id="admPayStats"></div>
   <div class="tbl-wrap card" style="margin-top:10px"><table class="tbl"><thead><tr><th>Receiver</th><th>Online</th><th>Cash</th><th>Fee earned</th><th>Paid to you</th><th></th></tr></thead><tbody id="admPay"></tbody></table></div>
+  <h2>App fee payments (per order)</h2>
+  <div class="tbl-wrap card" style="margin-top:10px"><table class="tbl"><thead><tr><th>Order</th><th>Earned by</th><th>Order ₹</th><th>App fee</th><th>Status</th><th>When</th></tr></thead><tbody id="admFees"></tbody></table></div>
   <h2>Settings</h2>
   <form class="ask card" id="admForm" novalidate>
     <label class="field"><span>ADMIN NAME (SHOWN TO EVERYONE)</span><input id="aName" maxlength="30" required value="${esc(S.cfg.adminName)}"></label>
@@ -2260,7 +2313,9 @@ async function loadAdmin() {
     const num = v => Math.round(numIn(v, 0, 1e9, 0));
     S.admin = { posts, stats: o.stats || {},
       users: (Array.isArray(o.users) ? o.users : []).filter(u => okId(u?.id)).map(u => ({ id: u.id, nick: str(u.nick, 30), area: str(u.area, 60), isAdmin: u.isAdmin === true, paused: u.paused === true, phone: str(u.phone, 20), posts: num(u.posts) })),
-      ledger: (Array.isArray(o.ledger) ? o.ledger : []).filter(r => okId(r?.id)).map(r => ({ id: r.id, upi: okUpi(r.upi) ? r.upi : "", online: num(r.online), cash: num(r.cash), fees: num(r.fees), claimed: num(r.claimed), verified: num(r.verified) })) };
+      ledger: (Array.isArray(o.ledger) ? o.ledger : []).filter(r => okId(r?.id)).map(r => ({ id: r.id, upi: okUpi(r.upi) ? r.upi : "", online: num(r.online), cash: num(r.cash), fees: num(r.fees), claimed: num(r.claimed), verified: num(r.verified) })),
+      fees: (Array.isArray(o.fees) ? o.fees : []).filter(r => okId(r?.by) && KINDS[r?.kind]).map(r => ({ post: str(r.post, 40), kind: r.kind, title: str(r.title, 90), by: r.by, amount: num(r.amount), fee: num(r.fee),
+        ref: typeof r.ref === "string" && /^[A-Za-z0-9]{0,30}$/.test(r.ref) ? r.ref : "", paid: r.paid === true, at: tsOk(r.at) })) };
     refreshAdmin();
   } catch (e) {
     if (e.code === "admin_locked") { PIN.unlocked = false; pinLockSheet(); }
@@ -2311,6 +2366,12 @@ function refreshAdmin() {
       <td class="num">₹${r.verified}${toVerify ? `<div class="t2">says paid ₹${toVerify} more</div>` : ""}</td>
       <td class="act">${toVerify ? `<button class="btn sm" data-act="adm-dues" data-uid="${esc(r.id)}" data-amt="${Math.min(r.claimed, r.fees)}">Confirm ₹${toVerify} received</button>` : ""}</td></tr>`;
   }).join("") : `<tr><td colspan="6" class="muted">No confirmed payments yet.</td></tr>`;
+
+  const F = A.fees || [];
+  $("#admFees").innerHTML = F.length ? F.map(r => `<tr style="--k:${kc(r.kind)}"><td><span class="kp">${KINDS[r.kind].short}</span><div class="t1">${esc(r.title)}</div></td>
+      <td><button class="linkish" data-act="adm-user" data-uid="${esc(r.by)}">${esc(nameOf(r.by))}</button></td><td class="num">₹${r.amount}</td><td class="num"><b>₹${r.fee}</b></td>
+      <td>${r.paid ? `<span class="pill ok">Paid · check UPI</span>${r.ref ? `<div class="t2 num">Ref ${esc(r.ref)}</div>` : ""}` : '<span class="pill bad">Not paid yet</span>'}</td><td class="num">${r.at ? ago(r.at) : ""}</td></tr>`).join("")
+    : `<tr><td colspan="6" class="muted">No app fees yet. They appear here when an online payment is confirmed.</td></tr>`;
 
   $("#admPeople").innerHTML = A.users.length ? A.users.map(u => `<tr><td><button class="linkish" data-act="adm-user" data-uid="${esc(u.id)}">${esc(u.isAdmin ? S.cfg.adminName : u.nick || "New user")}</button>${u.isAdmin ? '<span class="pill adm-tag">Admin</span>' : ""}<div class="t2 num">${esc(u.phone)}</div></td>
       <td>${esc(u.area || "Not set")}</td><td class="num">${u.posts}</td>
@@ -2643,6 +2704,7 @@ document.addEventListener("click", e => {
   if (!p) return toast(MESSAGES.gone);
   if (!S.canWrite) return toast("You can only view this page right now.");
   if (act === "pay-upi") return upiSheet(pid);
+  if (act === "fee-pay") return feeSheet(pid);
   if (act === "offer") return offerSheet(pid);
   if (act === "track") return trackSheet(pid);
   if (act === "drop-edit") return dropEditSheet(pid);
@@ -2660,9 +2722,7 @@ document.addEventListener("click", e => {
     } else if (act === "pay-confirm" || act === "pay-gotupi" || act === "pay-gotcash") {
       const method = act === "pay-gotupi" ? "upi" : act === "pay-gotcash" ? "cash" : (p.pay?.method || "cash");
       if (await safe(() => api.payUpdate(pid, { state: "confirmed", method, at: Date.now() }, "payee"), "pay") === undefined) return;
-      const other = payerOf(p);
-      await safe(() => api.sendMsg(pid, p.kind === "sell" ? other : S.me.id, newId(), `Got your ₹${p.price}${method === "upi" ? " on UPI" : " in cash"}. Order completed. Thank you!`), "msg");
-      toast(`✅ Order completed. ₹${p.price} received.`);
+      toast(`✅ Order completed. ₹${p.price} received.${p.pay?.fee || method === "upi" ? " Please pay the app fee from the order card." : ""}`);
     } else if (act === "pay-notrecv") {
       if (await safe(() => api.payUpdate(pid, { state: "notreceived", at: Date.now() }, "payee"), "pay") !== undefined) toast(`${nameOf(payerOf(p))} will see that it hasn't arrived.`);
     } else if (act === "withdraw") {

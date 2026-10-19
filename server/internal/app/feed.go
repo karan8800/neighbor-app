@@ -134,6 +134,8 @@ type payJSON struct {
 	Ref    string `json:"ref"`
 	Fee    int    `json:"fee"`
 	At     int64  `json:"at"`
+	// FeePaid: the earner says they paid the app fee for this order
+	FeePaid bool `json:"feePaid"`
 }
 
 type ratingJSON struct {
@@ -410,7 +412,7 @@ func (a *App) buildPosts(ctx context.Context, viewer *user, ids []int64, adminVi
 	rows.Close()
 
 	pays := map[int64]*payJSON{}
-	rows, err = a.query(ctx, `SELECT post_id, method, state, amount, ref, fee, COALESCE(confirmed_at, paid_at, updated_at) FROM payments WHERE post_id = ANY($1)`, arr)
+	rows, err = a.query(ctx, `SELECT post_id, method, state, amount, ref, fee, COALESCE(confirmed_at, paid_at, updated_at), fee_paid_at IS NOT NULL FROM payments WHERE post_id = ANY($1)`, arr)
 	if err != nil {
 		return nil, err
 	}
@@ -419,11 +421,12 @@ func (a *App) buildPosts(ctx context.Context, viewer *user, ids []int64, adminVi
 		var method, state, ref string
 		var amount, fee int
 		var at time.Time
-		if err := rows.Scan(&pid, &method, &state, &amount, &ref, &fee, &at); err != nil {
+		var feePaid bool
+		if err := rows.Scan(&pid, &method, &state, &amount, &ref, &fee, &at, &feePaid); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		pays[pid] = &payJSON{Method: method, State: state, Amount: amount, Ref: ref, Fee: fee, At: ms(at)}
+		pays[pid] = &payJSON{Method: method, State: state, Amount: amount, Ref: ref, Fee: fee, At: ms(at), FeePaid: feePaid}
 	}
 	rows.Close()
 

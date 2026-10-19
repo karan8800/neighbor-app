@@ -393,4 +393,54 @@ func TestReceiverConfirmCompletesOrder(t *testing.T) {
 	if code, out := helper.do("POST", "/v1/posts/"+pid+"/pay", map[string]any{"role": "payee", "state": "confirmed"}); code != 409 || errCode(out) != "paydone" {
 		t.Fatalf("second confirm should be refused: %d %v", code, out)
 	}
+
+	// chat is closed for both once the order is complete; history keeps the completion line
+	if code, out := helper.do("POST", "/v1/posts/"+pid+"/messages", map[string]any{"body": "hi"}); code != 409 || errCode(out) != "chat_closed" {
+		t.Fatalf("helper chat after completion: %d %v", code, out)
+	}
+	if code, out := owner.do("POST", "/v1/posts/"+pid+"/messages", map[string]any{"with": helperID, "body": "hi"}); code != 409 || errCode(out) != "chat_closed" {
+		t.Fatalf("owner chat after completion: %d %v", code, out)
+	}
+	hist := owner.must("GET", "/v1/posts/"+pid+"/messages?with="+helperID, nil)
+	if !strings.Contains(fmt.Sprint(hist), "Order completed") {
+		t.Fatalf("completion message missing: %v", hist)
+	}
+
+	// app fee for this order: only the earner, only once
+	if code, _ := owner.do("POST", "/v1/posts/"+pid+"/fee", map[string]any{"ref": ""}); code != 403 {
+		t.Fatal("only the earner pays the app fee")
+	}
+	helper.must("POST", "/v1/posts/"+pid+"/fee", map[string]any{"ref": "UTR998877"})
+	if code, out := helper.do("POST", "/v1/posts/"+pid+"/fee", map[string]any{"ref": ""}); code != 409 || errCode(out) != "feepaid" {
+		t.Fatalf("fee paid twice: %d %v", code, out)
+	}
+	feed := helper.must("GET", "/v1/feed", nil)
+	if findPost(feed, pid)["pay"].(map[string]any)["feePaid"] != true {
+		t.Fatal("feePaid not shown")
+	}
+	if e := feed["earnings"].(map[string]any); e["claimed"].(float64) != 6 {
+		t.Fatalf("dues not updated: %v", e)
+	}
+	ov := admin.must("GET", "/v1/admin/overview", nil)
+	fl := ov["fees"].([]any)
+	if len(fl) != 1 || fl[0].(map[string]any)["paid"] != true || fl[0].(map[string]any)["fee"].(float64) != 6 {
+		t.Fatalf("admin fee list wrong: %v", fl)
+	}
+}
+
+// After a request goes to one neighbor, the others can't keep messaging about it.
+func TestChatClosedForOthersAfterChoose(t *testing.T) {
+	_, client := setup(t)
+	owner, a1, a2 := client("owner"), client("a1"), client("a2")
+	owner.login("+919876500041", 12.9121, 77.6446, "Neha")
+	a1ID := a1.login("+919876500042", 12.9150, 77.6400, "Ravi")
+	a2.login("+919876500043", 12.9130, 77.6450, "Meena")
+	pid := owner.must("POST", "/v1/posts", map[string]any{"kind": "rent", "title": "Ladder", "details": "", "price": 50, "dur": "3 hours"})["id"].(string)
+	a2.must("POST", "/v1/posts/"+pid+"/messages", map[string]any{"body": "I have one"})
+	a1.must("PUT", "/v1/posts/"+pid+"/offer", map[string]any{"price": 0, "eta": 0})
+	owner.must("POST", "/v1/posts/"+pid+"/actions", map[string]any{"action": "choose", "helper": a1ID})
+	if code, out := a2.do("POST", "/v1/posts/"+pid+"/messages", map[string]any{"body": "still there?"}); code != 409 || errCode(out) != "chat_closed" {
+		t.Fatalf("other neighbor should be blocked: %d %v", code, out)
+	}
+	a1.must("POST", "/v1/posts/"+pid+"/messages", map[string]any{"body": "coming in 10"})
 }

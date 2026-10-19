@@ -114,6 +114,7 @@ func (a *App) Routes() http.Handler {
 			r.Delete("/posts/{id}/offer", h(a.deleteOffer))
 			r.Post("/posts/{id}/track", h(a.addTrack))
 			r.Post("/posts/{id}/pay", h(a.pay))
+			r.Post("/posts/{id}/fee", h(a.payFee))
 			r.Get("/posts/{id}/messages", h(a.listMessages))
 			r.Post("/posts/{id}/messages", h(a.sendMessage))
 			r.Post("/uploads", h(a.upload))

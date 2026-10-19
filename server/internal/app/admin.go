@@ -80,6 +80,32 @@ func (a *App) adminOverview(w http.ResponseWriter, r *http.Request) error {
 	}
 	rows.Close()
 
+	// every order that carries an app fee, newest first: who earned it and whether they paid the fee
+	fees := []map[string]any{}
+	rows, err = a.db.QueryContext(ctx, `SELECT po.public_id, po.kind, po.title, COALESCE(po.extra->>'toName', ''), u.public_id, p.amount, p.fee, p.fee_ref,
+		p.fee_paid_at IS NOT NULL, EXTRACT(EPOCH FROM COALESCE(p.fee_paid_at, p.confirmed_at, p.updated_at))*1000
+		FROM payments p JOIN posts po ON po.id = p.post_id JOIN users u ON u.id = p.payee_id
+		WHERE p.state = 'confirmed' AND p.fee > 0 ORDER BY COALESCE(p.fee_paid_at, p.confirmed_at) DESC LIMIT 300`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var post, kind, title, toName, payee, ref string
+		var amount, fee int
+		var paid bool
+		var at float64
+		if err := rows.Scan(&post, &kind, &title, &toName, &payee, &amount, &fee, &ref, &paid, &at); err != nil {
+			rows.Close()
+			return err
+		}
+		if kind == "bike" && toName != "" {
+			title = "Ride to " + toName
+		}
+		fees = append(fees, map[string]any{"post": post, "kind": kind, "title": title, "by": payee, "amount": amount, "fee": fee, "ref": ref, "paid": paid, "at": int64(at)})
+	}
+	rows.Close()
+	out["fees"] = fees
+
 	a.invalidateConfig()
 	cfg, err := a.config(ctx)
 	if err != nil {
