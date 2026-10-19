@@ -1,0 +1,77 @@
+// Package config reads settings from environment variables.
+package config
+
+import (
+	"errors"
+	"os"
+	"strconv"
+	"strings"
+)
+
+type Config struct {
+	Addr           string   // listen address, e.g. :8080
+	DatabaseURL    string   // postgres://...
+	MaxDBConns     int      // pool size per instance
+	DevMode        bool     // prints OTPs to the log and returns them in the response; never enable in production
+	AdminPhones    []string // phone numbers (E.164) that become admin on login
+	AllowedOrigins []string // extra origins allowed to call the API (the site itself is always allowed)
+	WebDir         string   // folder with the website (served at /)
+	UploadDir      string   // where photos are stored (local disk; swap for S3 in production)
+	OTPPepper      string   // secret mixed into OTP hashes
+	SMSProvider    string   // console | msg91
+	MSG91AuthKey   string
+	MSG91Template  string
+	CookieSecure   bool // Secure flag on cookies (true behind HTTPS)
+	TrustProxy     bool // read the client IP from X-Forwarded-For (only behind a load balancer)
+}
+
+func Load() (Config, error) {
+	c := Config{
+		Addr:          env("ADDR", ":8080"),
+		DatabaseURL:   env("DATABASE_URL", ""),
+		MaxDBConns:    envInt("DB_MAX_CONNS", 20),
+		DevMode:       env("DEV_MODE", "false") == "true",
+		WebDir:        env("WEB_DIR", "../web"),
+		UploadDir:     env("UPLOAD_DIR", "./uploads"),
+		OTPPepper:     env("OTP_PEPPER", ""),
+		SMSProvider:   env("SMS_PROVIDER", "console"),
+		MSG91AuthKey:  env("MSG91_AUTH_KEY", ""),
+		MSG91Template: env("MSG91_TEMPLATE_ID", ""),
+		CookieSecure:  env("COOKIE_SECURE", "true") == "true",
+		TrustProxy:    env("TRUST_PROXY", "false") == "true",
+	}
+	for _, p := range strings.Split(env("ADMIN_PHONES", ""), ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			c.AdminPhones = append(c.AdminPhones, p)
+		}
+	}
+	for _, o := range strings.Split(env("ALLOWED_ORIGINS", ""), ",") {
+		if o = strings.TrimSpace(o); o != "" {
+			c.AllowedOrigins = append(c.AllowedOrigins, o)
+		}
+	}
+	if c.DatabaseURL == "" {
+		return c, errors.New("DATABASE_URL is required")
+	}
+	if len(c.OTPPepper) < 16 {
+		return c, errors.New("OTP_PEPPER must be at least 16 characters")
+	}
+	if !c.DevMode && c.SMSProvider == "console" {
+		return c, errors.New("SMS_PROVIDER=console is only allowed with DEV_MODE=true")
+	}
+	return c, nil
+}
+
+func env(k, d string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return d
+}
+
+func envInt(k string, d int) int {
+	if v, err := strconv.Atoi(os.Getenv(k)); err == nil && v > 0 {
+		return v
+	}
+	return d
+}

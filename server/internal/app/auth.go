@@ -1,0 +1,527 @@
+package app
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"math"
+	"math/big"
+	"net/http"
+	"strings"
+	"time"
+)
+
+const (
+	sessionCookie   = "nb_session"
+	sessionTTL      = 30 * 24 * time.Hour
+	otpTTL          = 5 * time.Minute
+	otpMaxAttempts  = 5
+	otpResendGap    = 30 * time.Second
+	otpMaxPerHour   = 5
+	adminUnlockIdle = 15 * time.Minute
+	pinIterations   = 210000
+)
+
+type user struct {
+	ID       int64
+	PublicID string
+	Phone    string
+	Name     string
+	Area     string
+	Lat, Lng sql.NullFloat64
+	UPI      string
+	Role     string
+	Paused   bool
+	PinSet   bool
+}
+
+func (u *user) isAdmin() bool { return u != nil && u.Role == "admin" }
+
+type session struct {
+	TokenHash     string
+	AdminUnlocked bool
+}
+
+func currentUser(r *http.Request) *user { u, _ := r.Context().Value(keyUser).(*user); return u }
+func currentSession(r *http.Request) *session {
+	s, _ := r.Context().Value(keySession).(*session)
+	return s
+}
+func sha(s string) string { b := sha256.Sum256([]byte(s)); return hex.EncodeToString(b[:]) }
+
+func (a *App) otpHash(phone, code string) string {
+	m := hmac.New(sha256.New, []byte(a.cfg.OTPPepper))
+	m.Write([]byte(phone + ":" + code))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+func randomDigits(n int) string {
+	var sb strings.Builder
+	for i := 0; i < n; i++ {
+		d, _ := rand.Int(rand.Reader, big.NewInt(10))
+		sb.WriteByte(byte('0' + d.Int64()))
+	}
+	return sb.String()
+}
+
+// ---------- OTP login ----------
+
+func (a *App) sendOTP(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Phone string `json:"phone"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	phone, valid := normPhone(in.Phone)
+	if !valid {
+		return badRequest("Enter a valid 10-digit Indian mobile number.")
+	}
+	if !a.rl.allow("otp-ip:"+a.clientIP(r), a.otpIPBurst, a.otpIPBurst) {
+		return errRate
+	}
+	ctx := r.Context()
+	var lastSent, windowStart time.Time
+	var sentCount int
+	err := a.db.QueryRowContext(ctx, `SELECT last_sent_at, window_start, sent_count FROM otp_codes WHERE phone = $1`, phone).Scan(&lastSent, &windowStart, &sentCount)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	now := time.Now()
+	if err == nil {
+		if now.Sub(lastSent) < otpResendGap {
+			return errf(http.StatusTooManyRequests, "otp_wait", fmt.Sprintf("Please wait %d seconds before asking for a new code.", int((otpResendGap-now.Sub(lastSent)).Seconds())+1))
+		}
+		if now.Sub(windowStart) < time.Hour && sentCount >= otpMaxPerHour {
+			return errf(http.StatusTooManyRequests, "otp_limit", "Too many codes requested. Try again in an hour.")
+		}
+	}
+	code := randomDigits(6)
+	_, err = a.db.ExecContext(ctx, `
+		INSERT INTO otp_codes (phone, code_hash, expires_at, attempts, sent_count, window_start, last_sent_at)
+		VALUES ($1, $2, $3, 0, 1, now(), now())
+		ON CONFLICT (phone) DO UPDATE SET code_hash = $2, expires_at = $3, attempts = 0, last_sent_at = now(),
+		  sent_count = CASE WHEN otp_codes.window_start < now() - interval '1 hour' THEN 1 ELSE otp_codes.sent_count + 1 END,
+		  window_start = CASE WHEN otp_codes.window_start < now() - interval '1 hour' THEN now() ELSE otp_codes.window_start END`,
+		phone, a.otpHash(phone, code), now.Add(otpTTL))
+	if err != nil {
+		return err
+	}
+	sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := a.sms.SendOTP(sctx, phone, code); err != nil {
+		return errf(http.StatusBadGateway, "sms_failed", "We couldn't send the SMS. Please try again.")
+	}
+	resp := map[string]any{"ok": true, "phone": phone}
+	if a.cfg.DevMode {
+		resp["devCode"] = code
+	}
+	return ok(w, resp)
+}
+
+func (a *App) verifyOTP(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Phone string `json:"phone"`
+		Code  string `json:"code"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	phone, valid := normPhone(in.Phone)
+	code := strings.TrimSpace(in.Code)
+	if !valid || len(code) != 6 {
+		return badRequest("Enter the 6-digit code.")
+	}
+	if !a.rl.allow("verify-ip:"+a.clientIP(r), a.verifyIPBurst, a.verifyIPBurst) {
+		return errRate
+	}
+	ctx := r.Context()
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var hash string
+	var expires time.Time
+	var attempts int
+	err = tx.QueryRowContext(ctx, `SELECT code_hash, expires_at, attempts FROM otp_codes WHERE phone = $1 FOR UPDATE`, phone).Scan(&hash, &expires, &attempts)
+	if errors.Is(err, sql.ErrNoRows) {
+		return badRequest("Ask for a code first.")
+	} else if err != nil {
+		return err
+	}
+	if time.Now().After(expires) {
+		return badRequest("This code has expired. Ask for a new one.")
+	}
+	if attempts >= otpMaxAttempts {
+		return errf(http.StatusTooManyRequests, "otp_locked", "Too many wrong tries. Ask for a new code.")
+	}
+	if subtle.ConstantTimeCompare([]byte(hash), []byte(a.otpHash(phone, code))) != 1 {
+		if _, err := tx.ExecContext(ctx, `UPDATE otp_codes SET attempts = attempts + 1 WHERE phone = $1`, phone); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		return badRequest("That code is wrong.")
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM otp_codes WHERE phone = $1`, phone); err != nil {
+		return err
+	}
+	role := "user"
+	for _, p := range a.cfg.AdminPhones {
+		if p == phone {
+			role = "admin"
+		}
+	}
+	var uid int64
+	var isNew bool
+	err = tx.QueryRowContext(ctx, `
+		INSERT INTO users (public_id, phone, role) VALUES ($1, $2, $3)
+		ON CONFLICT (phone) DO UPDATE SET role = CASE WHEN $3 = 'admin' THEN 'admin' ELSE users.role END, updated_at = now()
+		RETURNING id, (xmax = 0)`, newPublicID('u'), phone, role).Scan(&uid, &isNew)
+	if err != nil {
+		return err
+	}
+	token := randToken(32)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)`, sha(token), uid, time.Now().Add(sessionTTL)); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteLaxMode, MaxAge: int(sessionTTL.Seconds())})
+	// mobile apps can't rely on cookies, so the token is also returned
+	return ok(w, map[string]any{"ok": true, "token": token, "newUser": isNew})
+}
+
+func (a *App) logout(w http.ResponseWriter, r *http.Request) error {
+	if s := currentSession(r); s != nil {
+		if _, err := a.db.ExecContext(r.Context(), `DELETE FROM sessions WHERE token_hash = $1`, s.TokenHash); err != nil {
+			return err
+		}
+	}
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteLaxMode, MaxAge: -1})
+	return ok(w, nil)
+}
+
+// ---------- sessions ----------
+
+func (a *App) loadSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := ""
+		if c, err := r.Cookie(sessionCookie); err == nil {
+			token = c.Value
+		}
+		if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+			token = strings.TrimPrefix(auth, "Bearer ")
+		}
+		if token == "" || len(token) > 100 {
+			next.ServeHTTP(w, r)
+			return
+		}
+		th := sha(token)
+		u := &user{}
+		var unlocked sql.NullTime
+		err := a.queryRow(r.Context(), `
+			SELECT u.id, u.public_id, u.phone, u.name, u.area, ST_Y(u.loc::geometry), ST_X(u.loc::geometry), u.upi, u.role, u.paused, u.pin_hash <> '', s.admin_unlocked_until
+			FROM sessions s JOIN users u ON u.id = s.user_id
+			WHERE s.token_hash = $1 AND s.expires_at > now()`, th).
+			Scan(&u.ID, &u.PublicID, &u.Phone, &u.Name, &u.Area, &u.Lat, &u.Lng, &u.UPI, &u.Role, &u.Paused, &u.PinSet, &unlocked)
+		if err != nil {
+			if !errors.Is(err, sql.ErrNoRows) {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": map[string]string{"code": "unavailable", "message": "Please try again in a moment."}})
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		s := &session{TokenHash: th, AdminUnlocked: unlocked.Valid && unlocked.Time.After(time.Now())}
+		ctx := context.WithValue(context.WithValue(r.Context(), keyUser, u), keySession, s)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func (a *App) requireUser(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u := currentUser(r)
+		if u == nil {
+			h(func(http.ResponseWriter, *http.Request) error { return errUnauthorized })(w, r)
+			return
+		}
+		if !a.rl.allow(fmt.Sprintf("user:%d", u.ID), 60, 300) {
+			h(func(http.ResponseWriter, *http.Request) error { return errRate })(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *App) requireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !currentUser(r).isAdmin() {
+			h(func(http.ResponseWriter, *http.Request) error { return errForbidden })(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// requireAdminUnlocked: if the admin set a PIN, admin actions need a recent unlock on this session.
+// Each admin request slides the 15-minute window.
+func (a *App) requireAdminUnlocked(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, s := currentUser(r), currentSession(r)
+		if u.PinSet {
+			if !s.AdminUnlocked {
+				h(func(http.ResponseWriter, *http.Request) error {
+					return errf(http.StatusLocked, "admin_locked", "Unlock the admin panel with your PIN.")
+				})(w, r)
+				return
+			}
+			_, _ = a.db.ExecContext(r.Context(), `UPDATE sessions SET admin_unlocked_until = $2 WHERE token_hash = $1`, s.TokenHash, time.Now().Add(adminUnlockIdle))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ---------- admin PIN (server-side, PBKDF2-SHA256) ----------
+
+func hashSecret(secret string) string {
+	salt := make([]byte, 16)
+	_, _ = rand.Read(salt)
+	key, _ := pbkdf2.Key(sha256.New, secret, salt, pinIterations, 32)
+	return fmt.Sprintf("pbkdf2$%d$%s$%s", pinIterations, base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key))
+}
+
+func checkSecret(stored, secret string) bool {
+	parts := strings.Split(stored, "$")
+	if len(parts) != 4 || parts[0] != "pbkdf2" {
+		return false
+	}
+	var iter int
+	if _, err := fmt.Sscanf(parts[1], "%d", &iter); err != nil || iter < 10000 {
+		return false
+	}
+	salt, err1 := base64.RawStdEncoding.DecodeString(parts[2])
+	want, err2 := base64.RawStdEncoding.DecodeString(parts[3])
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	got, err := pbkdf2.Key(sha256.New, secret, salt, iter, len(want))
+	return err == nil && subtle.ConstantTimeCompare(got, want) == 1
+}
+
+func validPin(p string) bool {
+	if len(p) < 4 || len(p) > 8 {
+		return false
+	}
+	for _, c := range p {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	if strings.Count(p, string(p[0])) == len(p) || strings.Contains("0123456789", p) || strings.Contains("9876543210", p) {
+		return false
+	}
+	return true
+}
+
+func normRecovery(c string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' {
+			return r - 32
+		}
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			return r
+		}
+		return -1
+	}, c)
+}
+
+func (a *App) pinStatus(w http.ResponseWriter, r *http.Request) error {
+	return ok(w, map[string]any{"pinSet": currentUser(r).PinSet, "unlocked": !currentUser(r).PinSet || currentSession(r).AdminUnlocked})
+}
+
+func (a *App) pinUnlock(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Pin      string `json:"pin"`
+		Recovery string `json:"recovery"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	u, s := currentUser(r), currentSession(r)
+	if !a.rl.allow(fmt.Sprintf("pin:%d", u.ID), 5, 1) {
+		return errf(http.StatusTooManyRequests, "pin_locked", "Too many tries. Wait a few minutes and try again.")
+	}
+	var pinHash, recHash string
+	if err := a.db.QueryRowContext(r.Context(), `SELECT pin_hash, recovery_hash FROM users WHERE id = $1`, u.ID).Scan(&pinHash, &recHash); err != nil {
+		return err
+	}
+	if pinHash == "" {
+		return ok(w, map[string]any{"ok": true, "unlocked": true})
+	}
+	switch {
+	case in.Pin != "" && checkSecret(pinHash, in.Pin):
+	case in.Recovery != "" && checkSecret(recHash, normRecovery(in.Recovery)):
+		// recovery code clears the PIN so a new one can be set
+		if _, err := a.db.ExecContext(r.Context(), `UPDATE users SET pin_hash = '', recovery_hash = '' WHERE id = $1`, u.ID); err != nil {
+			return err
+		}
+		a.audit(r, "admin.pin_recovered", u.PublicID, nil)
+	default:
+		return badRequest("That PIN or code is wrong.")
+	}
+	if _, err := a.db.ExecContext(r.Context(), `UPDATE sessions SET admin_unlocked_until = $2 WHERE token_hash = $1`, s.TokenHash, time.Now().Add(adminUnlockIdle)); err != nil {
+		return err
+	}
+	return ok(w, map[string]any{"ok": true, "unlocked": true})
+}
+
+func (a *App) pinSet(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Pin string `json:"pin"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if !validPin(in.Pin) {
+		return badRequest("Use 4 to 8 digits that aren't easy to guess.")
+	}
+	u := currentUser(r)
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	var sb strings.Builder
+	for i := 0; i < 12; i++ {
+		n, _ := rand.Int(rand.Reader, big.NewInt(int64(len(alphabet))))
+		sb.WriteByte(alphabet[n.Int64()])
+	}
+	code := sb.String()
+	if _, err := a.db.ExecContext(r.Context(), `UPDATE users SET pin_hash = $2, recovery_hash = $3, updated_at = now() WHERE id = $1`, u.ID, hashSecret(in.Pin), hashSecret(code)); err != nil {
+		return err
+	}
+	_, _ = a.db.ExecContext(r.Context(), `UPDATE sessions SET admin_unlocked_until = $2 WHERE token_hash = $1`, currentSession(r).TokenHash, time.Now().Add(adminUnlockIdle))
+	a.audit(r, "admin.pin_set", u.PublicID, nil)
+	return ok(w, map[string]any{"ok": true, "recoveryCode": code[:4] + "-" + code[4:8] + "-" + code[8:]})
+}
+
+func (a *App) pinClear(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Pin string `json:"pin"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	u := currentUser(r)
+	var pinHash string
+	if err := a.db.QueryRowContext(r.Context(), `SELECT pin_hash FROM users WHERE id = $1`, u.ID).Scan(&pinHash); err != nil {
+		return err
+	}
+	if pinHash != "" && !checkSecret(pinHash, in.Pin) {
+		return badRequest("Current PIN is wrong.")
+	}
+	if _, err := a.db.ExecContext(r.Context(), `UPDATE users SET pin_hash = '', recovery_hash = '' WHERE id = $1`, u.ID); err != nil {
+		return err
+	}
+	a.audit(r, "admin.pin_cleared", u.PublicID, nil)
+	return ok(w, nil)
+}
+
+func (a *App) pinLock(w http.ResponseWriter, r *http.Request) error {
+	_, err := a.db.ExecContext(r.Context(), `UPDATE sessions SET admin_unlocked_until = NULL WHERE token_hash = $1`, currentSession(r).TokenHash)
+	if err != nil {
+		return err
+	}
+	return ok(w, nil)
+}
+
+// ---------- profile ----------
+
+func (a *App) getMe(w http.ResponseWriter, r *http.Request) error {
+	u := currentUser(r)
+	return ok(w, meJSON(u))
+}
+
+func meJSON(u *user) map[string]any {
+	m := map[string]any{"id": u.PublicID, "phone": u.Phone, "nick": u.Name, "area": u.Area, "upi": u.UPI, "isAdmin": u.isAdmin(), "paused": u.Paused, "lat": nil, "lng": nil}
+	if u.Lat.Valid && u.Lng.Valid {
+		m["lat"], m["lng"] = u.Lat.Float64, u.Lng.Float64
+	}
+	return m
+}
+
+func (a *App) updateMe(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Nick string   `json:"nick"`
+		Area string   `json:"area"`
+		Lat  *float64 `json:"lat"`
+		Lng  *float64 `json:"lng"`
+		UPI  string   `json:"upi"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	u := currentUser(r)
+	nick, area, upi := clean(in.Nick, 30), clean(in.Area, 60), strings.TrimSpace(in.UPI)
+	if nick == "" {
+		return badRequest("Enter your name.")
+	}
+	cfg, err := a.configFresh(r.Context())
+	if err != nil {
+		return err
+	}
+	adminName := cfg.AdminName
+	if !u.isAdmin() && (strings.EqualFold(nick, adminName) || strings.Contains(strings.ToLower(nick), "admin")) {
+		return badRequest("That name is reserved for the admin. Please use your own name.")
+	}
+	if upi != "" && !upiRe.MatchString(upi) {
+		return badRequest("That UPI ID doesn't look right. It should look like name@bank.")
+	}
+	if in.Lat == nil || in.Lng == nil || !okLatLng(*in.Lat, *in.Lng) {
+		return badRequest("Pick your area.")
+	}
+	// stored coarse (about 100 m) so exact homes are never exposed
+	lat, lng := math.Round(*in.Lat*1000)/1000, math.Round(*in.Lng*1000)/1000
+	if u.isAdmin() {
+		nick = adminName
+	}
+	_, err = a.db.ExecContext(r.Context(), `UPDATE users SET name = $2, area = $3, loc = ST_SetSRID(ST_MakePoint($5, $4), 4326)::geography, upi = $6, updated_at = now() WHERE id = $1`,
+		u.ID, nick, area, lat, lng, upi)
+	if err != nil {
+		return err
+	}
+	u.Name, u.Area, u.UPI = nick, area, upi
+	u.Lat, u.Lng = sql.NullFloat64{Float64: lat, Valid: true}, sql.NullFloat64{Float64: lng, Valid: true}
+	return ok(w, meJSON(u))
+}
+
+func (a *App) claimDues(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Amount int `json:"amount"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	u := currentUser(r)
+	e, err := a.earnings(r.Context(), u.ID)
+	if err != nil {
+		return err
+	}
+	due := e.Fees - e.Claimed
+	if in.Amount <= 0 || in.Amount > due {
+		return badRequest("That amount doesn't match what you owe.")
+	}
+	if _, err := a.db.ExecContext(r.Context(), `UPDATE users SET dues_claimed = dues_claimed + $2 WHERE id = $1`, u.ID, in.Amount); err != nil {
+		return err
+	}
+	a.audit(r, "dues.claimed", u.PublicID, map[string]any{"amount": in.Amount})
+	return ok(w, nil)
+}

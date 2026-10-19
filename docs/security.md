@@ -1,0 +1,29 @@
+# Security
+
+## What the server enforces
+
+- **Login:** phone OTP, 6 digits, HMAC-hashed with a secret pepper, 5-minute expiry, 5 tries, 30 s between codes, 5 codes per hour, per-IP limits.
+- **Sessions:** 256-bit random tokens, only the SHA-256 hash is stored, 30-day expiry, HttpOnly + SameSite=Lax cookie (Secure in production). Logout deletes the session.
+- **CSRF:** non-GET requests need `X-Requested-With: neighbor` and an allowed Origin.
+- **Ownership on every write** (checked in Go, inside a transaction with row locks where it matters):
+  - only the poster can choose a helper, close, reopen, mark done, rate, or edit delivery details;
+  - only the chosen cook can post cooking steps, and steps only move forward;
+  - only the payer can mark "paid", only the receiver can confirm; the **fee is computed by the server** from the admin's settings at confirmation (0% while the admin has no UPI ID);
+  - chat threads are only between the poster and that one helper; the sender is always the logged-in user;
+  - photos are served only to the uploader and the two people in that order.
+- **Privacy:** home locations rounded to ~100 m; nearby posts are found by the server, so nobody downloads other people's data; delivery landmarks reach only the chosen cook; UPI IDs only reach people who must pay that person; admin sees phone numbers masked.
+- **Validation:** every field is length-limited, control characters stripped, enums checked, coordinates range-checked, prices bounded; uploads are sniffed for the real image type.
+- **Admin:** role from `ADMIN_PHONES` (or promoted by another admin); optional PIN stored as PBKDF2-SHA256 (210,000 iterations) with a one-time recovery code; 5 tries per few minutes; unlock lasts 15 minutes of activity; every admin action is audit-logged.
+- **Headers:** CSP, X-Frame-Options DENY, nosniff, strict referrer policy.
+- **Rate limits:** per IP (120 burst, 600/min), per user (60 burst, 300/min), plus tighter limits on posting, offers, messages and uploads.
+
+These checks are covered by `server/internal/app/app_test.go` (it tries the attacks and expects them to fail).
+
+## Still to do before a large public launch
+
+- **Payments are not verified with a bank.** Two people can agree to call an online payment "cash". Integrate Razorpay or Cashfree and confirm through their webhook.
+- **Rate limits are per instance** (in memory). With many instances, move them to Redis so the budget is shared.
+- **Chats are private between the two people but not end-to-end encrypted;** admins with database access can read them. Say so in your privacy policy.
+- **Uploads live on local disk.** With more than one server, mount shared storage (EFS) at `UPLOAD_DIR` or move to S3 with presigned URLs.
+- **MSG91 sending** follows their v5 OTP API but was not tested against a live account here; test with your DLT template before launch.
+- Add a privacy policy and terms (DPDP Act 2023), and a way for users to delete their account.

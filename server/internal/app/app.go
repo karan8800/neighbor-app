@@ -1,0 +1,302 @@
+// Package app holds the HTTP API, realtime hub and business rules.
+package app
+
+import (
+	"context"
+	"database/sql"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/neighbor-app/server/internal/config"
+)
+
+type App struct {
+	db    *sql.DB
+	cfg   config.Config
+	rl    *limiter
+	sms   SMSSender
+	hub   *Hub
+	stmts sync.Map // prepared statements for hot queries, keyed by SQL text
+	cache struct {
+		sync.Mutex
+		at     time.Time
+		cfg    appConfig
+		admins []string
+	}
+	// per-IP login budgets (burst, per minute); tests raise them because every client shares 127.0.0.1
+	otpIPBurst, verifyIPBurst float64
+}
+
+func New(db *sql.DB, cfg config.Config) *App {
+	a := &App{db: db, cfg: cfg, rl: newLimiter(), sms: newSMS(cfg.SMSProvider, cfg.MSG91AuthKey, cfg.MSG91Template), otpIPBurst: 10, verifyIPBurst: 20}
+	a.hub = newHub(a)
+	_ = os.MkdirAll(cfg.UploadDir, 0o750)
+	return a
+}
+
+// stmt returns a prepared statement for a hot query. Postgres then reuses the query plan,
+// which matters for PostGIS queries whose planning is costly.
+func (a *App) stmt(ctx context.Context, q string) (*sql.Stmt, error) {
+	if v, ok := a.stmts.Load(q); ok {
+		return v.(*sql.Stmt), nil
+	}
+	st, err := a.db.PrepareContext(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	if v, loaded := a.stmts.LoadOrStore(q, st); loaded {
+		st.Close()
+		return v.(*sql.Stmt), nil
+	}
+	return st, nil
+}
+
+func (a *App) query(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
+	st, err := a.stmt(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return st.QueryContext(ctx, args...)
+}
+
+func (a *App) queryRow(ctx context.Context, q string, args ...any) *sql.Row {
+	st, err := a.stmt(ctx, q)
+	if err != nil {
+		return a.db.QueryRowContext(ctx, q, args...) // surfaces the same error through Scan
+	}
+	return st.QueryRowContext(ctx, args...)
+}
+
+// Start runs background work (cross-instance realtime events).
+func (a *App) Start(ctx context.Context) { go a.hub.listen(ctx) }
+
+func (a *App) Routes() http.Handler {
+	r := chi.NewRouter()
+	r.Use(a.requestID, a.recoverer, a.logRequests, securityHeaders)
+
+	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := a.db.PingContext(ctx); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "db_down"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	r.Route("/v1", func(r chi.Router) {
+		r.Use(a.cors, a.csrf, a.ipLimit, a.loadSession)
+
+		r.Post("/auth/otp", h(a.sendOTP))
+		r.Post("/auth/verify", h(a.verifyOTP))
+		r.Post("/auth/logout", h(a.logout))
+		r.Get("/uploads/{id}", h(a.getUpload))
+
+		r.Group(func(r chi.Router) {
+			r.Use(a.requireUser)
+			r.Get("/me", h(a.getMe))
+			r.Patch("/me", h(a.updateMe))
+			r.Post("/me/dues", h(a.claimDues))
+			r.Get("/feed", h(a.feed))
+			r.Get("/ws", a.serveWS)
+
+			r.Post("/posts", h(a.createPost))
+			r.Post("/posts/{id}/actions", h(a.postAction))
+			r.Put("/posts/{id}/offer", h(a.putOffer))
+			r.Delete("/posts/{id}/offer", h(a.deleteOffer))
+			r.Post("/posts/{id}/track", h(a.addTrack))
+			r.Post("/posts/{id}/pay", h(a.pay))
+			r.Get("/posts/{id}/messages", h(a.listMessages))
+			r.Post("/posts/{id}/messages", h(a.sendMessage))
+			r.Post("/uploads", h(a.upload))
+
+			r.Route("/admin", func(r chi.Router) {
+				r.Use(a.requireAdmin)
+				r.Get("/pin", h(a.pinStatus))
+				r.Post("/pin/unlock", h(a.pinUnlock))
+				r.Group(func(r chi.Router) {
+					r.Use(a.requireAdminUnlocked)
+					r.Put("/pin", h(a.pinSet))
+					r.Delete("/pin", h(a.pinClear))
+					r.Post("/pin/lock", h(a.pinLock))
+					r.Get("/overview", h(a.adminOverview))
+					r.Get("/users/{id}", h(a.adminUser))
+					r.Post("/posts/{id}", h(a.adminPostAction))
+					r.Post("/users/{id}", h(a.adminUserAction))
+					r.Put("/config", h(a.adminConfig))
+				})
+			})
+		})
+	})
+
+	// the website
+	r.Handle("/*", a.static())
+	return r
+}
+
+// ---------- middleware ----------
+
+type ctxKey int
+
+const (
+	keyRID ctxKey = iota
+	keyUser
+	keySession
+)
+
+func requestID(r *http.Request) string { s, _ := r.Context().Value(keyRID).(string); return s }
+
+func (a *App) requestID(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rid := randToken(8)
+		w.Header().Set("X-Request-Id", rid)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), keyRID, rid)))
+	})
+}
+
+func (a *App) recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				slog.Error("panic", "err", v, "path", r.URL.Path, "rid", requestID(r))
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]string{"code": "internal", "message": "Something went wrong on our side."}})
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusWriter) WriteHeader(c int) { s.status = c; s.ResponseWriter.WriteHeader(c) }
+
+// Hijack keeps WebSocket upgrades working through the logging wrapper.
+func (s *statusWriter) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
+func (a *App) logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: 200}
+		next.ServeHTTP(sw, r)
+		if strings.HasPrefix(r.URL.Path, "/v1/") {
+			slog.Info("req", "m", r.Method, "p", r.URL.Path, "s", sw.status, "ms", time.Since(start).Milliseconds(), "rid", requestID(r))
+		}
+	})
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hd := w.Header()
+		hd.Set("X-Content-Type-Options", "nosniff")
+		hd.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		hd.Set("X-Frame-Options", "DENY")
+		hd.Set("Permissions-Policy", "geolocation=(self), camera=(self), microphone=()")
+		hd.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "+
+			"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; "+
+			"connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *App) originAllowed(r *http.Request, origin string) bool {
+	if origin == "" {
+		return true
+	}
+	if strings.EqualFold(strings.TrimPrefix(strings.TrimPrefix(origin, "https://"), "http://"), r.Host) {
+		return true
+	}
+	for _, o := range a.cfg.AllowedOrigins {
+		if strings.EqualFold(o, origin) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" && a.originAllowed(r, origin) {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			w.Header().Set("Vary", "Origin")
+			if r.Method == http.MethodOptions {
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With")
+				w.Header().Set("Access-Control-Max-Age", "600")
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// csrf: every state-changing request must come from an allowed origin and carry X-Requested-With,
+// which a plain cross-site form cannot set. The session cookie is also SameSite=Lax.
+func (a *App) csrf(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+			if !a.originAllowed(r, r.Header.Get("Origin")) || r.Header.Get("X-Requested-With") != "neighbor" {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": map[string]string{"code": "csrf", "message": "Request blocked."}})
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *App) clientIP(r *http.Request) string {
+	if a.cfg.TrustProxy {
+		if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
+			return strings.TrimSpace(strings.Split(xf, ",")[0])
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func (a *App) ipLimit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !a.rl.allow("ip:"+a.clientIP(r), 120, 600) {
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": map[string]string{"code": "rate_limited", "message": errRate.Message}})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ---------- static site ----------
+
+func (a *App) static() http.Handler {
+	root, _ := filepath.Abs(a.cfg.WebDir)
+	fs := http.FileServer(http.Dir(root))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		p := filepath.Join(root, filepath.Clean("/"+r.URL.Path))
+		if st, err := os.Stat(p); err != nil || st.IsDir() {
+			r.URL.Path = "/" // single page app
+		}
+		if r.URL.Path == "/" {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		fs.ServeHTTP(w, r)
+	})
+}
