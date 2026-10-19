@@ -310,6 +310,30 @@ a.btn{text-decoration:none}
 .breakdown{display:flex;flex-direction:column;gap:4px;font-size:.9rem}
 .breakdown div{display:flex;justify-content:space-between;gap:10px}
 .breakdown .tot{font-weight:700;border-top:1px solid var(--line);padding-top:6px}
+.today-h{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-block:24px 10px}
+.today-h h2{margin:0}
+.today-h p{color:var(--muted);font-size:.9rem;line-height:1.3;margin-top:2px}
+.today-tot{text-align:right;flex:none}
+.today-tot span{display:block;font-size:.72rem;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.today-tot b{font-family:var(--display);font-size:1.55rem;color:var(--accent);line-height:1.1}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:10px;scrollbar-width:none}
+.chip{flex:none;display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font-weight:600;font-size:.9rem;color:var(--ink)}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip .dot{width:8px;height:8px;border-radius:50%;background:var(--k)}
+.earnrow{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:12px 14px;border-left:4px solid var(--k)}
+.earnrow>.ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--k);color:var(--surface)}
+.earnrow .t{font-weight:700;line-height:1.25}
+.earnrow .s{font-size:.84rem;color:var(--muted);line-height:1.35}
+.earnrow .st{margin-top:6px}
+.earnrow .er{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.earn-amt{font-weight:800;color:var(--k);white-space:nowrap;font-size:1.02rem}
+.earn-amt small{display:block;font-size:.7rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;text-align:right}
+.earnrow .er .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+@media (max-width:440px){.earnrow{grid-template-columns:auto 1fr}.earnrow .er{grid-column:1/-1;flex-direction:row;justify-content:space-between;align-items:center}}
+.confirm-box{border:1.5px solid var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--surface));border-radius:var(--r);padding:12px 14px;margin-bottom:10px;display:flex;flex-direction:column;gap:10px}
+.confirm-box .ch{font-weight:700;display:flex;align-items:center;gap:8px}
+.confirm-box .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.confirm-box .row .mid{flex:1;min-width:150px;font-size:.92rem;line-height:1.35}
 .earn{display:flex;align-items:center;gap:12px;margin-top:14px;padding:12px 14px;border-radius:var(--r);background:var(--surface);border:1px solid var(--line);width:100%;text-align:left}
 .earn .mid{flex:1;min-width:0}
 .earn b{font-family:var(--display);font-size:1.2rem}
@@ -1002,6 +1026,7 @@ function homeHTML() {
   <section class="hello"><h1>Hello, ${S.me.nick ? esc(S.me.nick) : "Neighbor"}</h1>
     <p>Everyone within ${RADIUS} km can ask for help here, and offer it. Get things done and make friends along the way.</p></section>
   <div id="notice"></div><div id="earnSlot"></div>
+  <section id="today" aria-label="What people posted today"></section>
   <section class="radar" aria-label="Requests within 3 km">
     <svg id="radarSvg" viewBox="0 0 300 300" role="img" aria-label="Map of requests around you"></svg>
     <div><div class="big num" id="radarN">0</div><div class="cap" id="radarCap">neighbors need help right now</div>
@@ -1014,6 +1039,7 @@ function homeHTML() {
 }
 function refreshHome() {
   $("#earnSlot").innerHTML = S.mode === "loading" ? "" : earningsCard();
+  $("#today").innerHTML = S.mode === "loading" ? "" : todayHTML();
   $("#notice").innerHTML = S.cfg.notice ? `<div class="notice">${ic("shield")}<div><b>From ${esc(S.cfg.adminName)} (Admin)</b><p>${esc(S.cfg.notice)}</p></div></div>` : "";
   const all = visibleOthers().filter(p => p.status === "open");
   const reqs = all.filter(p => p.kind !== "sell");
@@ -1049,6 +1075,67 @@ function refreshHome() {
   const feed = all.slice(0, 6);
   $("#feed").innerHTML = feed.length ? feed.map(p => postCard(p, true)).join("")
     : emptyHTML(S.mode === "loading" ? "Connecting to your neighbors…" : "All quiet for now", S.mode === "loading" ? "" : "Pick a section above and post the first request. Neighbors within 3 km will see it right away.");
+}
+// ---------- "What people posted today": requests you can help with, and what you'd earn ----------
+const EARN_KINDS = ["bike", "food", "rent"];
+let todayKind = "all", todayAll = false;
+function todayPosts() {
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  return visibleOthers().filter(p => EARN_KINDS.includes(p.kind) && p.at >= start.getTime() &&
+    (p.status === "open" || (p.status === "accepted" && p.helper === S.me.id)));
+}
+function earnAmt(p) { const o = p.offers[S.me.id]; return p.kind === "food" && o ? o.price : p.price; }
+function earnRow(p) {
+  const pid = esc(p.id), w = S.canWrite ? "" : "disabled", offered = !!p.offers[S.me.id], who = esc(nameOf(p.by));
+  const what = p.kind === "bike" ? `Ride ${who}: ${esc(p.area || "Nearby")} → ${esc(p.toName)}`
+    : p.kind === "food" ? `Cook for ${who}: ${esc(p.title)}` : `Lend ${who}: ${esc(p.title)}`;
+  const extra = p.kind === "bike" ? `${p.roadKm} km ride · ${esc(p.when)}`
+    : p.kind === "food" ? `${p.plates} ${p.plates === 1 ? "plate" : "plates"} · ${esc(p.until)}` : `For ${esc(p.dur)}`;
+  let state = "", acts;
+  if (p.status === "accepted") {
+    state = `<span class="pill ok st">Confirmed! ${who} chose you</span>`;
+    acts = `<button class="btn sm k" data-go="${p.kind}">Open</button><button class="btn sm ghost" data-act="chat" data-pid="${pid}" data-hid="${esc(S.me.id)}">${ic("chat")}</button>`;
+  } else if (offered) {
+    state = `<span class="pill st">Accepted · waiting for ${who} to confirm</span>`;
+    acts = `<button class="btn sm ghost" data-act="chat" data-pid="${pid}" data-hid="${esc(S.me.id)}">${ic("chat")} Chat</button><button class="btn sm ghost" data-act="withdraw" data-pid="${pid}" ${w}>Withdraw</button>`;
+  } else {
+    acts = `<button class="btn sm k" data-act="quick-accept" data-pid="${pid}" ${w}>Accept</button>`;
+  }
+  return `<article class="earnrow card" style="--k:${kc(p.kind)}"><span class="ic">${ic(p.kind)}</span>
+    <div class="mid"><div class="t">${what}</div><div class="s num">${extra}</div><div class="s num">${fmtKm(distTo(p))} away · ${ago(p.at)}</div>${state}</div>
+    <div class="er"><span class="earn-amt num"><small>${p.status === "accepted" ? "You earn" : "Earn"}</small>₹${earnAmt(p).toLocaleString("en-IN")}</span><div class="acts">${acts}</div></div></article>`;
+}
+function confirmBoxHTML() {
+  // People who accepted MY requests: I confirm one of them right here.
+  const rows = [];
+  for (const p of S.posts.values()) {
+    if (p.by !== S.me.id || p.status !== "open" || p.kind === "sell" || p.hidden || expired(p)) continue;
+    for (const [h, o] of Object.entries(p.offers)) if (!isBlocked(h)) rows.push({ p, h, o });
+  }
+  if (!rows.length) return "";
+  rows.sort((a, b) => b.o.at - a.o.at);
+  return `<div class="confirm-box"><div class="ch">${ic("shield")} ${rows.length === 1 ? "A neighbor accepted your request" : `${rows.length} neighbors accepted your requests`}</div>${rows.slice(0, 4).map(({ p, h, o }) => {
+    const price = p.kind === "food" ? o.price : p.price;
+    return `<div class="row">${av(h)}<div class="mid"><b>${esc(nameOf(h))}</b> will ${p.kind === "bike" ? `give you the ride to ${esc(p.toName)}` : p.kind === "food" ? `cook ${esc(p.title)}${o.eta ? `, ready in ${etaLabel(o.eta)}` : ""}` : `lend you ${esc(p.title)}`} for <b class="num">₹${price}</b></div>
+      <div class="acts"><button class="btn sm ghost" data-act="chat" data-pid="${esc(p.id)}" data-hid="${esc(h)}">${ic("chat")}</button><button class="btn sm" data-act="accept-offer" data-pid="${esc(p.id)}" data-hid="${esc(h)}" ${S.canWrite ? "" : "disabled"}>Confirm</button></div></div>`;
+  }).join("")}${rows.length > 4 ? `<p class="muted" style="font-size:.85rem">More in your sections below.</p>` : ""}</div>`;
+}
+function todayHTML() {
+  const all = todayPosts();
+  const rank = p => p.status === "accepted" ? 0 : p.offers[S.me.id] ? 2 : 1;
+  const shown = all.filter(p => todayKind === "all" || p.kind === todayKind).sort((a, b) => rank(a) - rank(b) || b.at - a.at);
+  const total = shown.filter(p => p.status === "open" && !p.offers[S.me.id]).reduce((t, p) => t + p.price, 0);
+  const chip = (k, label) => {
+    const n = k === "all" ? all.length : all.filter(p => p.kind === k).length;
+    return `<button class="chip" data-act="today-kind" data-k="${k}" aria-pressed="${todayKind === k}" style="--k:${k === "all" ? "var(--accent)" : kc(k)}">${k === "all" ? "" : '<span class="dot"></span>'}${label} <span class="num">${n}</span></button>`;
+  };
+  const limit = todayAll ? shown.length : 6;
+  return `${confirmBoxHTML()}<div class="today-h"><div><h2>What people posted today</h2><p>Help a neighbor and earn. They confirm before you start.</p></div>
+    ${total ? `<div class="today-tot"><span>Earn up to</span><b class="num">₹${total.toLocaleString("en-IN")}</b></div>` : ""}</div>
+    <div class="chips" role="group" aria-label="Filter by section">${chip("all", "All")}${chip("bike", "Bike rides")}${chip("food", "Cooking")}${chip("rent", "Lending")}</div>
+    <div class="list">${shown.length ? shown.slice(0, limit).map(earnRow).join("")
+      : emptyHTML("Nothing posted here today yet", "When a neighbor within 3 km asks for a ride, food or something to borrow, it shows up here with what you'd earn.")}</div>
+    ${shown.length > limit ? `<button class="btn full ghost" style="margin-top:10px" data-act="today-more">Show all ${shown.length}</button>` : ""}`;
 }
 const emptyHTML = (t, s) => `<div class="empty"><b>${t}</b>${s}</div>`;
 const opts = (list, sel) => list.map(o => `<option ${o === sel ? "selected" : ""}>${esc(o)}</option>`).join("");
@@ -2439,6 +2526,8 @@ document.addEventListener("click", e => {
     return;
   }
   if (act === "earnings") return earningsSheet();
+  if (act === "today-kind") { todayKind = ["all", ...EARN_KINDS].includes(a.dataset.k) ? a.dataset.k : "all"; todayAll = false; return refresh(); }
+  if (act === "today-more") { todayAll = true; return refresh(); }
   if (act === "dues-paid") {
     if (!S.canWrite) return toast("You can only view this page right now.");
     const amt = Math.round(numIn(a.dataset.amt, 0, 1e7, 0)); if (!amt) return;
@@ -2481,6 +2570,15 @@ document.addEventListener("click", e => {
     } else if (act === "rate") {
       const stars = Math.round(numIn(a.dataset.stars, 1, 5, 0)); if (!stars) return;
       if (await safe(() => api.rate(pid, { stars, text: "" }), "rate") !== undefined) toast("Thanks for rating!");
+    } else if (act === "quick-accept") {
+      if (p.by === S.me.id) return toast(MESSAGES.self);
+      if (p.status !== "open" || expired(p)) return toast(MESSAGES.taken);
+      const offer = { price: p.price, eta: p.kind === "food" ? 60 : 0, note: "", at: Date.now() };
+      if (await safe(() => api.offer(pid, offer), "accept") === undefined) return;
+      const hello = p.kind === "food" ? `Hi! I can cook "${p.title}" for ₹${p.price}, ready in about 1 hour. Please confirm and I'll start.`
+        : p.kind === "bike" ? `Hi! I can give you the ride to ${p.toName} for ₹${p.price}. Please confirm.` : `Hi! I can lend you ${p.title} for ₹${p.price}. Please confirm.`;
+      await safe(() => api.sendMsg(pid, S.me.id, newId(), hello), "msg");
+      toast(`Accepted! ${nameOf(p.by)} will get a request to confirm.`);
     } else if (act === "accept") {
       if (p.by === S.me.id) return toast(MESSAGES.self);
       const ok = await safe(() => api.offer(pid, { price: p.price, eta: 0, note: "", at: Date.now() }), "accept");
@@ -2516,7 +2614,7 @@ function notifyChanges(prev, next) {
       const o = prev.get(p.id); if (!o) continue;
       if (p.by === S.me.id && p.status === "open" && p.kind !== "sell") {
         const fresh = Object.keys(p.offers).filter(h => !o.offers?.[h] && !isBlocked(h));
-        if (fresh.length) { const h = fresh[0]; return toast(p.kind === "food" ? `${nameOf(h)} offered to cook "${p.title}" for ₹${p.offers[h].price}` : `${nameOf(h)} can help with your ${KINDS[p.kind].short.toLowerCase()} request`); }
+        if (fresh.length) { const h = fresh[0]; return toast(p.kind === "food" ? `${nameOf(h)} offered to cook "${p.title}" for ₹${p.offers[h].price}. Confirm on the Home page.` : `${nameOf(h)} accepted your ${KINDS[p.kind].short.toLowerCase()} request. Confirm on the Home page.`); }
       }
       if (p.kind === "food" && p.by === S.me.id && p.status === "accepted" && o.status === "accepted" && curStage(p) !== curStage(o)) return toast(`Your food: ${stageOf(curStage(p)).label}`);
       if (p.helper === S.me.id && p.status === "accepted" && o.helper !== S.me.id) return toast(p.kind === "food" ? `${nameOf(p.by)} accepted your offer! Tap Update progress as you cook.` : `${nameOf(p.by)} chose you!`);
