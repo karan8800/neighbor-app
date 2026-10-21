@@ -3,7 +3,11 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"log/slog"
@@ -182,17 +186,26 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) error {
 func (a *App) getUpload(w http.ResponseWriter, r *http.Request) error {
 	u := currentUser(r)
 	id := chi.URLParam(r, "id")
-	if u == nil {
-		return errUnauthorized
-	}
 	if !uploadIDRe.MatchString(id) {
 		return errNotFound
 	}
 	ctx := r.Context()
-	var mime, name string
-	var at time.Time
-	var allowed bool
-	err := a.queryRow(ctx, `
+	if u == nil { // a short-lived link made by POST /uploads/{id}/link (to open a PDF in another app)
+		u = a.userFromFileLink(ctx, id, r.URL.Query().Get("k"))
+	}
+	if u == nil {
+		return errUnauthorized
+	}
+	mime, name, at, allowed, err := a.uploadAccess(ctx, id, u)
+	if err != nil || !allowed {
+		return errNotFound
+	}
+	return a.serveUpload(w, r, id, mime, name, at)
+}
+
+// uploadAccess: may this person open this file?
+func (a *App) uploadAccess(ctx context.Context, id string, u *user) (mime, name string, at time.Time, allowed bool, err error) {
+	err = a.queryRow(ctx, `
 		SELECT up.mime, up.name, up.created_at, (up.user_id = $2 OR $3 OR up.public
 			OR EXISTS (SELECT 1 FROM track_updates t JOIN posts p ON p.id = t.post_id WHERE t.photo = up.id AND (p.user_id = $2 OR p.helper_id = $2))
 			OR EXISTS (SELECT 1 FROM messages m JOIN posts p ON p.id = m.post_id WHERE m.att = up.id AND (p.user_id = $2 OR m.helper_id = $2))
@@ -201,9 +214,11 @@ func (a *App) getUpload(w http.ResponseWriter, r *http.Request) error {
 					OR EXISTS (SELECT 1 FROM offers o WHERE o.post_id = p.id AND o.user_id = $2)
 					OR EXISTS (SELECT 1 FROM messages m2 WHERE m2.post_id = p.id AND m2.helper_id = $2))))
 		FROM uploads up WHERE up.id = $1`, id, u.ID, u.isAdmin()).Scan(&mime, &name, &at, &allowed)
-	if err != nil || !allowed {
-		return errNotFound
-	}
+	return
+}
+
+func (a *App) serveUpload(w http.ResponseWriter, r *http.Request, id, mime, name string, at time.Time) error {
+	ctx := r.Context()
 	var body io.ReadSeeker
 	var data []byte
 	switch err := a.queryRow(ctx, `SELECT data FROM upload_data WHERE id = $1`, id).Scan(&data); {
@@ -362,4 +377,48 @@ func (a *App) cleanUploads(ctx context.Context) (int, error) {
 		}
 	}
 	return n, rows.Err()
+}
+
+// ---------- short-lived file links (for opening a PDF in the phone's PDF viewer) ----------
+
+const fileLinkTTL = 10 * time.Minute
+
+func (a *App) fileLinkSig(id string, uid, exp int64) string {
+	m := hmac.New(sha256.New, []byte(a.cfg.OTPPepper))
+	fmt.Fprintf(m, "upl|%s|%d|%d", id, uid, exp)
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+// POST /v1/uploads/{id}/link: a link that opens this one file for 10 minutes without logging in.
+func (a *App) fileLink(w http.ResponseWriter, r *http.Request) error {
+	u, id := currentUser(r), chi.URLParam(r, "id")
+	if !uploadIDRe.MatchString(id) {
+		return errNotFound
+	}
+	if _, _, _, allowed, err := a.uploadAccess(r.Context(), id, u); err != nil || !allowed {
+		return errNotFound
+	}
+	exp := time.Now().Add(fileLinkTTL).Unix()
+	k := fmt.Sprintf("%d.%d.%s", u.ID, exp, a.fileLinkSig(id, u.ID, exp))
+	return ok(w, map[string]any{"url": "/v1/uploads/" + id + "?k=" + url.QueryEscape(k), "expiresIn": int(fileLinkTTL.Seconds())})
+}
+
+func (a *App) userFromFileLink(ctx context.Context, id, k string) *user {
+	parts := strings.Split(k, ".")
+	if len(parts) != 3 {
+		return nil
+	}
+	uid, err1 := strconv.ParseInt(parts[0], 10, 64)
+	exp, err2 := strconv.ParseInt(parts[1], 10, 64)
+	if err1 != nil || err2 != nil || time.Now().Unix() > exp || exp > time.Now().Add(fileLinkTTL+time.Minute).Unix() {
+		return nil
+	}
+	if subtle.ConstantTimeCompare([]byte(parts[2]), []byte(a.fileLinkSig(id, uid, exp))) != 1 {
+		return nil
+	}
+	u := &user{ID: uid}
+	if err := a.db.QueryRowContext(ctx, `SELECT role FROM users WHERE id = $1`, uid).Scan(&u.Role); err != nil {
+		return nil
+	}
+	return u
 }

@@ -251,6 +251,18 @@ func TestChatAttachments(t *testing.T) {
 			t.Fatalf("access for %s", id)
 		}
 	}
+	// a short-lived link opens a PDF without the login (for the phone's PDF viewer); only for people who may see it
+	link := owner.must("POST", "/v1/uploads/"+pdf+"/link", nil)["url"].(string)
+	anon := client("anon")
+	if anon.status(link) != 200 || anon.status("/v1/uploads/"+pdf) != 401 {
+		t.Fatal("file link should open the PDF, and only with the key")
+	}
+	if anon.status(link[:len(link)-2]+"00") == 200 || anon.status(strings.Replace(link, pdf, voice, 1)) == 200 {
+		t.Fatal("a changed key or another file must not open")
+	}
+	if code, _ := stranger.do("POST", "/v1/uploads/"+pdf+"/link", nil); code != 404 {
+		t.Fatal("strangers can't make links")
+	}
 	// voice notes support byte ranges (needed by Safari to play audio)
 	res, body := owner.get("/v1/uploads/"+voice, map[string]string{"Range": "bytes=0-3"})
 	if res.StatusCode != 206 || len(body) != 4 || res.Header.Get("Content-Type") != "audio/webm" {

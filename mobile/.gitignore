@@ -1,0 +1,13 @@
+# made by Flutter / the build (recreated by tool/prepare_android.sh and flutter pub get)
+.dart_tool/
+build/
+android/
+ios/
+.flutter-plugins
+.flutter-plugins-dependencies
+.metadata
+pubspec.lock
+*.iml
+.idea/
+*.apk
+*.aab

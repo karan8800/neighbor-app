@@ -151,6 +151,7 @@ func (a *App) Routes() http.Handler {
 			r.Get("/posts/{id}/messages", h(a.listMessages))
 			r.Post("/posts/{id}/messages", h(a.sendMessage))
 			r.Post("/uploads", h(a.upload))
+			r.Post("/uploads/{id}/link", h(a.fileLink))
 
 			r.Route("/admin", func(r chi.Router) {
 				r.Use(a.requireAdmin)
