@@ -69,7 +69,7 @@ class Api {
   Future<Map<String, dynamic>> post(String path, [Object? body]) => _send('POST', path, body: body ?? const <String, dynamic>{});
   Future<Map<String, dynamic>> put(String path, [Object? body]) => _send('PUT', path, body: body ?? const <String, dynamic>{});
   Future<Map<String, dynamic>> patch(String path, [Object? body]) => _send('PATCH', path, body: body ?? const <String, dynamic>{});
-  Future<Map<String, dynamic>> delete(String path) => _send('DELETE', path);
+  Future<Map<String, dynamic>> delete(String path, [Object? body]) => _send('DELETE', path, body: body);
 
   /// Uploads a file (photo, pdf or voice). Returns {id, k, n, s, d}.
   Future<Map<String, dynamic>> upload(Uint8List bytes, {required String kind, Map<String, String> query = const {}, String contentType = 'application/octet-stream'}) =>

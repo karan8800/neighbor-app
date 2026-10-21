@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'app.dart';
 import 'core/store.dart';
+import 'features/notify/push.dart';
 
 void main() {
   runZonedGuarded(() {
@@ -20,6 +21,6 @@ void main() {
     };
     unawaited(SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]));
     runApp(const NeighborApp());
-    unawaited(AppStore.instance.start());
+    unawaited(AppStore.instance.start().whenComplete(() => PushService.instance.start()));
   }, (error, stack) => debugPrint('Uncaught (zone): $error'));
 }

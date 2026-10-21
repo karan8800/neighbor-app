@@ -13,7 +13,7 @@ task) and the Go handler for every endpoint you call, so request fields and resp
    helper in your folder, and mention it in your final report.
 2. **No new packages.** Allowed imports: Flutter SDK, `dart:*`, and what `pubspec.yaml` already lists
    (google_sign_in, flutter_secure_storage, geolocator, image_picker, file_selector, record, audioplayers,
-   path_provider, url_launcher, flutter_map, latlong2). Prefer the app's wrappers (`core/media.dart`,
+   path_provider, url_launcher, flutter_map, latlong2, firebase_core, firebase_messaging). Prefer the app's wrappers (`core/media.dart`,
    `features/maps/*`) over using those packages directly.
 3. **Analyzer must be clean** for your files: run
    `/tmp/claude-0/tool/bin/fanalyze /home/claude/neighbor/mobile` (takes ~15 s; it is an offline

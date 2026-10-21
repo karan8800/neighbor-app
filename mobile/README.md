@@ -24,6 +24,13 @@ Google Cloud Console → the **Neighbor** project → Google Auth Platform → *
 Nothing else changes: the app uses the server's existing web client ID. Phone OTP login works even
 without this step.
 
+## Notifications (one time)
+
+Pop-up notifications need Firebase: put `google-services.json` in `mobile/firebase/` (see the README there and
+docs/deploy.md → Push notifications) and the Firebase service-account key in the server's environment
+(`FCM_SERVICE_ACCOUNT`). Without them the app works the same, just without pop-ups. The code is in
+`lib/features/notify/push.dart`; the Android channel, icon and permission are set by `tool/patch_android.py`.
+
 ## Build on your own computer (optional)
 
 Install Flutter (stable) and Android Studio, then:

@@ -224,6 +224,7 @@ func (a *App) logout(w http.ResponseWriter, r *http.Request) error {
 		if _, err := a.db.ExecContext(r.Context(), `DELETE FROM sessions WHERE token_hash = $1`, s.TokenHash); err != nil {
 			return err
 		}
+		a.forgetSessionDevices(r.Context(), s.TokenHash)
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteLaxMode, MaxAge: -1})
 	return ok(w, nil)

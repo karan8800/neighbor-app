@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- colour of the small Neighbor icon on notifications -->
+    <color name="neighbor_notification">#1F8A5B</color>
+</resources>

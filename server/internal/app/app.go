@@ -25,6 +25,7 @@ type App struct {
 	sms   SMSSender
 	mail  Mailer // nil when no email provider is set up
 	hub   *Hub
+	push  *pushState
 	stmts sync.Map // prepared statements for hot queries, keyed by SQL text
 	cache struct {
 		sync.Mutex
@@ -43,6 +44,7 @@ func New(db *sql.DB, cfg config.Config) *App {
 		a.cfg.UploadStore = "db"
 	}
 	a.hub = newHub(a)
+	a.push = newPushState()
 	_ = os.MkdirAll(cfg.UploadDir, 0o750)
 	return a
 }
@@ -85,6 +87,7 @@ func (a *App) Start(ctx context.Context) {
 	go a.hub.listen(ctx)
 	go a.janitor(ctx)
 	go a.sweeper(ctx)
+	go a.pusher(ctx)
 }
 
 func (a *App) Routes() http.Handler {
@@ -156,6 +159,9 @@ func (a *App) Routes() http.Handler {
 			r.Post("/posts/{id}/messages", h(a.sendMessage))
 			r.Post("/uploads", h(a.upload))
 			r.Post("/uploads/{id}/link", h(a.fileLink))
+			r.Get("/push/config", h(a.pushConfig))
+			r.Put("/push/device", h(a.putPushDevice))
+			r.Delete("/push/device", h(a.deletePushDevice))
 
 			r.Route("/admin", func(r chi.Router) {
 				r.Use(a.requireAdmin)
@@ -171,6 +177,7 @@ func (a *App) Routes() http.Handler {
 					r.Post("/posts/{id}", h(a.adminPostAction))
 					r.Post("/users/{id}", h(a.adminUserAction))
 					r.Put("/config", h(a.adminConfig))
+					r.Post("/push", h(a.adminPush))
 				})
 			})
 		})
@@ -250,7 +257,8 @@ func securityHeaders(next http.Handler) http.Handler {
 			"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://accounts.google.com/gsi/style; font-src https://fonts.gstatic.com; "+
 			"img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://*.googleusercontent.com; "+
 			"frame-src https://accounts.google.com/gsi/; "+
-			"media-src 'self' blob:; connect-src 'self' https://accounts.google.com/gsi/; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+			"media-src 'self' blob:; connect-src 'self' https://accounts.google.com/gsi/; worker-src 'self'; manifest-src 'self'; "+
+			"frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -346,7 +354,7 @@ func (a *App) static() http.Handler {
 		if st, err := os.Stat(p); err != nil || st.IsDir() {
 			r.URL.Path = "/" // single page app
 		}
-		if r.URL.Path == "/" {
+		if r.URL.Path == "/" || r.URL.Path == "/sw.js" { // always the newest page and service worker
 			w.Header().Set("Cache-Control", "no-cache")
 		}
 		fs.ServeHTTP(w, r)

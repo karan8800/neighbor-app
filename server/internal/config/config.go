@@ -2,6 +2,10 @@
 package config
 
 import (
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"net/url"
 	"os"
@@ -48,34 +52,69 @@ type Config struct {
 	RazorpayKeySecret     string
 	RazorpayWebhookSecret string
 	RazorpayAPI           string // https://api.razorpay.com (tests point it at a fake)
+	// Push notifications. Android: Firebase Cloud Messaging with a service account (the JSON key from
+	// Firebase → Project settings → Service accounts), given as FCM_SERVICE_ACCOUNT (the file's text) or
+	// FCM_SERVICE_ACCOUNT_FILE (a path, e.g. a Render secret file). Empty = no Android pushes.
+	// Websites use Web Push; its keys are created by the server itself, nothing to set.
+	FCM         *FCMAccount
+	FCMAPI      string // https://fcm.googleapis.com (tests point it at a fake)
+	PushContact string // contact sent to browser push services (VAPID "sub")
+}
+
+// FCMAccount is the part of a Google service-account key that FCM needs.
+type FCMAccount struct {
+	ProjectID   string
+	ClientEmail string
+	TokenURI    string
+	Key         *rsa.PrivateKey
 }
 
 func Load() (Config, error) {
 	c := Config{
-		Addr:            env("ADDR", portAddr()),
-		DatabaseURL:     normalizeDBURL(env("DATABASE_URL", "")),
-		MaxDBConns:      envInt("DB_MAX_CONNS", 20),
-		DevMode:         env("DEV_MODE", "false") == "true",
-		WebDir:          env("WEB_DIR", "../web"),
-		UploadDir:       env("UPLOAD_DIR", "./uploads"),
-		OTPPepper:       env("OTP_PEPPER", ""),
-		SMSProvider:     env("SMS_PROVIDER", "console"),
-		MSG91AuthKey:    env("MSG91_AUTH_KEY", ""),
-		MSG91Template:   env("MSG91_TEMPLATE_ID", ""),
-		CookieSecure:    env("COOKIE_SECURE", "true") == "true",
-		TrustProxy:      env("TRUST_PROXY", "false") == "true",
-		DevShowAdminOTP: env("DEV_SHOW_ADMIN_OTP", "false") == "true",
-		GeoURL:          strings.TrimRight(env("GEO_URL", "https://photon.komoot.io"), "/"),
-		UploadStore:     env("UPLOAD_STORE", "db"),
-		GoogleClientID:  strings.TrimSpace(env("GOOGLE_CLIENT_ID", "")),
-		GoogleCertsURL:  env("GOOGLE_CERTS_URL", "https://www.googleapis.com/oauth2/v3/certs"),
-		EmailProvider:   strings.ToLower(strings.TrimSpace(env("EMAIL_PROVIDER", ""))),
-		EmailAPIKey:     strings.TrimSpace(env("EMAIL_API_KEY", "")),
-		EmailFrom:       strings.TrimSpace(env("EMAIL_FROM", "")),
+		Addr:                  env("ADDR", portAddr()),
+		DatabaseURL:           normalizeDBURL(env("DATABASE_URL", "")),
+		MaxDBConns:            envInt("DB_MAX_CONNS", 20),
+		DevMode:               env("DEV_MODE", "false") == "true",
+		WebDir:                env("WEB_DIR", "../web"),
+		UploadDir:             env("UPLOAD_DIR", "./uploads"),
+		OTPPepper:             env("OTP_PEPPER", ""),
+		SMSProvider:           env("SMS_PROVIDER", "console"),
+		MSG91AuthKey:          env("MSG91_AUTH_KEY", ""),
+		MSG91Template:         env("MSG91_TEMPLATE_ID", ""),
+		CookieSecure:          env("COOKIE_SECURE", "true") == "true",
+		TrustProxy:            env("TRUST_PROXY", "false") == "true",
+		DevShowAdminOTP:       env("DEV_SHOW_ADMIN_OTP", "false") == "true",
+		GeoURL:                strings.TrimRight(env("GEO_URL", "https://photon.komoot.io"), "/"),
+		UploadStore:           env("UPLOAD_STORE", "db"),
+		GoogleClientID:        strings.TrimSpace(env("GOOGLE_CLIENT_ID", "")),
+		GoogleCertsURL:        env("GOOGLE_CERTS_URL", "https://www.googleapis.com/oauth2/v3/certs"),
+		EmailProvider:         strings.ToLower(strings.TrimSpace(env("EMAIL_PROVIDER", ""))),
+		EmailAPIKey:           strings.TrimSpace(env("EMAIL_API_KEY", "")),
+		EmailFrom:             strings.TrimSpace(env("EMAIL_FROM", "")),
 		RazorpayKeyID:         strings.TrimSpace(env("RAZORPAY_KEY_ID", "")),
 		RazorpayKeySecret:     strings.TrimSpace(env("RAZORPAY_KEY_SECRET", "")),
 		RazorpayWebhookSecret: strings.TrimSpace(env("RAZORPAY_WEBHOOK_SECRET", "")),
 		RazorpayAPI:           strings.TrimRight(env("RAZORPAY_API", "https://api.razorpay.com"), "/"),
+		FCMAPI:                strings.TrimRight(env("FCM_API", "https://fcm.googleapis.com"), "/"),
+		PushContact:           strings.TrimSpace(env("PUSH_CONTACT", "mailto:karanshrivastav359@gmail.com")),
+	}
+	fcmJSON := strings.TrimSpace(env("FCM_SERVICE_ACCOUNT", ""))
+	if f := strings.TrimSpace(env("FCM_SERVICE_ACCOUNT_FILE", "")); fcmJSON == "" && f != "" {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return c, errors.New("FCM_SERVICE_ACCOUNT_FILE: can't read " + f)
+		}
+		fcmJSON = strings.TrimSpace(string(b))
+	}
+	if fcmJSON != "" {
+		acc, err := ParseFCMAccount(fcmJSON)
+		if err != nil {
+			return c, err
+		}
+		c.FCM = acc
+	}
+	if !strings.HasPrefix(c.PushContact, "mailto:") && !strings.HasPrefix(c.PushContact, "https://") {
+		return c, errors.New("PUSH_CONTACT must start with mailto: or https://")
 	}
 	for _, e := range strings.Split(env("ADMIN_EMAILS", ""), ",") {
 		if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
@@ -120,6 +159,41 @@ func Load() (Config, error) {
 		return c, errors.New("SMS_PROVIDER=console is only allowed with DEV_MODE=true")
 	}
 	return c, nil
+}
+
+// ParseFCMAccount reads a Google service-account JSON key (as downloaded from Firebase).
+func ParseFCMAccount(raw string) (*FCMAccount, error) {
+	bad := errors.New("FCM_SERVICE_ACCOUNT isn't a valid Firebase service-account key: paste the whole JSON file " +
+		"from Firebase → Project settings → Service accounts → Generate new private key")
+	var k struct {
+		Type        string `json:"type"`
+		ProjectID   string `json:"project_id"`
+		ClientEmail string `json:"client_email"`
+		PrivateKey  string `json:"private_key"`
+		TokenURI    string `json:"token_uri"`
+	}
+	if err := json.Unmarshal([]byte(raw), &k); err != nil || k.Type != "service_account" || k.ProjectID == "" || k.ClientEmail == "" {
+		return nil, bad
+	}
+	block, _ := pem.Decode([]byte(k.PrivateKey))
+	if block == nil {
+		return nil, bad
+	}
+	key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, bad
+	}
+	rk, ok := key.(*rsa.PrivateKey)
+	if !ok {
+		return nil, bad
+	}
+	if k.TokenURI == "" {
+		k.TokenURI = "https://oauth2.googleapis.com/token"
+	}
+	if u, err := url.Parse(k.TokenURI); err != nil || u.Scheme != "https" && u.Hostname() != "127.0.0.1" {
+		return nil, bad
+	}
+	return &FCMAccount{ProjectID: k.ProjectID, ClientEmail: k.ClientEmail, TokenURI: k.TokenURI, Key: rk}, nil
 }
 
 func env(k, d string) string {

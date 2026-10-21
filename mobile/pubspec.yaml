@@ -1,7 +1,7 @@
 name: neighbor
 description: Neighbor - rides, home food, rentals and secondhand finds from people within 3 km.
 publish_to: none
-version: 1.1.0+2
+version: 1.2.0+3
 
 environment:
   sdk: ^3.9.0
@@ -21,6 +21,9 @@ dependencies:
   audioplayers: ^6.5.0
   path_provider: ^2.1.5
   url_launcher: ^6.3.2
+  # pop-up notifications (Firebase Cloud Messaging)
+  firebase_core: ^4.15.0
+  firebase_messaging: ^16.7.0
   # maps (OpenStreetMap tiles)
   flutter_map: ^8.2.2
   latlong2: ^0.9.1

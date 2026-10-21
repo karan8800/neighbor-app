@@ -1,4 +1,7 @@
 .env
+# Firebase service-account keys are secrets (they go only in Render's Environment)
+*firebase-adminsdk*.json
+*service-account*.json
 *.log
 .DS_Store
 node_modules/

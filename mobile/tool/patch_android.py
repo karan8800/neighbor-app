@@ -87,6 +87,76 @@ if "android.permission.RECORD_AUDIO" not in m:
     need(n == 1, "queries")
     write(manifest, m)
 
+# ---- notifications: permission (Android 13+), status-bar icon, colour and the pop-up channel
+m = read(manifest)
+if "android.permission.POST_NOTIFICATIONS" not in m:
+    m, n = re.subn(r'(    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n)',
+                   r'\1    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n', m, count=1)
+    need(n == 1, "notification permission")
+if "default_notification_channel_id" not in m:
+    meta = '''        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_neighbor"/>
+        <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/neighbor_notification"/>
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="neighbor_alerts"/>
+    </application>'''
+    m, n = re.subn(r"    </application>", meta, m, count=1)
+    need(n == 1, "notification settings")
+write(manifest, m)
+
+# MainActivity creates the "Messages and deals" channel with high importance, so notifications pop up.
+main_kt = None
+for dp, _, fns in os.walk(os.path.join(app, "src", "main", "kotlin")):
+    if "MainActivity.kt" in fns:
+        main_kt = os.path.join(dp, "MainActivity.kt")
+need(main_kt is not None, "MainActivity.kt")
+k = read(main_kt)
+if "neighbor_alerts" not in k:
+    pkg = re.search(r"^package\s+([\w.]+)", k, re.M)
+    need(pkg is not None, "MainActivity package")
+    write(main_kt, f'''package {pkg.group(1)}
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
+import android.os.Bundle
+import io.flutter.embedding.android.FlutterActivity
+
+class MainActivity : FlutterActivity() {{
+    override fun onCreate(savedInstanceState: Bundle?) {{
+        super.onCreate(savedInstanceState)
+        // Pop-up notifications for messages and deals need a channel with high importance (Android 8+).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+            val manager = getSystemService(NotificationManager::class.java)
+            if (manager != null && manager.getNotificationChannel("neighbor_alerts") == null) {{
+                val channel = NotificationChannel("neighbor_alerts", "Messages and deals", NotificationManager.IMPORTANCE_HIGH)
+                channel.description = "New messages, offers and updates on your requests"
+                manager.createNotificationChannel(channel)
+            }}
+        }}
+    }}
+}}
+''')
+
+# Firebase settings (mobile/firebase/google-services.json, downloaded from the Firebase console).
+# Without the file the app builds and works as before, just without notifications.
+services = os.path.join(root, "firebase", "google-services.json")
+if os.path.isfile(services):
+    shutil.copyfile(services, os.path.join(app, "google-services.json"))
+    settings = os.path.join(root, "android", "settings.gradle.kts")
+    st = read(settings)
+    if "com.google.gms.google-services" not in st:
+        st, n = re.subn(r'(\n(\s*)id\("com\.android\.application"\) version "[^"]+" apply false\n)',
+                        r'\1\2id("com.google.gms.google-services") version "4.4.4" apply false\n', st, count=1)
+        need(n == 1, "google-services plugin (settings)")
+        write(settings, st)
+    g = read(gradle)
+    if "com.google.gms.google-services" not in g:
+        g, n = re.subn(r'(\n(\s*)id\("com\.android\.application"\)\n)', r'\1\2id("com.google.gms.google-services")\n', g, count=1)
+        need(n == 1, "google-services plugin (app)")
+        write(gradle, g)
+    print("patch_android: Firebase notifications on")
+else:
+    print("patch_android: no mobile/firebase/google-services.json, building without notifications")
+
 # ---- R8 rules for the release build
 shutil.copyfile(os.path.join(root, "tool", "android_proguard.pro"), os.path.join(app, "proguard-rules.pro"))
 

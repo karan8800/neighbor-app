@@ -228,6 +228,8 @@ a.btn{text-decoration:none}
 .pill.adm-tag{background:var(--ink);color:var(--bg);font-size:.68rem;padding:1px 7px;margin-left:6px;vertical-align:2px;letter-spacing:.04em;text-transform:uppercase}
 .notice{display:flex;gap:12px;align-items:flex-start;margin-top:14px;padding:12px 14px;border-radius:var(--r);background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--ink)}
 .notice b{display:block;font-size:.85rem}
+.push-ask{border-left-color:var(--accent);align-items:center}
+.push-ask .acts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 .notice p{color:var(--ink);overflow-wrap:anywhere}
 .stat-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
 .stat{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px}
@@ -1376,7 +1378,7 @@ function applyFeed(f) {
   S.expiredRecent = new Set((Array.isArray(f.expiredRecent) ? f.expiredRecent : []).filter(okId));
   applyBlock();
   notifyChanges(prev, m);
-  if (S.mode !== "live") { S.mode = "live"; closeLoginIfOpen(); renderView(); connectWS(); if (S.isAdmin) loadPin(); }
+  if (S.mode !== "live") { S.mode = "live"; closeLoginIfOpen(); renderView(); connectWS(); if (S.isAdmin) loadPin(); pushSync(); setTimeout(pushOpenPending, 0); }
   else refresh();
   if (S.view === "bike" && bikeTab === "seg") loadRides();
   if (!canDismiss() && !$(".scrim")) openLocSheet(true);
@@ -1528,7 +1530,7 @@ function homeHTML() {
       <button role="tab" data-act="home-tab" data-t="offer" aria-selected="${homeTab === "offer"}">🎁 Offering <span class="num" id="hmOfferN"></span></button>
       <button role="tab" data-act="home-tab" data-t="need" aria-selected="${homeTab === "need"}">🙋 Needs <span class="num" id="hmNeedN"></span></button></div>
   </section>
-  <div id="notice"></div><div id="earnSlot"></div><div id="confirmSlot"></div>
+  <div id="notice"></div><div id="pushSlot"></div><div id="earnSlot"></div><div id="confirmSlot"></div>
   <div class="chips" id="hmCats" role="group" aria-label="Filter"></div>
   <div class="list" id="hmList"></div>
   <div id="activity"></div>`;
@@ -1578,6 +1580,7 @@ function refreshHome() {
   $("#earnSlot").innerHTML = loading ? "" : dueBanner();
   $("#confirmSlot").innerHTML = loading ? "" : confirmBoxHTML();
   $("#activity").innerHTML = loading ? "" : activityHTML();
+  $("#pushSlot").innerHTML = loading ? "" : pushPromptHTML();
   $("#notice").innerHTML = S.cfg.notice ? `<div class="notice">${ic("shield")}<div><b>From ${esc(S.cfg.adminName)} (Admin)</b><p>${esc(S.cfg.notice)}</p></div></div>` : "";
   const offers = homeOffers(), needs = homeNeeds(), offer = homeTab === "offer";
   $("#hmTitle").textContent = offer ? "What are your neighbors offering today?" : "What do your neighbors need today?";
@@ -3257,6 +3260,7 @@ function accountSheet() {
       <button data-act="loc"><span>✏️</span><span class="mid">Edit profile<small>Name, location, UPI ID</small></span></button>
       ${!S.me.google && AUTH.cfg?.googleClientId ? `<button data-act="link-google"><span>🔐</span><span class="mid">Add Google login<small>Log in with one tap next time</small></span></button>` : ""}
       ${S.cfg.online ? `<button data-act="payout"><span>💳</span><span class="mid">Get paid online<small>Buyers pay in the app; money comes to your bank or UPI</small></span></button>` : ""}
+      <button data-act="push"><span>🔔</span><span class="mid">Notifications<small>${pushState() === "on" ? "On: pop-ups for messages and offers" : "Get a pop-up for new messages"}</small></span></button>
       <button data-act="change-pin"><span>🔢</span><span class="mid">${S.me.pinSet ? "Change PIN" : "Create a PIN"}<small>Asked every time you log in</small></span></button>
       <button data-act="logout"><span>↩️</span><span class="mid">Log out<small>Switch to another account</small></span></button>
     </div></div>`);
@@ -3879,6 +3883,13 @@ function adminHTML() {
     <label class="field"><span>NOTICE FOR EVERYONE (SHOWN ON HOME)</span><textarea id="aNotice" maxlength="200" placeholder="e.g. Please meet in a public place for your first ride.">${esc(S.cfg.notice)}</textarea></label>
     <button class="btn full" type="submit">Save settings</button>
   </form>
+  <h2>Send a notification</h2>
+  <form class="ask card" id="admPush" novalidate>
+    <label class="field"><span>TITLE</span><input id="apTitle" maxlength="60" placeholder="e.g. Diwali special"></label>
+    <label class="field"><span>MESSAGE</span><textarea id="apBody" maxlength="200" placeholder="e.g. No app fee on food orders this week!"></textarea></label>
+    <p class="muted" style="font-size:.85rem">Pops up on the phone or browser of everyone who turned notifications on. Send it only when it matters, so people keep them on.</p>
+    <button class="btn full" type="submit">Send to everyone</button>
+  </form>
   <h2>Admin accounts</h2>
   <div class="ask card" style="margin-top:0">
     <div class="hist">${[...S.cfg.admins].map(id => `<div><span><b>${esc(S.cfg.adminName)}</b> ${id === S.me.id ? "(this account)" : "(admin)"}</span>
@@ -3912,6 +3923,20 @@ function bindAdmin() {
       if (await safe(() => api.setCfg({ adminName, notice, fee: Math.round(feeRaw * 10) / 10, adminUpi }), "cfg") !== undefined) {
         toast("Settings saved");
       }
+    });
+  });
+  const pf = $("#admPush");
+  pf.addEventListener("submit", e => {
+    e.preventDefault();
+    const title = str($("#apTitle").value, 60), body = str($("#apBody").value, 200);
+    if (!title) { $("#apTitle").focus(); return toast("Write a short title"); }
+    if (!body) { $("#apBody").focus(); return toast("Write the message"); }
+    busy(pf.querySelector("button"), async () => {
+      const r = await safe(() => http("POST", "/admin/push", { title, body }), "push");
+      if (r === undefined) return;
+      const n = Math.round(numIn(r?.people, 0, 1e9, 0));
+      toast(n ? `Sent to ${n} ${n === 1 ? "person" : "people"}` : "Nobody has notifications on yet");
+      if (n) { $("#apTitle").value = ""; $("#apBody").value = ""; }
     });
   });
 }
@@ -4265,6 +4290,109 @@ async function logout() {
   location.reload();
 }
 
+// ---------- notifications (Web Push) ----------
+// A pop-up for new messages, offers, deal updates and the admin's announcements, even when this tab is
+// closed. Turned on from the account menu (the browser asks once). /sw.js shows them; the server sends
+// them only to this login (logging out or logging in elsewhere stops them).
+const PUSH = {
+  ok: "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && window.isSecureContext,
+  reg: null, key: "", pending: null
+};
+const b64uBytes = s => { const raw = atob((s + "===".slice((s.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(raw, c => c.charCodeAt(0)); };
+const pushWanted = () => LS.get("push", "") === "on";
+function pushState() { // unsupported | blocked | on | off
+  if (!PUSH.ok) return "unsupported";
+  if (Notification.permission === "denied") return "blocked";
+  return Notification.permission === "granted" && pushWanted() ? "on" : "off";
+}
+async function pushReg() {
+  if (!PUSH.ok) return null;
+  if (!PUSH.reg) PUSH.reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+  return PUSH.reg;
+}
+async function pushSubscribe() {
+  const reg = await pushReg(); if (!reg) throw fail("unsupported");
+  if (!PUSH.key) { const c = await http("GET", "/push/config"); PUSH.key = str(c?.webKey, 200); }
+  if (!PUSH.key) throw fail("unavailable");
+  const want = b64uBytes(PUSH.key);
+  let sub = await reg.pushManager.getSubscription();
+  const had = sub?.options?.applicationServerKey ? new Uint8Array(sub.options.applicationServerKey) : null;
+  if (sub && had && (had.length !== want.length || had.some((v, i) => v !== want[i]))) { await sub.unsubscribe(); sub = null; } // made for another server key
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want });
+  const j = sub.toJSON();
+  await http("PUT", "/push/device", { kind: "web", token: j.endpoint, p256dh: j.keys?.p256dh || "", auth: j.keys?.auth || "" });
+}
+// after every login: tell the server this browser wants notifications for this account
+async function pushSync() {
+  if (pushState() !== "on" || S.mode !== "live") return;
+  try { await pushSubscribe(); } catch {}
+}
+async function pushTurnOn(btn) {
+  if (!PUSH.ok) return toast(PUSH_NO);
+  return busy(btn, async () => {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") { renderPushUI(); return toast(perm === "denied" ? PUSH_BLOCKED : "Notifications are still off."); }
+    LS.set("push", "on");
+    try { await pushSubscribe(); toast("Notifications are on 🔔"); }
+    catch (e) { LS.set("push", "off"); toast(e?.serverMessage || "Couldn't turn on notifications. Try again."); }
+    renderPushUI();
+  });
+}
+async function pushTurnOff(btn) {
+  return busy(btn, async () => {
+    LS.set("push", "off");
+    try {
+      const sub = await (await pushReg())?.pushManager.getSubscription();
+      if (sub) { try { await http("DELETE", "/push/device", { token: sub.endpoint }); } catch {} await sub.unsubscribe(); }
+    } catch {}
+    toast("Notifications are off"); renderPushUI();
+  });
+}
+const PUSH_NO = "This browser can't show notifications. Use Chrome, or install the Neighbor app.";
+const PUSH_BLOCKED = "Notifications are blocked for this site. Tap the lock icon next to the address, allow Notifications, then try again.";
+function pushSheet() {
+  const st = pushState();
+  const msg = { on: "On. You get a pop-up for new messages, offers on your requests, deal updates and announcements.",
+    off: "Get a pop-up when someone messages you, makes an offer, or your order moves, even when Neighbor is closed.",
+    blocked: PUSH_BLOCKED, unsupported: PUSH_NO }[st];
+  showSheet(`<div class="sh-head"><span class="ic-sm" style="--k:var(--accent)">🔔</span><div class="mid"><h3>Notifications</h3><p>On this browser</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" id="pushSheetMark"><p style="margin:0">${esc(msg)}</p>
+      ${st === "on" ? `<button class="btn full ghost" data-act="push-off">Turn off</button>` : st === "off" ? `<button class="btn full" data-act="push-on">Turn on notifications</button>` : ""}
+      <p class="muted" style="font-size:.85rem;margin:0">They stop when you log out, or when your account is opened on another device.</p></div>`);
+}
+// the small "turn on" card on Home, until it's on or dismissed
+function pushPromptHTML() {
+  if (S.mode !== "live" || pushState() !== "off" || Notification.permission !== "default" || LS.get("pushLater", 0) > Date.now()) return "";
+  return `<div class="notice push-ask">🔔<div><b>Don't miss a message</b><p>Get a pop-up when a neighbor messages you or makes an offer.</p>
+    <div class="acts"><button class="btn sm" data-act="push-on">Turn on</button><button class="btn sm ghost" data-act="push-later">Not now</button></div></div></div>`;
+}
+function renderPushUI() {
+  const slot = $("#pushSlot"); if (slot) slot.innerHTML = pushPromptHTML();
+  if ($("#pushSheetMark")) pushSheet();
+}
+// a tapped notification: open that chat, or the section of that request
+async function pushOpen(d) {
+  if (!d || typeof d !== "object") return;
+  if (S.mode !== "live") { PUSH.pending = d; return; }
+  if (d.type === "news") { closeSheet(); return go("home"); }
+  if (!okId(d.post)) return;
+  if (!S.posts.has(d.post)) await loadFeed();
+  const p = S.posts.get(d.post); if (!p) return toast(MESSAGES.gone);
+  if (d.type === "chat" && okId(d.with)) return openChat(d.post, d.with);
+  closeSheet();
+  const mine = p.by === S.me.id;
+  if (p.kind === "food") pickFoodTab(p.fromDish ? (mine ? "ready" : "sell") : "ask");
+  go(KINDS[p.kind] ? p.kind : "home");
+}
+function pushOpenPending() { const d = PUSH.pending; PUSH.pending = null; if (d) pushOpen(d); }
+if (PUSH.ok) {
+  navigator.serviceWorker.addEventListener("message", e => {
+    const m = e.data || {};
+    if (m.type === "neighbor-open") pushOpen(m.data);
+    else if (m.type === "neighbor-push" && m.push?.kind === "news") toast(`📣 ${str(m.push.title, 80)}: ${str(m.push.body, 200)}`);
+  });
+}
+
 function toast(t) {
   if (!t) return;
   $("#toastRoot").innerHTML = `<div class="toast" role="status">${esc(t)}</div>`;
@@ -4287,6 +4415,10 @@ document.addEventListener("click", e => {
   if (act === "me") return accountSheet();
   if (act === "link-google") return linkGoogleSheet();
   if (act === "change-pin") return changePinSheet();
+  if (act === "push") return pushSheet();
+  if (act === "push-on") return pushTurnOn(a);
+  if (act === "push-off") return pushTurnOff(a);
+  if (act === "push-later") { LS.set("pushLater", Date.now() + 7 * 864e5); return renderPushUI(); }
   if (act === "payout") return payoutSheet();
   if (act === "history") return historySheet();
   if (act === "help") return helpSheet();
@@ -4764,6 +4896,10 @@ function linkGoogleSheet() {
 
 // ---------- boot ----------
 async function boot() {
+  try {
+    const q = new URLSearchParams(location.search), o = q.get("open");
+    if (o) { PUSH.pending = JSON.parse(o); history.replaceState(null, "", location.pathname + location.hash); }
+  } catch {}
   renderShell(); renderView(); authConfig();
   await loadFeed();
   setInterval(() => { if (S.mode === "live" && !document.hidden) loadFeed(); }, 45000);

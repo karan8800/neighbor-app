@@ -46,6 +46,18 @@ All endpoints are under `/v1`, take and return JSON, and answer errors as
 | POST | `/uploads` | raw image body (JPG/PNG/WebP, max 6 MB) | logged in |
 | GET | `/uploads/{id}` | | uploader, and the two people in the order the photo belongs to |
 
+## Notifications
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/push/config` | | `{android, webKey}`: Android pushes are set up (FCM), and the Web Push (VAPID) public key for `pushManager.subscribe`. |
+| PUT | `/push/device` | `{kind: "fcm", token}` or `{kind: "web", token: endpoint, p256dh, auth}` | This phone/browser wants pop-ups for the logged-in person. Web endpoints must be a known push service (Google, Mozilla, Apple, Microsoft). Max 5 devices per person. |
+| DELETE | `/push/device` | `{token}` | Turn off on this device. Logging out removes the session's devices automatically. |
+
+Notifications are sent for: every chat message (typed or automatic, through a database trigger), a new offer on
+your request, being chosen, cooking steps, and admin announcements. Only devices whose login session is still
+live get them. Tapping one opens `{type: "chat", post, with}`, `{type: "post", post}` or `{type: "news"}`.
+
 ## Admin (role admin; PIN-unlocked when a PIN is set)
 
 | Method | Path | Body |
@@ -59,5 +71,6 @@ All endpoints are under `/v1`, take and return JSON, and answer errors as
 | POST | `/admin/posts/{id}` | `{action: hide\|unhide\|close\|cancel\|edit\|delete, title, details}` |
 | POST | `/admin/users/{id}` | `{action: pause\|unpause\|dues_confirm\|make_admin\|remove_admin, amount}` |
 | PUT | `/admin/config` | `{adminName, notice, fee, adminUpi}` |
+| POST | `/admin/push` | `{title, body}`: an announcement pop-up to everyone with notifications on (6 per hour). Returns `{people}`. |
 
 Every admin action is written to `audit_log`.

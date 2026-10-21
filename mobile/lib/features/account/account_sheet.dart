@@ -12,6 +12,7 @@ import '../../core/store.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import '../auth/profile_screen.dart';
+import '../notify/push.dart';
 import 'about_screen.dart';
 import 'account_bits.dart';
 import 'payout_screen.dart';
@@ -140,6 +141,8 @@ class _AccountSheetState extends State<_AccountSheet> {
         ),
       ],
       gap8,
+      const _NotifyRow(),
+      gap8,
       MenuRow(
         icon: Icons.pin_outlined,
         title: me.pinSet ? 'Change PIN' : 'Create a PIN',
@@ -164,6 +167,47 @@ class _AccountSheetState extends State<_AccountSheet> {
         onTap: () => _then((o) => unawaited(_logout(o))),
       ),
     ]);
+  }
+}
+
+/// Notifications on this phone: on or off, and why they can't be on.
+class _NotifyRow extends StatelessWidget {
+  const _NotifyRow();
+
+  @override
+  Widget build(BuildContext context) {
+    final push = PushService.instance;
+    return ValueListenableBuilder<PushStatus>(
+      valueListenable: push.status,
+      builder: (context, st, _) {
+        final on = st == PushStatus.on || (st == PushStatus.starting && push.wanted);
+        final subtitle = switch (st) {
+          PushStatus.unavailable => "Not available in this version of the app",
+          PushStatus.blocked => 'Blocked. Allow them in Settings → Apps → Neighbor → Notifications',
+          _ => on ? 'Pop-ups for messages, offers and updates' : 'Off. Turn on to get a pop-up for new messages',
+        };
+        void toggle() {
+          if (st == PushStatus.unavailable) {
+            showToast(context, 'Notifications need the newest version of the app.');
+            return;
+          }
+          if (st == PushStatus.blocked) {
+            showToast(context, "Notifications are blocked for Neighbor. Open your phone's Settings → Apps → Neighbor → Notifications and allow them.");
+            return;
+          }
+          unawaited(push.setWanted(!on));
+          if (on) showToast(context, 'Notifications are off on this phone');
+        }
+
+        return MenuRow(
+          icon: on ? Icons.notifications_active_outlined : Icons.notifications_off_outlined,
+          title: 'Notifications',
+          subtitle: subtitle,
+          trailing: Switch(value: on, onChanged: st == PushStatus.unavailable ? null : (_) => toggle()),
+          onTap: toggle,
+        );
+      },
+    );
   }
 }
 

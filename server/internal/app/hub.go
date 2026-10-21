@@ -99,7 +99,11 @@ func (h *Hub) listen(ctx context.Context) {
 				slog.Warn("listener", "event", ev, "err", err)
 			}
 		})
-		if err := l.Listen(notifyChannel); err != nil {
+		err := l.Listen(notifyChannel)
+		if err == nil {
+			err = l.Listen(pushChannel)
+		}
+		if err != nil {
 			slog.Error("listen failed", "err", err)
 			l.Close()
 			time.Sleep(2 * time.Second)
@@ -114,6 +118,11 @@ func (h *Hub) listen(ctx context.Context) {
 				return
 			case n := <-l.Notify:
 				if n == nil { // reconnected; clients refetch on their own timer
+					h.a.kickPush()
+					continue
+				}
+				if n.Channel == pushChannel {
+					h.a.kickPush()
 					continue
 				}
 				var ev event

@@ -375,6 +375,17 @@ func (a *App) postAction(w http.ResponseWriter, r *http.Request) error {
 	}
 	a.sendAuto(context.WithoutCancel(ctx), p, autos)
 	a.changed(context.WithoutCancel(ctx), p.ID, p.PublicID, near)
+	if in.Action == "choose" && p.Kind != "sell" { // the market sends its own chat message
+		var hid int64
+		var hidPub string
+		if a.db.QueryRowContext(ctx, `SELECT id, public_id FROM users WHERE public_id = $1`, in.Helper).Scan(&hid, &hidPub) == nil {
+			a.enqueuePush(context.WithoutCancel(ctx), []int64{hid}, pushNote{
+				Kind: "deal", Title: "✅ You've been chosen!",
+				Body: fmt.Sprintf("%s picked you for “%s”. Open the chat to sort out the details.", pushName(u), p.Title),
+				Tag:  "deal-" + p.PublicID, Data: map[string]string{"type": "chat", "post": p.PublicID, "with": hidPub},
+			})
+		}
+	}
 	return ok(w, nil)
 }
 
@@ -442,10 +453,12 @@ func (a *App) putOffer(w http.ResponseWriter, r *http.Request) error {
 		}
 		price, eta = in.Price, in.Eta
 	}
-	_, err = a.db.ExecContext(ctx, `
+	var fresh bool // a new offer, not a change to an earlier one
+	err = a.db.QueryRowContext(ctx, `
 		INSERT INTO offers (post_id, user_id, price, eta_min, note) VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (post_id, user_id) DO UPDATE SET price = $3, eta_min = $4, note = $5, created_at = now()`,
-		p.ID, u.ID, price, eta, clean(in.Note, 140))
+		ON CONFLICT (post_id, user_id) DO UPDATE SET price = $3, eta_min = $4, note = $5, created_at = now()
+		RETURNING (xmax = 0)`,
+		p.ID, u.ID, price, eta, clean(in.Note, 140)).Scan(&fresh)
 	if err != nil {
 		return err
 	}
@@ -465,6 +478,9 @@ func (a *App) putOffer(w http.ResponseWriter, r *http.Request) error {
 		a.sendAuto(context.WithoutCancel(ctx), p, []autoMsg{{hid: u.ID, from: u.ID, body: body}})
 	}
 	a.changed(context.WithoutCancel(ctx), p.ID, p.PublicID, false)
+	if fresh && p.Kind != "sell" { // market requests already arrive as a chat message
+		a.enqueuePush(context.WithoutCancel(ctx), []int64{p.UserID}, offerPush(p, u, price, eta))
+	}
 	return ok(w, nil)
 }
 
@@ -532,6 +548,14 @@ func (a *App) addTrack(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	a.changed(context.WithoutCancel(ctx), p.ID, p.PublicID, false)
+	body := clean(in.Note, 140)
+	if body == "" {
+		body = fmt.Sprintf("%s updated your order “%s”.", pushName(u), p.Title)
+	}
+	a.enqueuePush(context.WithoutCancel(ctx), []int64{p.UserID}, pushNote{
+		Kind: "deal", Title: "🍲 " + stageLabels[in.Stage], Body: body,
+		Tag: "track-" + p.PublicID, Data: map[string]string{"type": "post", "post": p.PublicID},
+	})
 	return ok(w, nil)
 }
 

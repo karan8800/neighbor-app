@@ -180,3 +180,26 @@ Brevo works the same way (`EMAIL_PROVIDER=brevo`, key from SMTP & API → API ke
 5. Payers then see **Pay online** on the deal. The price minus the commission (admin panel → commission %) goes
    to the receiver's linked account; the commission stays in your Razorpay balance. Razorpay's own fee (about 2%
    + GST) is taken from your share, so keep the commission at 3% or more.
+
+## Push notifications
+
+**Website:** nothing to set up. People turn them on from the account menu → Notifications (Chrome, Edge, Firefox,
+Samsung Internet; Safari on iPhone only when the site is added to the Home Screen). The server creates its Web Push
+keys by itself on first use.
+
+**Android app (Firebase Cloud Messaging), one time:**
+1. console.firebase.google.com → **Create a project** → choose your existing Google Cloud project **Neighbor**
+   (so it's the same project as Google sign-in) → Google Analytics off → Create.
+2. Project overview → **Add app** → Android → package name `com.aitainment.neighbor`, nickname `Neighbor` →
+   Register app → **Download google-services.json** → skip the remaining SDK steps (Next, Next, Continue to console).
+3. Put the file at `mobile/firebase/google-services.json`, commit and push. GitHub Actions builds an APK with
+   notifications (version 1.2.0 or newer).
+4. Firebase → ⚙️ **Project settings** → **Service accounts** → **Generate new private key** → Generate key. A JSON
+   file downloads. **It is a secret.**
+5. Render → your service → **Environment** → Add environment variable: key `FCM_SERVICE_ACCOUNT`, value = the whole
+   text of that JSON file (open it in Notepad, Ctrl+A, Ctrl+C, paste) → Save, rebuild and deploy. Then delete the
+   downloaded key file (or keep it only in a password manager).
+6. Install the new APK, log in, allow notifications when Android asks.
+
+If the Render log shows `fcm: 403 … SERVICE_DISABLED`, open Google Cloud console → APIs & Services → Library →
+**Firebase Cloud Messaging API** → Enable.
