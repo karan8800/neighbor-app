@@ -13,6 +13,8 @@ All endpoints are under `/v1`, take and return JSON, and answer errors as
 |---|---|---|---|
 | POST | `/auth/otp` | `{phone}` | 10-digit Indian mobile. 30 s between codes, 5 per hour. In DEV_MODE the response has `devCode`. |
 | POST | `/auth/verify` | `{phone, code}` | 5 wrong tries lock the code. Returns `{token, newUser}` and sets the cookie. |
+| GET | `/auth/config` | | `{googleClientId, phone}`: which logins the screen offers. |
+| POST | `/auth/google` | `{credential, link}` | Google ID token from the Google button. Logs in or signs up; with `link: true` (logged in) adds Google to this account (409 `google_taken`). Every login logs out the account's other devices (they get 401 `signed_out_elsewhere`). |
 | POST | `/auth/logout` | | Deletes the session. |
 
 ## Me

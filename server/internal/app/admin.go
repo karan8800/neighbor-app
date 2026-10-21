@@ -45,7 +45,7 @@ func (a *App) adminOverview(w http.ResponseWriter, r *http.Request) error {
 	stats := map[string]int{"users": nUsers, "open": nOpen, "confirmed": nConfirmed, "done": nDone, "forSale": nSale, "conversations": nConv}
 
 	users := []map[string]any{}
-	rows, err = a.db.QueryContext(ctx, `SELECT u.public_id, u.name, u.area, u.upi, u.role, u.paused, u.phone,
+	rows, err = a.db.QueryContext(ctx, `SELECT u.public_id, u.name, u.area, u.upi, u.role, u.paused, COALESCE(u.phone, '✉ ' || u.email, ''),
 		(SELECT COUNT(*) FROM posts WHERE user_id = u.id) FROM users u ORDER BY u.created_at DESC LIMIT 1000`)
 	if err != nil {
 		return err
@@ -126,7 +126,7 @@ func (a *App) adminOverview(w http.ResponseWriter, r *http.Request) error {
 }
 
 func maskPhone(p string) string {
-	if len(p) < 6 {
+	if len(p) < 8 {
 		return p
 	}
 	return p[:3] + strings.Repeat("•", len(p)-7) + p[len(p)-4:]

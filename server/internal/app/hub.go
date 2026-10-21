@@ -37,8 +37,11 @@ type Hub struct {
 }
 
 type wsConn struct {
-	c    *websocket.Conn
-	send chan []byte
+	c      *websocket.Conn
+	send   chan []byte
+	sess   string        // session token hash
+	kicked chan struct{} // closed when this session was ended by a login elsewhere
+	once   sync.Once
 }
 
 func newHub(a *App) *Hub { return &Hub{a: a, conns: map[int64]map[*wsConn]struct{}{}} }
@@ -131,9 +134,19 @@ func (h *Hub) listen(ctx context.Context) {
 func (h *Hub) deliver(ev event) {
 	users := ev.Users
 	ev.Users = nil
-	b, _ := json.Marshal(ev)
 	h.mu.RLock()
 	defer h.mu.RUnlock()
+	if ev.Type == "kick" { // a new login: end this user's other live connections
+		for _, uid := range users {
+			for c := range h.conns[uid] {
+				if c.sess != ev.Hid {
+					c.once.Do(func() { close(c.kicked) })
+				}
+			}
+		}
+		return
+	}
+	b, _ := json.Marshal(ev)
 	for _, uid := range users {
 		for c := range h.conns[uid] {
 			select {
@@ -173,7 +186,7 @@ func (a *App) serveWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.SetReadLimit(1024)
-	conn := &wsConn{c: c, send: make(chan []byte, 32)}
+	conn := &wsConn{c: c, send: make(chan []byte, 32), sess: currentSession(r).TokenHash, kicked: make(chan struct{})}
 	a.hub.add(u.ID, conn)
 	defer a.hub.remove(u.ID, conn)
 	ctx, cancel := context.WithCancel(r.Context())
@@ -192,6 +205,12 @@ func (a *App) serveWS(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-ctx.Done():
 			c.Close(websocket.StatusNormalClosure, "")
+			return
+		case <-conn.kicked:
+			wctx, wc := context.WithTimeout(ctx, 3*time.Second)
+			_ = c.Write(wctx, websocket.MessageText, []byte(`{"type":"signed_out"}`))
+			wc()
+			c.Close(websocket.StatusPolicyViolation, "logged in on another device")
 			return
 		case b := <-conn.send:
 			wctx, wc := context.WithTimeout(ctx, 10*time.Second)

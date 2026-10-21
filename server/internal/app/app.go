@@ -105,6 +105,8 @@ func (a *App) Routes() http.Handler {
 		r.Post("/auth/otp", h(a.sendOTP))
 		r.Post("/auth/verify", h(a.verifyOTP))
 		r.Post("/auth/logout", h(a.logout))
+		r.Get("/auth/config", h(a.authConfig))
+		r.Post("/auth/google", h(a.googleLogin))
 		r.Get("/uploads/{id}", h(a.getUpload))
 
 		r.Group(func(r chi.Router) {
@@ -176,6 +178,7 @@ const (
 	keyRID ctxKey = iota
 	keyUser
 	keySession
+	keyRevoked
 )
 
 func requestID(r *http.Request) string { s, _ := r.Context().Value(keyRID).(string); return s }
@@ -228,10 +231,11 @@ func securityHeaders(next http.Handler) http.Handler {
 		hd.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		hd.Set("X-Frame-Options", "DENY")
 		hd.Set("Permissions-Policy", "geolocation=(self), camera=(self), microphone=(self)")
-		hd.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "+
-			"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src https://fonts.gstatic.com; "+
-			"img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; "+
-			"media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+		hd.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://accounts.google.com/gsi/client; "+
+			"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://accounts.google.com/gsi/style; font-src https://fonts.gstatic.com; "+
+			"img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://*.googleusercontent.com; "+
+			"frame-src https://accounts.google.com/gsi/; "+
+			"media-src 'self' blob:; connect-src 'self' https://accounts.google.com/gsi/; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -315,6 +319,12 @@ func (a *App) static() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		switch r.URL.Path { // public pages with clean links (needed by Google sign-in)
+		case "/privacy", "/terms":
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+			http.ServeFile(w, r, filepath.Join(root, r.URL.Path[1:]+".html"))
 			return
 		}
 		p := filepath.Join(root, filepath.Clean("/"+r.URL.Path))

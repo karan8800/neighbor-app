@@ -13,7 +13,9 @@
   - photos are served only to the uploader and the two people in that order.
 - **Privacy:** home locations rounded to ~100 m; nearby posts are found by the server, so nobody downloads other people's data; delivery landmarks reach only the chosen cook; UPI IDs only reach people who must pay that person; admin sees phone numbers masked.
 - **Validation:** every field is length-limited, control characters stripped, enums checked, coordinates range-checked, prices bounded; uploads are sniffed for the real image type.
-- **Admin:** role from `ADMIN_PHONES` (or promoted by another admin); optional PIN stored as PBKDF2-SHA256 (210,000 iterations) with a one-time recovery code; 5 tries per few minutes; unlock lasts 15 minutes of activity; every admin action is audit-logged.
+- **Google sign-in:** the server checks Google's ID token itself (RS256 signature against Google's published keys, issuer, audience = our client ID, expiry, verified email). No Google secret or password is stored. An account can have a phone, Google, or both; a Google account can be linked to only one Neighbor account.
+- **One device at a time:** every login ends the account's other sessions in the database, and their live connections are closed at once with "logged out because your account was opened on another device".
+- **Admin:** role from `ADMIN_PHONES` / `ADMIN_EMAILS` (or promoted by another admin); optional PIN stored as PBKDF2-SHA256 (210,000 iterations) with a one-time recovery code; 5 tries per few minutes; unlock lasts 15 minutes of activity; every admin action is audit-logged.
 - **Headers:** CSP, X-Frame-Options DENY, nosniff, strict referrer policy.
 - **Rate limits:** per IP (120 burst, 600/min), per user (60 burst, 300/min), plus tighter limits on posting, offers, messages and uploads.
 

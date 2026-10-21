@@ -481,6 +481,13 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .hist-h small{font-size:.8rem;color:var(--muted);background:var(--sunk);border-radius:999px;padding:1px 8px}
 .exp-list{display:flex;flex-direction:column;gap:8px}
 
+/* login */
+.login-legal a,.ab-foot a{color:var(--accent);font-weight:600}
+.login-msg{padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--warn) 12%,var(--surface));border:1px solid color-mix(in srgb,var(--warn) 40%,var(--line));font-weight:600;font-size:.92rem}
+.g-btn{display:flex;justify-content:center;min-height:44px}
+.or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:.82rem;margin:14px 0 2px}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.login-form{display:flex;flex-direction:column;gap:14px}
 /* segmented rides */
 .seg button .num{color:var(--bike)}
 .sg-hero{padding:14px;margin-top:12px;display:flex;flex-direction:column;gap:6px}
@@ -1274,6 +1281,7 @@ async function safe(fn, ctx = "") {
     catch (e) {
       const code = e?.code || "unknown";
       if ((code === "unavailable" || code === "store_unavailable") && attempt === 0) { await sleep(400 + Math.random() * 600); continue; }
+      if (code === "signed_out_elsewhere") { showLogin(SIGNED_OUT_MSG); return undefined; }
       if (code === "unauthorized") { showLogin(); return undefined; }
       if (code === "admin_locked") { PIN.unlocked = false; pinLockSheet(); return undefined; }
       if (code === "revoked") { S.canWrite = false; renderShell(); }
@@ -1320,7 +1328,8 @@ async function loadFeed() {
   feedBusy = true;
   try { applyFeed(await http("GET", "/feed")); }
   catch (e) {
-    if (e.code === "unauthorized") showLogin();
+    if (e.code === "signed_out_elsewhere") showLogin(SIGNED_OUT_MSG);
+    else if (e.code === "unauthorized") showLogin();
     else { S.conn = "lost"; renderShell(); }
   } finally {
     feedBusy = false;
@@ -1333,7 +1342,7 @@ function applyFeed(f) {
   if (Number.isFinite(f.serverTime) && f.serverTime > 0) S.skew = Math.max(-864e5, Math.min(864e5, f.serverTime - Date.now()));
   const me = f.me || {};
   Object.assign(S.me, { id: okId(me.id) ? me.id : null, nick: str(me.nick, 30), area: str(me.area, 60), lat: okLat(me.lat) ? me.lat : null,
-    lng: okLng(me.lng) ? me.lng : null, upi: okUpi(me.upi) ? me.upi : "", phone: str(me.phone, 20) });
+    lng: okLng(me.lng) ? me.lng : null, upi: okUpi(me.upi) ? me.upi : "", phone: str(me.phone, 20), email: str(me.email, 120), google: me.google === true });
   LS.set("me", { nick: S.me.nick, area: S.me.area, lat: S.me.lat, lng: S.me.lng, upi: S.me.upi });
   S.isAdmin = me.isAdmin === true; S.paused = me.paused === true; S.baseCanWrite = true;
   const c = f.config || {}, admins = Array.isArray(f.admins) ? f.admins.filter(okId) : [];
@@ -1370,19 +1379,20 @@ function applyFeed(f) {
 
 // WebSocket: the server says "something changed for you"; the page refetches. Messages arrive inline.
 const msgListeners = new Set();
-let ws = null, wsTries = 0;
+let ws = null, wsTries = 0, wsStop = false;
 function connectWS() {
-  if (ws || !S.me.id) return;
+  if (ws || !S.me.id || wsStop) return;
   try { ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + API + "/ws"); } catch { ws = null; return; }
   ws.onopen = () => { wsTries = 0; scheduleFeed(); };
   ws.onmessage = e => {
     let ev; try { ev = JSON.parse(e.data); } catch { return; }
+    if (ev && ev.type === "signed_out") { wsStop = true; return showLogin(SIGNED_OUT_MSG); }
     if (ev && ev.type === "message") msgListeners.forEach(fn => { try { fn(ev); } catch {} });
     if (ev && ev.type === "ride") { toast("🛵 A neighbor just shared a trip going your way. Open Bike → Segmented ride."); if (S.view === "bike") loadRides(); }
     scheduleFeed();
     if (S.view === "admin") scheduleAdmin();
   };
-  ws.onclose = () => { ws = null; if (S.me.id && S.mode === "live") setTimeout(connectWS, Math.min(30000, 1000 * 2 ** wsTries++)); };
+  ws.onclose = () => { ws = null; if (S.me.id && S.mode === "live" && !wsStop) setTimeout(connectWS, Math.min(30000, 1000 * 2 ** wsTries++)); else if (S.mode === "live") loadFeed(); };
 }
 
 function createBody(d) {
@@ -1449,7 +1459,7 @@ function renderShell() {
   const k = KINDS[S.view] ? S.view : null;
   document.documentElement.style.setProperty("--k", k ? kc(k) : "var(--accent)");
   $("#locBtn").innerHTML = `${ic("pin")}<span>${esc(S.me.area || "Set your area")}</span>`;
-  const mb = $("#meBtn"); mb.hidden = !S.me.phone; mb.classList.toggle("due", feeDue() > 0); mb.textContent = (S.isAdmin ? S.cfg.adminName : S.me.nick || "?").trim().charAt(0).toUpperCase() || "?";
+  const mb = $("#meBtn"); mb.hidden = !S.me.id || S.mode !== "live"; mb.classList.toggle("due", feeDue() > 0); mb.textContent = (S.isAdmin ? S.cfg.adminName : S.me.nick || "?").trim().charAt(0).toUpperCase() || "?";
   const ab = $("#admBtn"); ab.hidden = !S.isAdmin; ab.innerHTML = `${ic("shield")}Admin`; if (S.view === "admin") ab.setAttribute("aria-current", "page"); else ab.removeAttribute("aria-current");
   const tabs = [["home","Home","home"],["bike","Bike","bike"],["food","Food","food"],["rent","Rent","rent"],["sell","Market","sell"],["chats","Chats","chat"]];
   const unread = unreadCount();
@@ -2415,7 +2425,8 @@ function aboutHTML() {
       <div class="ab-safe">${safe.map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join("")}</div></section>
     <footer class="ab-foot"><span>Made in India 🇮🇳 for neighbors.</span>
       <div class="help-mail"><span>✉️</span><code>${HELP_EMAIL}</code>${copyBtn(HELP_EMAIL)}</div>
-      <button class="btn ghost" data-go="careers">🚀 Careers at Neighbor</button></footer>
+      <button class="btn ghost" data-go="careers">🚀 Careers at Neighbor</button>
+      <span style="font-size:.85rem"><a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener">Terms of Use</a></span></footer>
   </div>`;
 }
 function careersHTML() {
@@ -3226,7 +3237,7 @@ function dueBanner() {
 }
 function accountSheet() {
   const due = feeDue();
-  showSheet(`<div class="sh-head"><div class="mid"><h3>${esc(S.isAdmin ? S.cfg.adminName : S.me.nick || "Your account")}</h3><p>${esc(S.me.phone || "")} · ${esc(S.me.area || "Area not set")}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+  showSheet(`<div class="sh-head"><div class="mid"><h3>${esc(S.isAdmin ? S.cfg.adminName : S.me.nick || "Your account")}</h3><p>${esc(S.me.phone || S.me.email || "")} · ${esc(S.me.area || "Area not set")}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body"><div class="menu">
       <button data-act="history"><span>🧾</span><span class="mid">Order history<small>Bills for every order you made or delivered</small></span>${due ? `<span class="red-t num">₹${due} due</span>` : ""}</button>
       <button data-act="earnings"><span>💰</span><span class="mid">Your earnings<small>What you earned helping neighbors</small></span></button>
@@ -3234,6 +3245,7 @@ function accountSheet() {
       <button data-go="about"><span>🏡</span><span class="mid">About Neighbor<small>What we do, how it works, our vision</small></span></button>
       <button data-go="careers"><span>🚀</span><span class="mid">Careers<small>Work with us</small></span></button>
       <button data-act="loc"><span>✏️</span><span class="mid">Edit profile<small>Name, location, UPI ID</small></span></button>
+      ${!S.me.google && AUTH.cfg?.googleClientId ? `<button data-act="link-google"><span>🔐</span><span class="mid">Add Google login<small>Log in with one tap next time</small></span></button>` : ""}
       <button data-act="logout"><span>↩️</span><span class="mid">Log out<small>Switch to another account</small></span></button>
     </div></div>`);
 }
@@ -3313,7 +3325,7 @@ async function personSheet(uid) {
     </div>`);
 }
 function helpSheet() {
-  const mail = `mailto:${HELP_EMAIL}?subject=${encodeURIComponent("Neighbor help")}&body=${encodeURIComponent(`My number: ${S.me.phone || ""}\n\nMy question:\n`)}`;
+  const mail = `mailto:${HELP_EMAIL}?subject=${encodeURIComponent("Neighbor help")}&body=${encodeURIComponent(`My number: ${S.me.phone || S.me.email || ""}\n\nMy question:\n`)}`;
   showSheet(`<div class="sh-head"><div class="mid"><h3>Help & contact</h3><p>We're here to help</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body">
       <h4>Contact us</h4>
@@ -4173,7 +4185,7 @@ const needsAreaName = a => !a || /^Pin /.test(a) || a === areaFallback;
 function openLocSheet(first = false) {
   // chosen = where the person is; set by GPS, by search, or kept from before
   let chosen = haveLoc() && !needsAreaName(S.me.area) ? { area: S.me.area, lat: S.me.lat, lng: S.me.lng, how: "saved" } : null;
-  showSheet(`<div class="sh-head"><div class="mid"><h3>${first ? "Hello, Neighbor!" : "Your profile"}</h3><p>${first ? `You'll only see people within ${RADIUS} km` : `Logged in as ${esc(S.me.phone || "")}`}</p></div>${first ? "" : '<button class="x" data-act="close-sheet" aria-label="Close">×</button>'}</div>
+  showSheet(`<div class="sh-head"><div class="mid"><h3>${first ? "Hello, Neighbor!" : "Your profile"}</h3><p>${first ? `You'll only see people within ${RADIUS} km` : `Logged in as ${esc(S.me.phone || S.me.email || "")}`}</p></div>${first ? "" : '<button class="x" data-act="close-sheet" aria-label="Close">×</button>'}</div>
     <form class="sh-body" id="locForm" novalidate>
       <label class="field"><span>${S.isAdmin ? "YOUR NAME (ADMIN, CHANGE IT IN THE ADMIN PANEL)" : "YOUR NAME (NEIGHBORS SEE THIS)"}</span><input id="l_nick" required maxlength="30" autocomplete="given-name" value="${esc(S.isAdmin ? S.cfg.adminName : S.me.nick)}" placeholder="e.g. Aman" ${S.isAdmin ? "readonly" : ""}></label>
       <div class="field"><span>WHERE ARE YOU</span><button type="button" class="gps-btn" id="l_gps">${ic("pin")} Use my current location</button></div>
@@ -4259,6 +4271,7 @@ document.addEventListener("click", e => {
   if (act === "close-sheet") return closeSheet();
   if (act === "loc") return openLocSheet();
   if (act === "me") return accountSheet();
+  if (act === "link-google") return linkGoogleSheet();
   if (act === "history") return historySheet();
   if (act === "help") return helpSheet();
   if (act === "bill") return billSheet(Number(a.dataset.i));
@@ -4498,22 +4511,71 @@ function notifyChanges(prev, next) {
 
 // ---------- login (phone OTP) ----------
 function closeLoginIfOpen() { if ($("#loginForm")) closeSheet(); }
-function showLogin() {
-  S.mode = "auth"; S.me.id = null; if (ws) { try { ws.close(); } catch {} ws = null; }
+// ---------- login: Google (one tap) or phone OTP; one device at a time ----------
+const AUTH = { cfg: null, gsi: null };
+const SIGNED_OUT_MSG = "You were logged out because your account was opened on another device.";
+async function authConfig() {
+  if (AUTH.cfg) return AUTH.cfg;
+  try { AUTH.cfg = await http("GET", "/auth/config"); } catch { AUTH.cfg = { googleClientId: "" }; }
+  return AUTH.cfg;
+}
+// Google's sign-in script, loaded only when the login screen needs it
+function loadGsi() {
+  if (AUTH.gsi) return AUTH.gsi;
+  AUTH.gsi = new Promise((res, rej) => {
+    if (window.google?.accounts?.id) return res(window.google.accounts.id);
+    const sc = document.createElement("script");
+    sc.src = "https://accounts.google.com/gsi/client"; sc.async = true;
+    sc.onload = () => window.google?.accounts?.id ? res(window.google.accounts.id) : rej(new Error("gsi"));
+    sc.onerror = () => { AUTH.gsi = null; rej(new Error("gsi")); };
+    document.head.appendChild(sc);
+  });
+  return AUTH.gsi;
+}
+// draws Google's button into el; onCredential gets the ID token
+async function googleButton(el, onCredential, text = "continue_with") {
+  const cfg = await authConfig();
+  if (!cfg.googleClientId || !el) return false;
+  try {
+    const gid = await loadGsi();
+    gid.initialize({ client_id: cfg.googleClientId, callback: r => r?.credential && onCredential(r.credential), ux_mode: "popup", auto_select: false, itp_support: true, use_fedcm_for_prompt: true });
+    if (!el.isConnected) return false;
+    el.innerHTML = "";
+    gid.renderButton(el, { type: "standard", theme: "outline", size: "large", text, shape: "pill", logo_alignment: "left", width: Math.min(360, Math.max(220, el.clientWidth || 320)) });
+    return true;
+  } catch { el.innerHTML = `<p class="muted" style="font-size:.85rem;text-align:center">Google sign-in couldn't load. Use your phone number below.</p>`; return false; }
+}
+function showLogin(msg = "") {
+  const wasLive = S.mode === "live";
+  S.mode = "auth"; S.me.id = null; wsStop = true; if (ws) { try { ws.close(); } catch {} ws = null; }
   renderShell();
-  $("#view").innerHTML = `<section class="hello"><h1>Hello, Neighbor</h1><p>Rides, home food, rentals and secondhand finds from people within ${RADIUS} km. Log in with your phone number to start.</p></section>`;
-  showSheet(`<div class="sh-head"><span class="ic-sm" style="--k:var(--accent)">${ic("pin")}</span><div class="mid"><h3>Log in</h3><p>We'll send a 6-digit code by SMS</p></div></div>
-    <form class="sh-body" id="loginForm" novalidate>
-      <label class="field" id="phWrap"><span>MOBILE NUMBER</span><input id="phIn" type="tel" inputmode="tel" autocomplete="tel" maxlength="14" placeholder="98765 43210"></label>
-      <label class="field" id="codeWrap" hidden><span>6-DIGIT CODE</span><input id="codeIn" class="pin-in" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
-      <p class="muted" id="loginHint" style="font-size:.85rem"></p>
-      <button class="btn full" type="submit" id="loginBtn">Send code</button>
-      <button class="btn full ghost" type="button" id="loginBack" hidden>Change number</button>
-    </form>`);
+  $("#view").innerHTML = `<section class="hello"><h1>Hello, Neighbor</h1><p>Rides, home food, rentals and secondhand finds from people within ${RADIUS} km. Log in to start.</p></section>`;
+  showSheet(`<div class="sh-head"><span class="ic-sm" style="--k:var(--accent)">${ic("pin")}</span><div class="mid"><h3>Log in</h3><p>Fast and safe. One device at a time.</p></div></div>
+    <div class="sh-body">
+      ${msg ? `<div class="login-msg" role="alert">🔒 ${esc(msg)}</div>` : ""}
+      <div id="gWrap" hidden><div class="g-btn" id="gBtn"></div><div class="or"><span>or use your phone number</span></div></div>
+      <form id="loginForm" novalidate class="login-form">
+        <label class="field" id="phWrap"><span>MOBILE NUMBER</span><input id="phIn" type="tel" inputmode="tel" autocomplete="tel" maxlength="14" placeholder="98765 43210"></label>
+        <label class="field" id="codeWrap" hidden><span>6-DIGIT CODE</span><input id="codeIn" class="pin-in" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
+        <p class="muted" id="loginHint" style="font-size:.85rem"></p>
+        <button class="btn full" type="submit" id="loginBtn">Send code</button>
+        <button class="btn full ghost" type="button" id="loginBack" hidden>Change number</button>
+      </form>
+      <p class="muted login-legal" style="font-size:.78rem;text-align:center;margin:0">Logging in here logs your account out of any other device.<br>By continuing you agree to our <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>
+    </div>`);
+  const done = async () => { S.mode = "loading"; wsStop = false; closeSheet(); await loadFeed(); };
+  authConfig().then(cfg => {
+    if (!cfg.googleClientId || !$("#gWrap")) return;
+    $("#gWrap").hidden = false;
+    googleButton($("#gBtn"), cred => busy($("#loginBtn"), async () => {
+      try { await http("POST", "/auth/google", { credential: cred }); await done(); }
+      catch (err) { toast(err.serverMessage || "Google sign-in didn't work. Try again."); }
+    }));
+  });
   let phone = "", step = "phone";
-  const toStep = st => { step = st; $("#phWrap").hidden = st !== "phone"; $("#codeWrap").hidden = st !== "code"; $("#loginBack").hidden = st !== "code"; $("#loginBtn").textContent = st === "phone" ? "Send code" : "Log in"; (st === "phone" ? $("#phIn") : $("#codeIn")).focus(); };
+  const toStep = st => { step = st; $("#phWrap").hidden = st !== "phone"; $("#codeWrap").hidden = st !== "code"; $("#loginBack").hidden = st !== "code"; $("#gWrap").hidden = st !== "phone" || !AUTH.cfg?.googleClientId; $("#loginBtn").textContent = st === "phone" ? "Send code" : "Log in"; (st === "phone" ? $("#phIn") : $("#codeIn")).focus(); };
   $("#loginBack").addEventListener("click", () => { $("#loginHint").textContent = ""; toStep("phone"); });
-  setTimeout(() => $("#phIn")?.focus(), 50);
+  if (!wasLive) setTimeout(() => $("#phIn")?.focus(), 50);
   $("#loginForm").addEventListener("submit", e => {
     e.preventDefault();
     busy($("#loginBtn"), async () => {
@@ -4529,16 +4591,26 @@ function showLogin() {
           const code = $("#codeIn").value.replace(/\D/g, "");
           if (code.length !== 6) return toast("Enter the 6-digit code");
           await http("POST", "/auth/verify", { phone, code });
-          S.mode = "loading"; closeSheet(); await loadFeed();
+          await done();
         }
       } catch (err) { toast(err.serverMessage || "That didn't go through. Try again."); }
     });
   });
 }
+// add Google to an account that logs in with a phone number
+function linkGoogleSheet() {
+  showSheet(`<div class="sh-head"><div class="mid"><h3>Add Google login</h3><p>Log in with one tap next time</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body"><p class="muted" style="margin:0">Pick your Google account. You can still log in with your phone number too.</p><div class="g-btn" id="gLink"></div></div>`);
+  googleButton($("#gLink"), cred => (async () => {
+    const r = await safe(() => http("POST", "/auth/google", { credential: cred, link: true }), "link");
+    if (r === undefined) return;
+    S.me.google = true; S.me.email = str(r.email, 120); closeSheet(); toast(`Google account added: ${S.me.email}`);
+  })(), "continue_with").then(okBtn => { if (!okBtn) { const el = $("#gLink"); if (el && !el.innerHTML) el.innerHTML = `<p class="muted">Google sign-in isn't set up on this server yet.</p>`; } });
+}
 
 // ---------- boot ----------
 async function boot() {
-  renderShell(); renderView();
+  renderShell(); renderView(); authConfig();
   await loadFeed();
   setInterval(() => { if (S.mode === "live" && !document.hidden) loadFeed(); }, 45000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && S.mode === "live") { loadFeed(); connectWS(); } });

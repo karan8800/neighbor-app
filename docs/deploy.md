@@ -32,7 +32,7 @@ No server to manage; you get a fixed link like `https://neighbor-app.onrender.co
    Advanced: Dockerfile Path `./server/Dockerfile`, Docker Build Context Directory `.`, Health Check Path `/healthz`.
 3. Environment variables: `DATABASE_URL` (from Neon), `OTP_PEPPER` (40+ random characters),
    `ADMIN_PHONES=+91...`, `DEV_MODE=true`, `SMS_PROVIDER=console`, `COOKIE_SECURE=true`, `TRUST_PROXY=true`,
-   `DB_MAX_CONNS=5`.
+   `DB_MAX_CONNS=5`. For Google sign-in add `GOOGLE_CLIENT_ID` (and optionally `ADMIN_EMAILS`), see below.
 4. Create. The first build takes a few minutes; then open the `onrender.com` link.
 
 Free-tier limits: the app sleeps after 15 minutes without visitors and takes about a minute to wake;
@@ -141,3 +141,16 @@ RDS Proxy in front.
 - [ ] Database backups tested by restoring once
 - [ ] Load test run against this setup (`server/cmd/loadtest`)
 - [ ] Privacy policy and terms published
+
+## Sign in with Google
+
+1. console.cloud.google.com → create a project (e.g. "Neighbor").
+2. APIs & Services → OAuth consent screen → External → app name, support email, your email as developer contact → Save.
+   Scopes: only the default `email`, `profile`, `openid`. Publish the app (no verification needed for these scopes).
+3. Credentials → Create credentials → OAuth client ID → **Web application**.
+   Authorized JavaScript origins: `https://neighbor-app.onrender.com` (and `http://localhost:8080` for local testing).
+   No redirect URI is needed.
+   On **Branding**: Application home page `https://neighbor-app.onrender.com`, Privacy policy `https://neighbor-app.onrender.com/privacy`, Terms `https://neighbor-app.onrender.com/terms`. Then Audience → Publish app.
+4. Copy the Client ID (ends with `.apps.googleusercontent.com`) into Render env `GOOGLE_CLIENT_ID`. There is no secret to store.
+
+One account is logged in on one device at a time: a new login (phone OTP or Google) logs out every other device right away.

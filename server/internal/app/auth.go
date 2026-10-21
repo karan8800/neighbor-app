@@ -41,6 +41,8 @@ type user struct {
 	Role     string
 	Paused   bool
 	PinSet   bool
+	Email    string
+	Google   bool
 }
 
 func (u *user) isAdmin() bool { return u != nil && u.Role == "admin" }
@@ -207,14 +209,15 @@ func (a *App) verifyOTP(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	token := randToken(32)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)`, sha(token), uid, time.Now().Add(sessionTTL)); err != nil {
+	token, err := a.startSession(ctx, tx, uid) // logs out any other device
+	if err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, Secure: a.cfg.CookieSecure, SameSite: http.SameSiteLaxMode, MaxAge: int(sessionTTL.Seconds())})
+	a.afterLogin(ctx, uid, token)
+	a.setSessionCookie(w, token)
 	// mobile apps can't rely on cookies, so the token is also returned
 	return ok(w, map[string]any{"ok": true, "token": token, "newUser": isNew})
 }
@@ -246,18 +249,23 @@ func (a *App) loadSession(next http.Handler) http.Handler {
 		}
 		th := sha(token)
 		u := &user{}
-		var unlocked sql.NullTime
+		var unlocked, revoked sql.NullTime
 		err := a.queryRow(r.Context(), `
-			SELECT u.id, u.public_id, u.phone, u.name, u.area, ST_Y(u.loc::geometry), ST_X(u.loc::geometry), u.upi, u.role, u.paused, u.pin_hash <> '', s.admin_unlocked_until
+			SELECT u.id, u.public_id, COALESCE(u.phone, ''), u.name, u.area, ST_Y(u.loc::geometry), ST_X(u.loc::geometry), u.upi, u.role, u.paused, u.pin_hash <> '', s.admin_unlocked_until,
+			       COALESCE(u.email, ''), u.google_sub IS NOT NULL, s.revoked_at
 			FROM sessions s JOIN users u ON u.id = s.user_id
 			WHERE s.token_hash = $1 AND s.expires_at > now()`, th).
-			Scan(&u.ID, &u.PublicID, &u.Phone, &u.Name, &u.Area, &u.Lat, &u.Lng, &u.UPI, &u.Role, &u.Paused, &u.PinSet, &unlocked)
+			Scan(&u.ID, &u.PublicID, &u.Phone, &u.Name, &u.Area, &u.Lat, &u.Lng, &u.UPI, &u.Role, &u.Paused, &u.PinSet, &unlocked, &u.Email, &u.Google, &revoked)
 		if err != nil {
 			if !errors.Is(err, sql.ErrNoRows) {
 				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": map[string]string{"code": "unavailable", "message": "Please try again in a moment."}})
 				return
 			}
 			next.ServeHTTP(w, r)
+			return
+		}
+		if revoked.Valid { // this device was logged out by a newer login elsewhere
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), keyRevoked, true)))
 			return
 		}
 		s := &session{TokenHash: th, AdminUnlocked: unlocked.Valid && unlocked.Time.After(time.Now())}
@@ -270,7 +278,11 @@ func (a *App) requireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u := currentUser(r)
 		if u == nil {
-			h(func(http.ResponseWriter, *http.Request) error { return errUnauthorized })(w, r)
+			e := errUnauthorized
+			if v, _ := r.Context().Value(keyRevoked).(bool); v {
+				e = errSignedOutElsewhere
+			}
+			h(func(http.ResponseWriter, *http.Request) error { return e })(w, r)
 			return
 		}
 		if !a.rl.allow(fmt.Sprintf("user:%d", u.ID), 60, 300) {
@@ -467,7 +479,7 @@ func (a *App) getMe(w http.ResponseWriter, r *http.Request) error {
 }
 
 func meJSON(u *user) map[string]any {
-	m := map[string]any{"id": u.PublicID, "phone": u.Phone, "nick": u.Name, "area": u.Area, "upi": u.UPI, "isAdmin": u.isAdmin(), "paused": u.Paused, "lat": nil, "lng": nil}
+	m := map[string]any{"id": u.PublicID, "phone": u.Phone, "email": u.Email, "google": u.Google, "nick": u.Name, "area": u.Area, "upi": u.UPI, "isAdmin": u.isAdmin(), "paused": u.Paused, "lat": nil, "lng": nil}
 	if u.Lat.Valid && u.Lng.Valid {
 		m["lat"], m["lng"] = u.Lat.Float64, u.Lng.Float64
 	}

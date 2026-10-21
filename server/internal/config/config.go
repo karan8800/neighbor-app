@@ -33,6 +33,11 @@ type Config struct {
 	// UploadStore: "db" keeps photos, PDFs and voice notes inside PostgreSQL (survives redeploys on
 	// hosts with a temporary disk, like Render free); "disk" writes them to UploadDir.
 	UploadStore string
+	// Sign in with Google: the OAuth web client ID from Google Cloud (public, not a secret).
+	// Empty hides the Google button. AdminEmails are Google accounts that become admin.
+	GoogleClientID string
+	GoogleCertsURL string
+	AdminEmails    []string
 }
 
 func Load() (Config, error) {
@@ -52,6 +57,13 @@ func Load() (Config, error) {
 		DevShowAdminOTP: env("DEV_SHOW_ADMIN_OTP", "false") == "true",
 		GeoURL:          strings.TrimRight(env("GEO_URL", "https://photon.komoot.io"), "/"),
 		UploadStore:     env("UPLOAD_STORE", "db"),
+		GoogleClientID:  strings.TrimSpace(env("GOOGLE_CLIENT_ID", "")),
+		GoogleCertsURL:  env("GOOGLE_CERTS_URL", "https://www.googleapis.com/oauth2/v3/certs"),
+	}
+	for _, e := range strings.Split(env("ADMIN_EMAILS", ""), ",") {
+		if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
+			c.AdminEmails = append(c.AdminEmails, e)
+		}
 	}
 	for _, p := range strings.Split(env("ADMIN_PHONES", ""), ",") {
 		if p = strings.TrimSpace(p); p != "" {
