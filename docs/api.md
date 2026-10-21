@@ -15,6 +15,10 @@ All endpoints are under `/v1`, take and return JSON, and answer errors as
 | POST | `/auth/verify` | `{phone, code}` | 5 wrong tries lock the code. Returns `{token, newUser}` and sets the cookie. |
 | GET | `/auth/config` | | `{googleClientId, phone}`: which logins the screen offers. |
 | POST | `/auth/google` | `{credential, link}` | Google ID token from the Google button. Logs in or signs up; with `link: true` (logged in) adds Google to this account (409 `google_taken`). Every login logs out the account's other devices (they get 401 `signed_out_elsewhere`). |
+| POST | `/auth/pin` | `{ticket, pin}` | Step 2 of every login. `/auth/verify` and `/auth/google` return `{step: "pin" or "set_pin", ticket, canEmail, email}`; this creates or checks the PIN and returns `{token, newUser}`. Wrong: 400 `pin_wrong`; 5 wrong: 429 `pin_locked`. |
+| POST | `/auth/pin/forgot` | `{ticket}` | Emails a 6-digit code to the account. |
+| POST | `/auth/pin/forgot/verify` | `{ticket, code}` | Right code → `{step: "set_pin"}`; then `/auth/pin` with the new PIN. |
+| PUT | `/me/pin` | `{current, pin}` | Change the PIN while logged in. |
 | POST | `/auth/logout` | | Deletes the session. |
 
 ## Me

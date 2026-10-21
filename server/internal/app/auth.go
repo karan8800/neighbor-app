@@ -209,17 +209,14 @@ func (a *App) verifyOTP(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	token, err := a.startSession(ctx, tx, uid) // logs out any other device
+	out, err := a.loginStep(ctx, tx, uid, "otp", isNew) // next: the account PIN
 	if err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	a.afterLogin(ctx, uid, token)
-	a.setSessionCookie(w, token)
-	// mobile apps can't rely on cookies, so the token is also returned
-	return ok(w, map[string]any{"ok": true, "token": token, "newUser": isNew})
+	return ok(w, out)
 }
 
 func (a *App) logout(w http.ResponseWriter, r *http.Request) error {
@@ -479,7 +476,7 @@ func (a *App) getMe(w http.ResponseWriter, r *http.Request) error {
 }
 
 func meJSON(u *user) map[string]any {
-	m := map[string]any{"id": u.PublicID, "phone": u.Phone, "email": u.Email, "google": u.Google, "nick": u.Name, "area": u.Area, "upi": u.UPI, "isAdmin": u.isAdmin(), "paused": u.Paused, "lat": nil, "lng": nil}
+	m := map[string]any{"id": u.PublicID, "phone": u.Phone, "email": u.Email, "google": u.Google, "nick": u.Name, "area": u.Area, "upi": u.UPI, "isAdmin": u.isAdmin(), "paused": u.Paused, "pinSet": u.PinSet, "lat": nil, "lng": nil}
 	if u.Lat.Valid && u.Lng.Valid {
 		m["lat"], m["lng"] = u.Lat.Float64, u.Lng.Float64
 	}

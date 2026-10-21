@@ -38,6 +38,10 @@ type Config struct {
 	GoogleClientID string
 	GoogleCertsURL string
 	AdminEmails    []string
+	// Email for "Forgot PIN" codes: console (server log, local only) | resend | brevo. Empty = off.
+	EmailProvider string
+	EmailAPIKey   string
+	EmailFrom     string // e.g. Neighbor <login@yourdomain.in>
 }
 
 func Load() (Config, error) {
@@ -59,6 +63,9 @@ func Load() (Config, error) {
 		UploadStore:     env("UPLOAD_STORE", "db"),
 		GoogleClientID:  strings.TrimSpace(env("GOOGLE_CLIENT_ID", "")),
 		GoogleCertsURL:  env("GOOGLE_CERTS_URL", "https://www.googleapis.com/oauth2/v3/certs"),
+		EmailProvider:   strings.ToLower(strings.TrimSpace(env("EMAIL_PROVIDER", ""))),
+		EmailAPIKey:     strings.TrimSpace(env("EMAIL_API_KEY", "")),
+		EmailFrom:       strings.TrimSpace(env("EMAIL_FROM", "")),
 	}
 	for _, e := range strings.Split(env("ADMIN_EMAILS", ""), ",") {
 		if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
@@ -77,6 +84,18 @@ func Load() (Config, error) {
 	}
 	if c.UploadStore != "db" && c.UploadStore != "disk" {
 		return c, errors.New("UPLOAD_STORE must be db or disk")
+	}
+	switch c.EmailProvider {
+	case "", "console":
+		if c.EmailProvider == "console" && !c.DevMode {
+			return c, errors.New("EMAIL_PROVIDER=console is only allowed with DEV_MODE=true")
+		}
+	case "resend", "brevo":
+		if c.EmailAPIKey == "" || !strings.Contains(c.EmailFrom, "@") {
+			return c, errors.New("EMAIL_API_KEY and EMAIL_FROM are required for EMAIL_PROVIDER=" + c.EmailProvider)
+		}
+	default:
+		return c, errors.New("EMAIL_PROVIDER must be resend, brevo or console")
 	}
 	if c.DatabaseURL == "" {
 		return c, errors.New("DATABASE_URL is required")

@@ -234,7 +234,7 @@ func (a *App) adminPostAction(w http.ResponseWriter, r *http.Request) error {
 
 func (a *App) adminUserAction(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Action string `json:"action"` // pause | unpause | dues_confirm | make_admin | remove_admin
+		Action string `json:"action"` // pause | unpause | dues_confirm | reset_pin | make_admin | remove_admin
 		Amount int    `json:"amount"`
 	}
 	if err := readJSON(r, &in); err != nil {
@@ -263,6 +263,8 @@ func (a *App) adminUserAction(w http.ResponseWriter, r *http.Request) error {
 			return badRequest("That amount is more than this person owes.")
 		}
 		_, err = a.db.ExecContext(ctx, `UPDATE users SET dues_verified = $2 WHERE id = $1`, id, in.Amount)
+	case "reset_pin": // the person creates a new PIN at their next login
+		_, err = a.db.ExecContext(ctx, `UPDATE users SET pin_hash = '', recovery_hash = '', pin_fails = 0, pin_locked_until = NULL, updated_at = now() WHERE id = $1`, id)
 	case "make_admin":
 		_, err = a.db.ExecContext(ctx, `UPDATE users SET role = 'admin', paused = FALSE, updated_at = now() WHERE id = $1`, id)
 	case "remove_admin":

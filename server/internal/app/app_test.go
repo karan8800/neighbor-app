@@ -97,10 +97,26 @@ func (c *tc) login(phone string, lat, lng float64, nick string) string {
 	c.t.Helper()
 	out := c.must("POST", "/v1/auth/otp", map[string]string{"phone": phone})
 	code := out["devCode"].(string)
-	c.must("POST", "/v1/auth/verify", map[string]string{"phone": phone, "code": code})
+	c.pin(c.must("POST", "/v1/auth/verify", map[string]string{"phone": phone, "code": code}))
 	me := c.must("PATCH", "/v1/me", map[string]any{"nick": nick, "area": "HSR Layout", "lat": lat, "lng": lng, "upi": strings.ToLower(nick) + "@okaxis"})
 	return me["id"].(string)
 }
+
+const testPin = "4826"
+
+// pin finishes a login (step 2): creates the PIN for a new account, or enters it.
+func (c *tc) pin(step map[string]any) map[string]any {
+	c.t.Helper()
+	if s := step["step"]; s != "pin" && s != "set_pin" {
+		c.t.Fatalf("%s: expected the PIN step, got %v", c.name, step)
+	}
+	return c.must("POST", "/v1/auth/pin", map[string]any{"ticket": step["ticket"], "pin": testPin})
+}
+
+// memMail keeps the emailed codes for tests.
+type memMail struct{ last map[string]string }
+
+func (m *memMail) SendCode(_ context.Context, to, code string) error { m.last[to] = code; return nil }
 
 func errCode(out map[string]any) string {
 	if e, ok := out["error"].(map[string]any); ok {
@@ -359,7 +375,7 @@ func TestDevModeHidesAdminOTP(t *testing.T) {
 	if _, err := conn.Exec(`UPDATE users SET role = 'admin' WHERE phone = '+919000000077'`); err != nil {
 		t.Fatal(err)
 	}
-	c.must("POST", "/v1/auth/verify", map[string]string{"phone": "+919000000077", "code": out["devCode"].(string)})
+	c.pin(c.must("POST", "/v1/auth/verify", map[string]string{"phone": "+919000000077", "code": out["devCode"].(string)}))
 	if _, err := conn.Exec(`UPDATE users SET role = 'admin' WHERE phone = '+919000000077'`); err != nil {
 		t.Fatal(err)
 	}

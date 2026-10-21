@@ -482,9 +482,14 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .exp-list{display:flex;flex-direction:column;gap:8px}
 
 /* login */
+.pin-links{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.linkbtn{background:none;border:0;padding:6px 0;color:var(--accent);font:inherit;font-weight:600;cursor:pointer}
 .login-legal a,.ab-foot a{color:var(--accent);font-weight:600}
 .login-msg{padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--warn) 12%,var(--surface));border:1px solid color-mix(in srgb,var(--warn) 40%,var(--line));font-weight:600;font-size:.92rem}
-.g-btn{display:flex;justify-content:center;min-height:44px}
+.g-btn{display:flex;justify-content:center;min-height:44px;color-scheme:light}
+/* Google draws its button in an iframe; a light iframe inside a dark page gets an opaque white box.
+   Same colour scheme = transparent iframe, so only the rounded button shows. */
+.g-btn iframe{color-scheme:light;background:transparent!important;border-radius:999px}
 .or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:.82rem;margin:14px 0 2px}
 .or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
 .login-form{display:flex;flex-direction:column;gap:14px}
@@ -1342,7 +1347,7 @@ function applyFeed(f) {
   if (Number.isFinite(f.serverTime) && f.serverTime > 0) S.skew = Math.max(-864e5, Math.min(864e5, f.serverTime - Date.now()));
   const me = f.me || {};
   Object.assign(S.me, { id: okId(me.id) ? me.id : null, nick: str(me.nick, 30), area: str(me.area, 60), lat: okLat(me.lat) ? me.lat : null,
-    lng: okLng(me.lng) ? me.lng : null, upi: okUpi(me.upi) ? me.upi : "", phone: str(me.phone, 20), email: str(me.email, 120), google: me.google === true });
+    lng: okLng(me.lng) ? me.lng : null, upi: okUpi(me.upi) ? me.upi : "", phone: str(me.phone, 20), email: str(me.email, 120), google: me.google === true, pinSet: me.pinSet === true });
   LS.set("me", { nick: S.me.nick, area: S.me.area, lat: S.me.lat, lng: S.me.lng, upi: S.me.upi });
   S.isAdmin = me.isAdmin === true; S.paused = me.paused === true; S.baseCanWrite = true;
   const c = f.config || {}, admins = Array.isArray(f.admins) ? f.admins.filter(okId) : [];
@@ -3246,6 +3251,7 @@ function accountSheet() {
       <button data-go="careers"><span>🚀</span><span class="mid">Careers<small>Work with us</small></span></button>
       <button data-act="loc"><span>✏️</span><span class="mid">Edit profile<small>Name, location, UPI ID</small></span></button>
       ${!S.me.google && AUTH.cfg?.googleClientId ? `<button data-act="link-google"><span>🔐</span><span class="mid">Add Google login<small>Log in with one tap next time</small></span></button>` : ""}
+      <button data-act="change-pin"><span>🔢</span><span class="mid">${S.me.pinSet ? "Change PIN" : "Create a PIN"}<small>Asked every time you log in</small></span></button>
       <button data-act="logout"><span>↩️</span><span class="mid">Log out<small>Switch to another account</small></span></button>
     </div></div>`);
 }
@@ -4005,6 +4011,7 @@ async function adminAction(a) {
     if (act === "adm-canceldeal") { if (await safe(() => api.adminPost(pid, "cancel"), "adm") !== undefined) done("Deal cancelled. The request is open again."); }
     if (act === "adm-remove" || act === "adm-restore") { if (await safe(() => api.adminPost(pid, act === "adm-remove" ? "hide" : "unhide"), "adm") !== undefined) done(act === "adm-remove" ? "Hidden from neighbors" : "Visible again"); }
     if (act === "adm-unadmin" && okId(uid) && uid !== S.me.id) { if (await safe(() => api.adminUser(uid, "remove_admin"), "adm") !== undefined) { toast("No longer an admin"); renderView(); } }
+    if (act === "adm-resetpin" && okId(uid) && uid !== S.me.id) { if (await safe(() => api.adminUser(uid, "reset_pin"), "adm") !== undefined) toast(`${nameOf(uid)} will create a new PIN at their next login`); }
     if (act === "adm-makeadmin" && okId(uid)) { if (await safe(() => api.adminUser(uid, "make_admin"), "adm") !== undefined) done(`${nameOf(uid)} is now an admin`); }
     if (act === "adm-dues" && okId(uid)) { const amt = Math.round(numIn(a.dataset.amt, 0, 1e7, 0)); if (await safe(() => api.adminUser(uid, "dues_confirm", { amount: amt }), "adm") !== undefined) toast(`Recorded ₹${amt} total from ${nameOf(uid)}`); }
     if ((act === "adm-block" || act === "adm-unblock") && okId(uid) && uid !== S.me.id) {
@@ -4095,6 +4102,7 @@ async function adminUserSheet(uid) {
       <div class="hist">${helped.slice(0, 30).map(row).join("") || `<p class="muted">None yet.</p>`}</div>
       ${self || isAdm ? "" : `${blocked ? `<button class="btn full ghost" data-act="adm-unblock" data-uid="${esc(uid)}">Unpause</button>` : `<button class="btn full ghost" data-act="adm-block" data-uid="${esc(uid)}">Pause</button>`}
         <button class="btn full ghost" data-act="adm-makeadmin" data-uid="${esc(uid)}">Make admin</button>`}
+      ${self ? "" : `<button class="btn full ghost" data-act="adm-resetpin" data-uid="${esc(uid)}">Reset login PIN</button>`}
     </div>`);
 }
 
@@ -4272,6 +4280,7 @@ document.addEventListener("click", e => {
   if (act === "loc") return openLocSheet();
   if (act === "me") return accountSheet();
   if (act === "link-google") return linkGoogleSheet();
+  if (act === "change-pin") return changePinSheet();
   if (act === "history") return historySheet();
   if (act === "help") return helpSheet();
   if (act === "bill") return billSheet(Number(a.dataset.i));
@@ -4541,7 +4550,8 @@ async function googleButton(el, onCredential, text = "continue_with") {
     gid.initialize({ client_id: cfg.googleClientId, callback: r => r?.credential && onCredential(r.credential), ux_mode: "popup", auto_select: false, itp_support: true, use_fedcm_for_prompt: true });
     if (!el.isConnected) return false;
     el.innerHTML = "";
-    gid.renderButton(el, { type: "standard", theme: "outline", size: "large", text, shape: "pill", logo_alignment: "left", width: Math.min(360, Math.max(220, el.clientWidth || 320)) });
+    const dark = getComputedStyle(document.documentElement).colorScheme.includes("dark");
+    gid.renderButton(el, { type: "standard", theme: dark ? "filled_black" : "outline", size: "large", text, shape: "pill", logo_alignment: "left", width: Math.min(360, Math.max(220, el.clientWidth || 320)) });
     return true;
   } catch { el.innerHTML = `<p class="muted" style="font-size:.85rem;text-align:center">Google sign-in couldn't load. Use your phone number below.</p>`; return false; }
 }
@@ -4568,7 +4578,7 @@ function showLogin(msg = "") {
     if (!cfg.googleClientId || !$("#gWrap")) return;
     $("#gWrap").hidden = false;
     googleButton($("#gBtn"), cred => busy($("#loginBtn"), async () => {
-      try { await http("POST", "/auth/google", { credential: cred }); await done(); }
+      try { pinStep(await http("POST", "/auth/google", { credential: cred }), done); }
       catch (err) { toast(err.serverMessage || "Google sign-in didn't work. Try again."); }
     }));
   });
@@ -4590,10 +4600,98 @@ function showLogin(msg = "") {
         } else {
           const code = $("#codeIn").value.replace(/\D/g, "");
           if (code.length !== 6) return toast("Enter the 6-digit code");
-          await http("POST", "/auth/verify", { phone, code });
-          await done();
+          pinStep(await http("POST", "/auth/verify", { phone, code }), done);
         }
       } catch (err) { toast(err.serverMessage || "That didn't go through. Try again."); }
+    });
+  });
+}
+// step 2 of every login: the account PIN (new accounts create it; "Forgot PIN" uses an emailed code)
+const PIN_RULE = "4 to 8 digits. Not easy ones like 1234 or 1111.";
+function pinStep(r, done) {
+  const ticket = typeof r?.ticket === "string" ? r.ticket : "";
+  if (!ticket) return toast("Login didn't finish. Please try again.");
+  const canEmail = r.canEmail === true, email = str(r.email, 80);
+  let mode = r.step === "set_pin" ? "set" : "enter";
+  const expired = err => err?.code === "login_expired" ? (showLogin(err.serverMessage), true) : false;
+  const pinField = (id, label, auto) => `<label class="field"><span>${label}</span><input id="${id}" class="pin-in" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="${auto}" maxlength="8" placeholder="••••"></label>`;
+  const draw = (note = "") => {
+    const set = mode === "set" || mode === "reset";
+    const head = mode === "set" ? ["Create your PIN", "One more step keeps your account safe"]
+      : mode === "reset" ? ["Set a new PIN", "Your email is confirmed"]
+      : mode === "code" ? ["Forgot PIN", `Code sent to ${email}`]
+      : ["Enter your PIN", "Only you know it"];
+    showSheet(`<div class="sh-head"><span class="ic-sm" style="--k:var(--accent)">🔒</span><div class="mid"><h3>${head[0]}</h3><p>${esc(head[1])}</p></div></div>
+      <div class="sh-body">
+        ${note ? `<div class="login-msg" role="alert">${esc(note)}</div>` : ""}
+        <form id="pinForm" novalidate class="login-form">
+          ${mode === "code" ? `<label class="field"><span>6-DIGIT CODE FROM YOUR EMAIL</span><input id="mailCode" class="pin-in" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
+            <p class="muted" style="font-size:.85rem;margin:0">Check your inbox (and Spam). The code works for 10 minutes.</p>`
+          : set ? `${pinField("pin1", "NEW PIN", "new-password")}${pinField("pin2", "TYPE IT AGAIN", "new-password")}
+            <p class="muted" style="font-size:.85rem;margin:0">${PIN_RULE} You'll enter it every time you log in, so don't share it with anyone.</p>`
+          : pinField("pin1", "YOUR PIN", "current-password")}
+          <button class="btn full" type="submit" id="pinBtn">${mode === "code" ? "Check code" : set ? "Save PIN and log in" : "Log in"}</button>
+        </form>
+        <div class="pin-links">${mode === "enter" ? `<button type="button" class="linkbtn" id="pinForgot">Forgot PIN?</button>` : ""}
+          ${mode === "code" ? `<button type="button" class="linkbtn" id="pinResend">Send the code again</button>` : ""}
+          <button type="button" class="linkbtn" id="pinBack">Use another account</button></div>
+      </div>`);
+    setTimeout(() => $(mode === "code" ? "#mailCode" : "#pin1")?.focus(), 50);
+    $("#pinBack").addEventListener("click", () => showLogin());
+    const sendCode = btn => busy(btn, async () => {
+      try { await http("POST", "/auth/pin/forgot", { ticket }); mode = "code"; draw(); }
+      catch (err) { if (!expired(err)) toast(err.serverMessage || "Couldn't send the email. Try again."); }
+    });
+    $("#pinForgot")?.addEventListener("click", e => {
+      if (canEmail) return sendCode(e.currentTarget);
+      draw(`This account has no email for resetting the PIN. Write to ${HELP_EMAIL} from your registered number and we'll reset it.`);
+    });
+    $("#pinResend")?.addEventListener("click", e => sendCode(e.currentTarget));
+    $("#pinForm").addEventListener("submit", e => {
+      e.preventDefault();
+      busy($("#pinBtn"), async () => {
+        try {
+          if (mode === "code") {
+            const code = $("#mailCode").value.replace(/\D/g, "");
+            if (code.length !== 6) return toast("Enter the 6-digit code");
+            await http("POST", "/auth/pin/forgot/verify", { ticket, code }); mode = "reset"; return draw();
+          }
+          const p1 = $("#pin1").value.replace(/\D/g, "");
+          if (p1.length < 4) return toast("The PIN has 4 to 8 digits");
+          if ((mode === "set" || mode === "reset") && p1 !== $("#pin2").value.replace(/\D/g, "")) return toast("The two PINs don't match");
+          await http("POST", "/auth/pin", { ticket, pin: p1 });
+          if (mode !== "enter") toast("PIN saved. Use it every time you log in.");
+          await done();
+        } catch (err) {
+          if (expired(err)) return;
+          const f = $("#pin1"); if (f) { f.value = ""; f.focus(); }
+          if (err.code === "pin_locked") return draw(err.serverMessage);
+          toast(err.serverMessage || "That didn't go through. Try again.");
+        }
+      });
+    });
+  };
+  draw(r.lockedFor ? `Too many wrong PINs. Try again in ${Math.ceil(r.lockedFor / 60)} min${canEmail ? ", or tap “Forgot PIN”" : ""}.` : "");
+}
+// change (or create) the PIN while logged in
+function changePinSheet() {
+  const has = S.me.pinSet;
+  showSheet(`<div class="sh-head"><div class="mid"><h3>${has ? "Change PIN" : "Create a PIN"}</h3><p>Asked every time you log in</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body"><form id="cpForm" novalidate class="login-form">
+      ${has ? `<label class="field"><span>CURRENT PIN</span><input id="cp0" class="pin-in" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8"></label>` : ""}
+      <label class="field"><span>NEW PIN</span><input id="cp1" class="pin-in" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8"></label>
+      <label class="field"><span>TYPE IT AGAIN</span><input id="cp2" class="pin-in" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8"></label>
+      <p class="muted" style="font-size:.85rem;margin:0">${PIN_RULE}</p>
+      <button class="btn full" type="submit" id="cpBtn">Save PIN</button></form></div>`);
+  setTimeout(() => $(has ? "#cp0" : "#cp1")?.focus(), 50);
+  $("#cpForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const v = id => ($(id)?.value || "").replace(/\D/g, "");
+    if (v("#cp1").length < 4) return toast("The PIN has 4 to 8 digits");
+    if (v("#cp1") !== v("#cp2")) return toast("The two PINs don't match");
+    busy($("#cpBtn"), async () => {
+      if (await safe(() => http("PUT", "/me/pin", { current: v("#cp0"), pin: v("#cp1") }), "pin") === undefined) return;
+      S.me.pinSet = true; closeSheet(); toast("PIN changed");
     });
   });
 }

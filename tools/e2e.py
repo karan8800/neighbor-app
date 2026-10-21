@@ -7,6 +7,7 @@ import re, sys
 from playwright.sync_api import sync_playwright, expect
 
 BASE = "http://localhost:8080"
+PIN = "4826"
 SHOTS = sys.argv[1] if len(sys.argv) > 1 else None
 errors = []
 
@@ -28,6 +29,11 @@ def login(ctx, phone, name, area):
     code = re.search(r"code: (\d{6})", hint.inner_text()).group(1)
     page.fill("#codeIn", code)
     page.click("#loginBtn")
+    page.wait_for_selector("#pin1")  # step 2: the account PIN
+    page.fill("#pin1", PIN)
+    if page.locator("#pin2").count():  # new account: create it
+        page.fill("#pin2", PIN)
+    page.click("#pinBtn")
     page.wait_for_selector("#locForm, .hm-top")
     if page.locator("#locForm").count():  # first login: set up the profile
         if page.locator("#l_nick").get_attribute("readonly") is None:  # admins keep the admin name

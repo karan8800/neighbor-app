@@ -154,3 +154,16 @@ RDS Proxy in front.
 4. Copy the Client ID (ends with `.apps.googleusercontent.com`) into Render env `GOOGLE_CLIENT_ID`. There is no secret to store.
 
 One account is logged in on one device at a time: a new login (phone OTP or Google) logs out every other device right away.
+
+## Login PIN and "Forgot PIN" emails
+
+Every login has two steps: Google (or a phone code), then the account PIN. New accounts create the PIN at
+their first login; people who were already logged in create it at their next login (or from the account menu).
+5 wrong PINs lock PIN entry for 15 minutes. The admin can reset someone's PIN (admin → user → Reset login PIN).
+
+"Forgot PIN" sends a 6-digit code to the account's email. To turn it on with Resend (free: 3,000 emails a month):
+1. resend.com → sign up → Domains → Add domain (your own domain) → add the DNS records it shows at your domain
+   registrar → wait until it says Verified.
+2. API Keys → Create API key (permission: Sending access). Copy it once; never share it.
+3. Render env: `EMAIL_PROVIDER=resend`, `EMAIL_API_KEY=<the key>`, `EMAIL_FROM=Neighbor <login@yourdomain.in>`.
+Brevo works the same way (`EMAIL_PROVIDER=brevo`, key from SMTP & API → API keys, a verified sender).

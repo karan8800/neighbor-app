@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"math/big"
 	"net/http"
@@ -237,17 +236,14 @@ func (a *App) googleLogin(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	token, err := a.startSession(ctx, tx, uid)
+	out, err := a.loginStep(ctx, tx, uid, "google", isNew) // next: the account PIN
 	if err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	a.afterLogin(ctx, uid, token)
-	a.setSessionCookie(w, token)
-	a.audit(r, "login.google", fmt.Sprint(uid), nil)
-	return ok(w, map[string]any{"ok": true, "token": token, "newUser": isNew})
+	return ok(w, out)
 }
 
 // ---------- one device at a time ----------

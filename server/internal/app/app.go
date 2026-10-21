@@ -23,6 +23,7 @@ type App struct {
 	cfg   config.Config
 	rl    *limiter
 	sms   SMSSender
+	mail  Mailer // nil when no email provider is set up
 	hub   *Hub
 	stmts sync.Map // prepared statements for hot queries, keyed by SQL text
 	cache struct {
@@ -36,7 +37,8 @@ type App struct {
 }
 
 func New(db *sql.DB, cfg config.Config) *App {
-	a := &App{db: db, cfg: cfg, rl: newLimiter(), sms: newSMS(cfg.SMSProvider, cfg.MSG91AuthKey, cfg.MSG91Template), otpIPBurst: 10, verifyIPBurst: 20}
+	a := &App{db: db, cfg: cfg, rl: newLimiter(), sms: newSMS(cfg.SMSProvider, cfg.MSG91AuthKey, cfg.MSG91Template), otpIPBurst: 10, verifyIPBurst: 20,
+		mail: newMailer(cfg.EmailProvider, cfg.EmailAPIKey, cfg.EmailFrom)}
 	if a.cfg.UploadStore == "" {
 		a.cfg.UploadStore = "db"
 	}
@@ -107,12 +109,16 @@ func (a *App) Routes() http.Handler {
 		r.Post("/auth/logout", h(a.logout))
 		r.Get("/auth/config", h(a.authConfig))
 		r.Post("/auth/google", h(a.googleLogin))
+		r.Post("/auth/pin", h(a.loginPin))
+		r.Post("/auth/pin/forgot", h(a.forgotPin))
+		r.Post("/auth/pin/forgot/verify", h(a.forgotPinVerify))
 		r.Get("/uploads/{id}", h(a.getUpload))
 
 		r.Group(func(r chi.Router) {
 			r.Use(a.requireUser)
 			r.Get("/me", h(a.getMe))
 			r.Patch("/me", h(a.updateMe))
+			r.Put("/me/pin", h(a.changePin))
 			r.Post("/me/dues", h(a.claimDues))
 			r.Get("/me/history", h(a.history))
 			r.Get("/me/careers", h(a.careers))

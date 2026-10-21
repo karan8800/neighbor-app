@@ -73,6 +73,13 @@ func TestGoogleLoginAndOneDevice(t *testing.T) {
 	}
 	// first Google login creates the account with the Google name
 	out := phone1.must("POST", "/v1/auth/google", map[string]any{"credential": g.token(claims(nil), "k1", g.key)})
+	if out["step"] != "set_pin" {
+		t.Fatalf("a new account should create its PIN first: %v", out)
+	}
+	if code, res := phone1.do("GET", "/v1/me", nil); code != 401 {
+		t.Fatalf("Google alone must not log in: %d %v", code, res)
+	}
+	phone1.pin(out)
 	if out["newUser"] != true {
 		t.Fatal("expected a new account")
 	}
@@ -84,7 +91,7 @@ func TestGoogleLoginAndOneDevice(t *testing.T) {
 	phone1.must("PATCH", "/v1/me", map[string]any{"nick": "Priya", "area": "Sector 15", "lat": 28.42, "lng": 77.33})
 
 	// the same Google account on a second device: same account, and the first device is logged out
-	out = phone2.must("POST", "/v1/auth/google", map[string]any{"credential": g.token(claims(nil), "k1", g.key)})
+	out = phone2.pin(phone2.must("POST", "/v1/auth/google", map[string]any{"credential": g.token(claims(nil), "k1", g.key)}))
 	if out["newUser"] == true || phone2.must("GET", "/v1/me", nil)["id"] != id {
 		t.Fatal("second login should open the same account")
 	}
@@ -93,7 +100,7 @@ func TestGoogleLoginAndOneDevice(t *testing.T) {
 		t.Fatalf("first device should be logged out: %d %v", code, res)
 	}
 	// and it can log in again (which logs out the second one)
-	phone1.must("POST", "/v1/auth/google", map[string]any{"credential": g.token(claims(nil), "k1", g.key)})
+	phone1.pin(phone1.must("POST", "/v1/auth/google", map[string]any{"credential": g.token(claims(nil), "k1", g.key)}))
 	if code, res := phone2.do("GET", "/v1/me", nil); code != 401 || errCode(res) != "signed_out_elsewhere" {
 		t.Fatal("second device should be logged out now")
 	}
@@ -109,7 +116,7 @@ func TestGoogleLoginAndOneDevice(t *testing.T) {
 	link := g.token(claims(map[string]any{"sub": "2002", "email": "ravi@gmail.com"}), "k1", g.key)
 	b.must("POST", "/v1/auth/google", map[string]any{"credential": link, "link": true})
 	c := client("c")
-	c.must("POST", "/v1/auth/google", map[string]any{"credential": g.token(claims(map[string]any{"sub": "2002", "email": "ravi@gmail.com"}), "k1", g.key)})
+	c.pin(c.must("POST", "/v1/auth/google", map[string]any{"credential": g.token(claims(map[string]any{"sub": "2002", "email": "ravi@gmail.com"}), "k1", g.key)}))
 	if c.must("GET", "/v1/me", nil)["phone"] != "+919876500201" {
 		t.Fatal("linked Google login should open the phone account")
 	}
