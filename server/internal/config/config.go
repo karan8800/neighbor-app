@@ -27,6 +27,12 @@ type Config struct {
 	// DevShowAdminOTP also shows admin login codes on screen in DEV_MODE. Off by default so a shared
 	// test link can't be used to log in as the admin; admins read their code from the server log.
 	DevShowAdminOTP bool
+	// GeoURL is the place search / address service (Photon, built on OpenStreetMap). Self-host it or
+	// point it at a paid provider when traffic grows; the public instance is for fair, light use.
+	GeoURL string
+	// UploadStore: "db" keeps photos, PDFs and voice notes inside PostgreSQL (survives redeploys on
+	// hosts with a temporary disk, like Render free); "disk" writes them to UploadDir.
+	UploadStore string
 }
 
 func Load() (Config, error) {
@@ -44,6 +50,8 @@ func Load() (Config, error) {
 		CookieSecure:    env("COOKIE_SECURE", "true") == "true",
 		TrustProxy:      env("TRUST_PROXY", "false") == "true",
 		DevShowAdminOTP: env("DEV_SHOW_ADMIN_OTP", "false") == "true",
+		GeoURL:          strings.TrimRight(env("GEO_URL", "https://photon.komoot.io"), "/"),
+		UploadStore:     env("UPLOAD_STORE", "db"),
 	}
 	for _, p := range strings.Split(env("ADMIN_PHONES", ""), ",") {
 		if p = strings.TrimSpace(p); p != "" {
@@ -54,6 +62,9 @@ func Load() (Config, error) {
 		if o = strings.TrimSpace(o); o != "" {
 			c.AllowedOrigins = append(c.AllowedOrigins, o)
 		}
+	}
+	if c.UploadStore != "db" && c.UploadStore != "disk" {
+		return c, errors.New("UPLOAD_STORE must be db or disk")
 	}
 	if c.DatabaseURL == "" {
 		return c, errors.New("DATABASE_URL is required")

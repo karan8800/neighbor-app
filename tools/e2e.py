@@ -28,14 +28,15 @@ def login(ctx, phone, name, area):
     code = re.search(r"code: (\d{6})", hint.inner_text()).group(1)
     page.fill("#codeIn", code)
     page.click("#loginBtn")
-    page.wait_for_selector("#locForm, .tiles")
+    page.wait_for_selector("#locForm, .hm-top")
     if page.locator("#locForm").count():  # first login: set up the profile
         if page.locator("#l_nick").get_attribute("readonly") is None:  # admins keep the admin name
             page.fill("#l_nick", name)
-        page.select_option("#l_place", label=area)
+        page.click("#l_gps")  # browser location (set per context below); area name comes from the server
+        page.wait_for_timeout(1500)
         page.click("#locForm button[type=submit]")
         page.wait_for_selector("#locForm", state="detached")
-    expect(page.locator(".hello h1")).to_contain_text(name if name != "Boss" else "Karan")
+    expect(page.locator("#hmTitle")).to_contain_text("neighbors")
     return page
 
 
@@ -47,9 +48,10 @@ def toast_text(page):
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
-    asha_ctx = browser.new_context(viewport={"width": 420, "height": 900})
-    ravi_ctx = browser.new_context(viewport={"width": 420, "height": 900})
-    admin_ctx = browser.new_context(viewport={"width": 1100, "height": 900})
+    geo = lambda lat, lng: {"geolocation": {"latitude": lat, "longitude": lng, "accuracy": 20}, "permissions": ["geolocation"]}
+    asha_ctx = browser.new_context(viewport={"width": 420, "height": 900}, **geo(12.9121, 77.6446))
+    ravi_ctx = browser.new_context(viewport={"width": 420, "height": 900}, **geo(12.9177, 77.6238))
+    admin_ctx = browser.new_context(viewport={"width": 1100, "height": 900}, **geo(12.9352, 77.6245))
 
     asha = login(asha_ctx, "9876543210", "Asha", "HSR Layout")
     ravi = login(ravi_ctx, "9876543211", "Ravi", "Silk Board")
@@ -57,6 +59,7 @@ with sync_playwright() as p:
 
     # Asha posts a food request with a private landmark
     asha.click('nav [data-go="food"]')
+    asha.click('[data-act="food-tab"][data-t="ask"]')
     asha.fill("#title", "Dal rice, home style")
     asha.fill("#note", "Less spicy please")
     asha.fill("#price", "150")
@@ -68,6 +71,7 @@ with sync_playwright() as p:
 
     # Ravi sees it (live), but not the landmark, and makes an offer
     ravi.click('nav [data-go="food"]')
+    ravi.click('[data-act="food-tab"][data-t="ask"]')
     expect(ravi.locator("#list")).to_contain_text("Dal rice", timeout=8000)
     assert "Sunrise" not in ravi.locator("#list").inner_text(), "landmark leaked before acceptance"
     ravi.click('#list [data-act="offer"]')
@@ -97,12 +101,12 @@ with sync_playwright() as p:
     # chat both ways
     asha.click('#mine [data-act="chat"]')
     asha.fill("#msgIn", "Hi Ravi! Thank you")
-    asha.click("#compose button")
+    asha.click("#sendBtn")
     ravi.click('nav [data-go="chats"]')
     ravi.click("#convs .conv")
     expect(ravi.locator("#msgs")).to_contain_text("Hi Ravi! Thank you", timeout=8000)
     ravi.fill("#msgIn", "Ready in 30 minutes")
-    ravi.click("#compose button")
+    ravi.click("#sendBtn")
     expect(asha.locator("#msgs")).to_contain_text("Ready in 30 minutes", timeout=8000)
     shot(asha, "04-chat")
     asha.click('#chatHead [data-act="close-sheet"]')
@@ -114,7 +118,7 @@ with sync_playwright() as p:
     ravi.click('nav [data-go="food"]')
     ravi.click('#list [data-act="pay-confirm"]', timeout=8000)
     print("confirm:", toast_text(ravi))
-    expect(asha.locator("#mine .pay")).to_contain_text("confirmed", timeout=8000)
+    expect(asha.locator("#mine .pay")).to_contain_text("Order completed", timeout=8000)
 
     # admin panel
     admin = login(admin_ctx, "9999900001", "Boss", "Koramangala 5th Block")

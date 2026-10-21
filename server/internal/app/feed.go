@@ -92,6 +92,16 @@ func loadPost(ctx context.Context, q interface {
 	return p, err
 }
 
+func loadPostByID(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, id int64) (*postRow, error) {
+	p, err := scanPost(q.QueryRowContext(ctx, `SELECT `+postCols+postFrom+` WHERE p.id = $1 FOR UPDATE OF p`, id))
+	if err == sql.ErrNoRows {
+		return nil, errNotFound
+	}
+	return p, err
+}
+
 // Typed JSON shapes: much faster to encode than maps, and the contract is explicit.
 type postExtra struct {
 	ToName string   `json:"toName,omitempty"`
@@ -103,7 +113,37 @@ type postExtra struct {
 	Plates *int     `json:"plates,omitempty"`
 	Until  string   `json:"until,omitempty"`
 	Dur    string   `json:"dur,omitempty"`
+	Need   string   `json:"need,omitempty"`
 	Cond   string   `json:"cond,omitempty"`
+	// home food listing ("dish") and orders placed from one
+	Items    []dishItem `json:"items,omitempty"`
+	Photos   []string   `json:"photos,omitempty"`
+	CookedAt int64      `json:"cookedAt,omitempty"`
+	Veg      string     `json:"veg,omitempty"`
+	Pickup   *bool      `json:"pickup,omitempty"`
+	Delivery *bool      `json:"delivery,omitempty"`
+	Avail    string     `json:"avail,omitempty"`
+	FromDish string     `json:"fromDish,omitempty"`
+	Mode     string     `json:"mode,omitempty"`
+	// marketplace listing ("sell")
+	Cat       string   `json:"cat,omitempty"`
+	Age       string   `json:"age,omitempty"`
+	Neg       *bool    `json:"neg,omitempty"`
+	Thumbs    []string `json:"thumbs,omitempty"`
+	Bill      string   `json:"bill,omitempty"`    // shown only to the seller, the buyer and neighbors who asked
+	BillPDF   bool     `json:"billPdf,omitempty"` // the bill is a PDF (otherwise a photo)
+	Was       int      `json:"was,omitempty"`     // the price before a price drop
+	RenewedAt int64    `json:"renewedAt,omitempty"`
+	// segmented ride leg (a bike post): the plan it belongs to, and who still has to say yes
+	Seg    *segInfo `json:"seg,omitempty"`
+	Invite string   `json:"invite,omitempty"`
+}
+
+type dishItem struct {
+	Name  string `json:"name"`
+	Price int    `json:"price"`
+	Left  int    `json:"left"`          // portions still available (listing)
+	Qty   int    `json:"qty,omitempty"` // portions ordered (order)
 }
 
 type offerJSON struct {
@@ -167,6 +207,7 @@ type postJSON struct {
 	MyDrop      json.RawMessage       `json:"myDrop,omitempty"`
 	ExpiresAt   int64                 `json:"expiresAt"`
 	Hidden      *bool                 `json:"hidden,omitempty"`
+	HasBill     bool                  `json:"hasBill,omitempty"`
 	postExtra
 }
 
@@ -186,11 +227,12 @@ type personJSON struct {
 }
 
 type msgJSON struct {
-	ID   int64  `json:"id"`
-	By   string `json:"by"`
-	T    string `json:"t"`
-	At   int64  `json:"at"`
-	Post string `json:"post,omitempty"`
+	ID   int64    `json:"id"`
+	By   string   `json:"by"`
+	T    string   `json:"t"`
+	At   int64    `json:"at"`
+	Post string   `json:"post,omitempty"`
+	A    *attJSON `json:"a,omitempty"` // a photo, PDF or voice note sent with the message
 }
 
 type earningsJSON struct {
@@ -290,14 +332,15 @@ func (a *App) feed(w http.ResponseWriter, r *http.Request) error {
 	}
 	rows, err := a.query(ctx, `
 		(SELECT p.id FROM posts p JOIN users o ON o.id = p.user_id
-		  WHERE $2::float8 IS NOT NULL AND p.status = 'open' AND NOT p.hidden AND p.expires_at > now() AND p.user_id <> $1 AND NOT o.paused
+		  WHERE $2::float8 IS NOT NULL AND p.status = 'open' AND NOT p.hidden AND p.expires_at > now() AND p.user_id <> $1 AND NOT o.paused AND NOT (p.extra ? 'seg')
 		    AND ST_DWithin(p.loc, ST_SetSRID(ST_MakePoint($3::float8, $2::float8), 4326)::geography, 3000, false)
 		  ORDER BY p.created_at DESC LIMIT 300)
 		UNION (SELECT id FROM posts WHERE user_id = $1 AND status <> 'closed' AND (status <> 'done' OR updated_at > now() - interval '7 days') ORDER BY created_at DESC LIMIT 100)
 		UNION (SELECT id FROM posts WHERE helper_id = $1 AND status IN ('accepted', 'done') AND updated_at > now() - interval '7 days' LIMIT 100)
 		UNION (SELECT o.post_id FROM offers o JOIN posts p ON p.id = o.post_id WHERE o.user_id = $1 AND p.status = 'open' LIMIT 100)
-		UNION (SELECT DISTINCT post_id FROM messages WHERE helper_id = $1 AND created_at > now() - interval '30 days' LIMIT 100)`,
-		u.ID, lat, lng)
+		UNION (SELECT DISTINCT post_id FROM messages WHERE helper_id = $1 AND created_at > now() - interval '30 days' LIMIT 100)
+		UNION (SELECT id FROM posts WHERE status = 'open' AND extra ? 'invite' AND extra->>'invite' = $4 LIMIT 50)`,
+		u.ID, lat, lng, u.PublicID)
 	if err != nil {
 		return err
 	}
@@ -331,6 +374,20 @@ func (a *App) feed(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// the viewer's requests that just ran out of time, so the page can say so
+	recent := []string{}
+	erows, err := a.query(ctx, `SELECT public_id FROM posts WHERE user_id = $1 AND expired_at > now() - interval '10 minutes' ORDER BY expired_at DESC LIMIT 10`, u.ID)
+	if err != nil {
+		return err
+	}
+	for erows.Next() {
+		var id string
+		if erows.Scan(&id) == nil {
+			recent = append(recent, id)
+		}
+	}
+	erows.Close()
+	out["expiredRecent"] = recent
 	out["me"] = meJSON(u)
 	out["earnings"] = e
 	out["admins"] = admins
@@ -352,6 +409,7 @@ func (a *App) buildPosts(ctx context.Context, viewer *user, ids []int64, adminVi
 		return nil, err
 	}
 	posts := []*postRow{}
+	var extraPubs []string
 	byID := map[int64]*postRow{}
 	people := map[int64]string{}
 	for rows.Next() {
@@ -366,8 +424,25 @@ func (a *App) buildPosts(ctx context.Context, viewer *user, ids []int64, adminVi
 		if p.HelperID.Valid {
 			people[p.HelperID.Int64] = p.HelperPub.String
 		}
+		if p.Extra.Seg != nil {
+			extraPubs = append(extraPubs, p.Extra.Seg.Driver, p.Extra.Invite)
+		}
 	}
 	rows.Close()
+	if len(extraPubs) > 0 { // riders and passengers named on segmented-ride legs
+		rows, err = a.query(ctx, `SELECT id, public_id FROM users WHERE public_id = ANY($1)`, pq.Array(extraPubs))
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id int64
+			var pub string
+			if rows.Scan(&id, &pub) == nil {
+				people[id] = pub
+			}
+		}
+		rows.Close()
+	}
 
 	type offer struct {
 		uid   int64
@@ -431,8 +506,8 @@ func (a *App) buildPosts(ctx context.Context, viewer *user, ids []int64, adminVi
 	rows.Close()
 
 	threads := map[int64]map[string]threadJSON{}
-	tq := `SELECT DISTINCT ON (m.post_id, m.helper_id) m.post_id, m.helper_id, hu.public_id, su.public_id, m.body, m.created_at
-		FROM messages m JOIN users hu ON hu.id = m.helper_id JOIN users su ON su.id = m.sender_id JOIN posts p ON p.id = m.post_id
+	tq := `SELECT DISTINCT ON (m.post_id, m.helper_id) m.post_id, m.helper_id, hu.public_id, su.public_id, m.body, m.created_at, COALESCE(up.mime, ''), COALESCE(up.dur_s, 0)
+		FROM messages m JOIN users hu ON hu.id = m.helper_id JOIN users su ON su.id = m.sender_id JOIN posts p ON p.id = m.post_id LEFT JOIN uploads up ON up.id = m.att
 		WHERE m.post_id = ANY($1) AND ($3 OR p.user_id = $2 OR m.helper_id = $2) ORDER BY m.post_id, m.helper_id, m.id DESC`
 	rows, err = a.query(ctx, tq, arr, viewer.ID, adminView)
 	if err != nil {
@@ -440,9 +515,10 @@ func (a *App) buildPosts(ctx context.Context, viewer *user, ids []int64, adminVi
 	}
 	for rows.Next() {
 		var pid, hid int64
-		var hpub, spub, body string
+		var hpub, spub, body, attMime string
 		var at time.Time
-		if err := rows.Scan(&pid, &hid, &hpub, &spub, &body, &at); err != nil {
+		var dur int
+		if err := rows.Scan(&pid, &hid, &hpub, &spub, &body, &at, &attMime, &dur); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -450,6 +526,9 @@ func (a *App) buildPosts(ctx context.Context, viewer *user, ids []int64, adminVi
 			threads[pid] = map[string]threadJSON{}
 		}
 		t := body
+		if attMime != "" {
+			t = attLabel(attMime, dur, body)
+		}
 		if r := []rune(t); len(r) > 140 {
 			t = string(r[:140])
 		}
@@ -490,6 +569,19 @@ func (a *App) buildPosts(ctx context.Context, viewer *user, ids []int64, adminVi
 		}
 		if t := threads[p.ID]; t != nil {
 			j.Threads = t
+		}
+		if p.Extra.Bill != "" { // the bill opens for people who already asked about the item
+			j.HasBill = true
+			asked := party
+			for _, o := range offers[p.ID] {
+				asked = asked || o.uid == viewer.ID
+			}
+			if _, talked := threads[p.ID][viewer.PublicID]; talked {
+				asked = true
+			}
+			if !asked {
+				j.Bill, j.BillPDF = "", false
+			}
 		}
 		if party && tracks[p.ID] != nil {
 			j.Track = tracks[p.ID]

@@ -37,6 +37,9 @@ type App struct {
 
 func New(db *sql.DB, cfg config.Config) *App {
 	a := &App{db: db, cfg: cfg, rl: newLimiter(), sms: newSMS(cfg.SMSProvider, cfg.MSG91AuthKey, cfg.MSG91Template), otpIPBurst: 10, verifyIPBurst: 20}
+	if a.cfg.UploadStore == "" {
+		a.cfg.UploadStore = "db"
+	}
 	a.hub = newHub(a)
 	_ = os.MkdirAll(cfg.UploadDir, 0o750)
 	return a
@@ -76,7 +79,11 @@ func (a *App) queryRow(ctx context.Context, q string, args ...any) *sql.Row {
 }
 
 // Start runs background work (cross-instance realtime events).
-func (a *App) Start(ctx context.Context) { go a.hub.listen(ctx) }
+func (a *App) Start(ctx context.Context) {
+	go a.hub.listen(ctx)
+	go a.janitor(ctx)
+	go a.sweeper(ctx)
+}
 
 func (a *App) Routes() http.Handler {
 	r := chi.NewRouter()
@@ -106,6 +113,10 @@ func (a *App) Routes() http.Handler {
 			r.Patch("/me", h(a.updateMe))
 			r.Post("/me/dues", h(a.claimDues))
 			r.Get("/me/history", h(a.history))
+			r.Get("/me/careers", h(a.careers))
+			r.Put("/me/careers", h(a.careers))
+			r.Get("/geo/reverse", h(a.geoReverse))
+			r.Get("/geo/search", h(a.geoSearch))
 			r.Get("/people/{id}", h(a.person))
 			r.Get("/feed", h(a.feed))
 			r.Get("/ws", a.serveWS)
@@ -117,6 +128,18 @@ func (a *App) Routes() http.Handler {
 			r.Post("/posts/{id}/track", h(a.addTrack))
 			r.Post("/posts/{id}/pay", h(a.pay))
 			r.Post("/posts/{id}/fee", h(a.payFee))
+			r.Post("/posts/{id}/order", h(a.placeOrder))
+			r.Post("/posts/{id}/cancel-order", h(a.cancelOrder))
+			r.Post("/posts/{id}/repost", h(a.repost))
+			r.Post("/posts/{id}/respond", h(a.respondLeg))
+			r.Post("/posts/{id}/cancel-ride", h(a.cancelRide))
+			r.Get("/rides", h(a.myRides))
+			r.Post("/rides/plan", h(a.planRide))
+			r.Post("/rides/book", h(a.bookRide))
+			r.Delete("/rides/want", h(a.deleteWant))
+			r.Post("/trips", h(a.createTrip))
+			r.Delete("/trips/{id}", h(a.deleteTrip))
+			r.Post("/trips/{id}/offer", h(a.offerTrip))
 			r.Get("/posts/{id}/messages", h(a.listMessages))
 			r.Post("/posts/{id}/messages", h(a.sendMessage))
 			r.Post("/uploads", h(a.upload))
@@ -204,10 +227,11 @@ func securityHeaders(next http.Handler) http.Handler {
 		hd.Set("X-Content-Type-Options", "nosniff")
 		hd.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		hd.Set("X-Frame-Options", "DENY")
-		hd.Set("Permissions-Policy", "geolocation=(self), camera=(self), microphone=()")
+		hd.Set("Permissions-Policy", "geolocation=(self), camera=(self), microphone=(self)")
 		hd.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "+
-			"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; "+
-			"connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+			"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src https://fonts.gstatic.com; "+
+			"img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; "+
+			"media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 		next.ServeHTTP(w, r)
 	})
 }

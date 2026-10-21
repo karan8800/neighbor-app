@@ -18,7 +18,7 @@ const (
 )
 
 var (
-	kinds      = map[string]time.Duration{"bike": 3 * time.Hour, "food": 12 * time.Hour, "rent": 24 * time.Hour, "sell": 30 * 24 * time.Hour}
+	kinds      = map[string]time.Duration{"bike": requestWindow, "food": requestWindow, "rent": requestWindow, "sell": 30 * 24 * time.Hour, "dish": 4 * time.Hour}
 	whenOpts   = set("Now", "In 15 min", "In 30 min", "In 1 hour")
 	untilOpts  = set("Within 1 hour", "Within 2 hours", "Tonight", "Tomorrow morning")
 	durOpts    = set("1 hour", "3 hours", "Half a day", "1 day", "2 days")

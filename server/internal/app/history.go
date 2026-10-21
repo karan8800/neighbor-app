@@ -115,7 +115,37 @@ func (a *App) history(w http.ResponseWriter, r *http.Request) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	return ok(w, map[string]any{"items": items})
+	// requests nobody took in time (kept for the person who asked; deleted after 90 days)
+	type expiredItem struct {
+		ID        string `json:"id"`
+		Kind      string `json:"kind"`
+		Title     string `json:"title"`
+		ToName    string `json:"toName,omitempty"`
+		Area      string `json:"area"`
+		Price     int    `json:"price"`
+		CreatedAt int64  `json:"createdAt"`
+		ExpiredAt int64  `json:"expiredAt"`
+	}
+	expired := []expiredItem{}
+	erows, err := a.db.QueryContext(ctx, `SELECT public_id, kind, title, COALESCE(extra->>'toName', ''), area, price, created_at, expired_at
+		FROM posts WHERE user_id = $1 AND expired_at IS NOT NULL AND NOT (extra ? 'seg') ORDER BY expired_at DESC LIMIT 50`, u.ID)
+	if err != nil {
+		return err
+	}
+	defer erows.Close()
+	for erows.Next() {
+		var e expiredItem
+		var c, x time.Time
+		if err := erows.Scan(&e.ID, &e.Kind, &e.Title, &e.ToName, &e.Area, &e.Price, &c, &x); err != nil {
+			return err
+		}
+		e.CreatedAt, e.ExpiredAt = ms(c), ms(x)
+		expired = append(expired, e)
+	}
+	if err := erows.Err(); err != nil {
+		return err
+	}
+	return ok(w, map[string]any{"items": items, "expired": expired})
 }
 
 // person returns a small public profile. You can open it for yourself, for anyone you've had a
@@ -140,7 +170,10 @@ func (a *App) person(w http.ResponseWriter, r *http.Request) error {
 		if err := a.db.QueryRowContext(ctx, `SELECT EXISTS (
 			SELECT 1 FROM posts WHERE (user_id = $1 AND helper_id = $2) OR (user_id = $2 AND helper_id = $1)
 			UNION ALL SELECT 1 FROM messages m JOIN posts p ON p.id = m.post_id
-			  WHERE (p.user_id = $1 AND m.helper_id = $2) OR (p.user_id = $2 AND m.helper_id = $1))`, u.ID, id).Scan(&linked); err != nil {
+			  WHERE (p.user_id = $1 AND m.helper_id = $2) OR (p.user_id = $2 AND m.helper_id = $1)
+			UNION ALL SELECT 1 FROM posts p, users me -- a seller or cook with a live listing near you
+			  WHERE me.id = $1 AND p.user_id = $2 AND p.kind IN ('sell', 'dish') AND p.status = 'open' AND NOT p.hidden AND p.expires_at > now()
+			    AND me.loc IS NOT NULL AND ST_DWithin(p.loc, me.loc, 3500, false))`, u.ID, id).Scan(&linked); err != nil {
 			return err
 		}
 		if !linked {
@@ -179,9 +212,11 @@ func (a *App) person(w http.ResponseWriter, r *http.Request) error {
 		helped[k] = s
 	}
 	rows.Close()
-	var ordered int
-	if err := a.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM posts WHERE user_id = $1 AND status = 'done'`, id).Scan(&ordered); err != nil {
+	var ordered, sold, selling int
+	if err := a.db.QueryRowContext(ctx, `SELECT COUNT(*) FILTER (WHERE status = 'done'), COUNT(*) FILTER (WHERE kind = 'sell' AND status = 'done'),
+		COUNT(*) FILTER (WHERE kind = 'sell' AND status = 'open' AND NOT hidden AND expires_at > now()) FROM posts WHERE user_id = $1`, id).Scan(&ordered, &sold, &selling); err != nil {
 		return err
 	}
-	return ok(w, map[string]any{"id": pub, "name": nameS, "area": area, "isAdmin": role == "admin", "joinedAt": ms(joined), "helped": helped, "ordersDone": ordered})
+	return ok(w, map[string]any{"id": pub, "name": nameS, "area": area, "isAdmin": role == "admin", "joinedAt": ms(joined), "helped": helped,
+		"ordersDone": ordered, "itemsSold": sold, "forSale": selling})
 }

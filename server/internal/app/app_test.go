@@ -29,6 +29,8 @@ type tc struct {
 	name string
 }
 
+var testApp *App // the app behind the last setup(), for tests that call internals
+
 func setup(t *testing.T) (*httptest.Server, func(name string) *tc) {
 	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")
@@ -47,8 +49,9 @@ func setup(t *testing.T) (*httptest.Server, func(name string) *tc) {
 		t.Fatal(err)
 	}
 	cfg := config.Config{DatabaseURL: url, DevMode: true, OTPPepper: "test-pepper-0123456789", SMSProvider: "console",
-		WebDir: t.TempDir(), UploadDir: t.TempDir(), AdminPhones: []string{"+919999900001"}, DevShowAdminOTP: true}
+		WebDir: t.TempDir(), UploadDir: t.TempDir(), AdminPhones: []string{"+919999900001"}, DevShowAdminOTP: true, GeoURL: testGeoURL}
 	a := New(conn, cfg)
+	testApp = a
 	a.otpIPBurst, a.verifyIPBurst = 1000, 1000
 	srv := httptest.NewServer(a.Routes())
 	t.Cleanup(func() { srv.Close(); conn.Close() })

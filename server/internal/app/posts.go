@@ -5,11 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -67,8 +64,23 @@ func (a *App) createPost(w http.ResponseWriter, r *http.Request) error {
 		Plates  int      `json:"plates"`
 		Until   string   `json:"until"`
 		Dur     string   `json:"dur"`
+		Need    string   `json:"need"` // rent: needed within this time; the request lasts that long
 		Cond    string   `json:"cond"`
 		Drop    *dropIn  `json:"drop"`
+		// home food listing
+		Items     []dishItemIn `json:"items"`
+		Photos    []string     `json:"photos"`
+		CookedAgo int          `json:"cookedAgo"`
+		Avail     string       `json:"avail"`
+		Veg       string       `json:"veg"`
+		Pickup    bool         `json:"pickup"`
+		Delivery  bool         `json:"delivery"`
+		// marketplace listing
+		Cat    string   `json:"cat"`
+		Age    string   `json:"age"`
+		Neg    bool     `json:"neg"`
+		Thumbs []string `json:"thumbs"`
+		Bill   string   `json:"bill"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
@@ -84,9 +96,6 @@ func (a *App) createPost(w http.ResponseWriter, r *http.Request) error {
 	if !u.Lat.Valid || u.Name == "" {
 		return badRequest("Set your name and area first.")
 	}
-	if !a.rl.allow(fmt.Sprintf("post:%d", u.ID), 1, 7.5) {
-		return errRate
-	}
 	if in.Price < 0 || in.Price > 100000 {
 		return badRequest("The price must be between ₹0 and ₹1,00,000.")
 	}
@@ -94,6 +103,7 @@ func (a *App) createPost(w http.ResponseWriter, r *http.Request) error {
 	extra := map[string]any{}
 	title, details := clean(in.Title, 80), clean(in.Details, 300)
 	var drop map[string]any
+	var keepPublic, keepPrivate []string // uploaded files this post uses
 	switch in.Kind {
 	case "bike":
 		if in.Lat != nil && in.Lng != nil { // a different pickup point
@@ -144,24 +154,44 @@ func (a *App) createPost(w http.ResponseWriter, r *http.Request) error {
 		if !durOpts[in.Dur] {
 			return badRequest("Pick for how long.")
 		}
-		extra = map[string]any{"dur": in.Dur}
+		if in.Need == "" {
+			in.Need = "30 min"
+		}
+		if _, okNeed := rentNeed[in.Need]; !okNeed {
+			return badRequest("Pick when you need it.")
+		}
+		extra = map[string]any{"dur": in.Dur, "need": in.Need}
+		ttl = requestTTL("rent", in.Need)
 		details = clean(in.Details, 140)
+	case "dish":
+		var err error
+		var minPrice int
+		if extra, minPrice, ttl, err = a.buildDish(ctx, u, title, details, in.Items, in.Photos, in.CookedAgo, in.Avail, in.Veg, in.Pickup, in.Delivery); err != nil {
+			return err
+		}
+		in.Price = minPrice
 	case "sell":
-		if title == "" {
-			return badRequest("Add the item name.")
+		var err error
+		if extra, keepPublic, keepPrivate, err = a.buildListing(ctx, u, title, in.Price, listingIn{Cat: in.Cat, Cond: in.Cond, Age: in.Age, Neg: in.Neg,
+			Photos: in.Photos, Thumbs: in.Thumbs, Bill: in.Bill}); err != nil {
+			return err
 		}
-		if !condOpts[in.Cond] {
-			in.Cond = "Good"
-		}
-		extra = map[string]any{"cond": in.Cond}
+		details = clean(in.Details, 600)
 	}
 
 	var open int
 	if err := a.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM posts WHERE user_id = $1 AND kind = $2 AND status = 'open' AND expires_at > now()`, u.ID, in.Kind).Scan(&open); err != nil {
 		return err
 	}
-	if open >= MaxOpenPerKind {
+	if in.Kind == "sell" && open >= marketMaxOpen {
+		return conflict("limit", fmt.Sprintf("You already have %d items for sale. Mark one sold or remove it first.", marketMaxOpen))
+	}
+	if in.Kind != "sell" && open >= MaxOpenPerKind {
 		return conflict("limit", fmt.Sprintf("You already have %d open requests here. Remove one first.", MaxOpenPerKind))
+	}
+	// spend the posting budget only on valid posts, so fixing a form mistake doesn't make people wait
+	if !a.rl.allow(fmt.Sprintf("post:%d", u.ID), 1, 7.5) {
+		return errRate
 	}
 	pub := newPublicID('p')
 	var id int64
@@ -170,6 +200,16 @@ func (a *App) createPost(w http.ResponseWriter, r *http.Request) error {
 		VALUES ($1, $2, $3, ST_SetSRID(ST_MakePoint($5, $4), 4326)::geography, $6, $7, $8, $9, $10, $11, now() + $12::interval)
 		RETURNING id`, pub, u.ID, in.Kind, lat, lng, area, title, details, in.Price, jsonb(extra), jsonb(drop), fmt.Sprintf("%d seconds", int(ttl.Seconds()))).Scan(&id)
 	if err != nil {
+		return err
+	}
+	if in.Kind == "dish" {
+		keepPublic = in.Photos
+	}
+	// listing photos become visible to neighbors; a bill stays private
+	if err := markUsed(ctx, a.db, u.ID, keepPublic, true); err != nil {
+		return err
+	}
+	if err := markUsed(ctx, a.db, u.ID, keepPrivate, false); err != nil {
 		return err
 	}
 	a.changed(context.WithoutCancel(ctx), id, pub, true)
@@ -184,6 +224,8 @@ func (a *App) postAction(w http.ResponseWriter, r *http.Request) error {
 		Helper string  `json:"helper"`
 		Stars  int     `json:"stars"`
 		Drop   *dropIn `json:"drop"`
+		Left   []int   `json:"left"`
+		Price  *int    `json:"price"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
@@ -201,8 +243,37 @@ func (a *App) postAction(w http.ResponseWriter, r *http.Request) error {
 	if p.UserID != u.ID {
 		return errForbidden
 	}
+	if p.Kind == "dish" && in.Action != "close" && in.Action != "stock" {
+		return badRequest("That doesn't apply to a food listing.")
+	}
+	if p.Extra.FromDish != "" && (in.Action == "reopen" || in.Action == "choose" || in.Action == "close") {
+		return badRequest("Use Cancel order for orders from a listing.")
+	}
+	if p.Extra.Seg != nil && (in.Action == "reopen" || in.Action == "choose" || (in.Action == "close" && p.Status != "open")) {
+		return badRequest("Use Cancel ride for a segmented ride.")
+	}
 	near := false
+	var autos []autoMsg
 	switch in.Action {
+	case "price", "renew", "decline":
+		autos, err = a.marketAction(ctx, tx, u, p, in.Action, in.Helper, in.Price)
+		near = in.Action != "decline"
+	case "stock": // the cook updates portions left (cooked more, or some ran out)
+		if p.Kind != "dish" || p.Status != "open" {
+			return conflict("state", "This listing is closed.")
+		}
+		if len(in.Left) != len(p.Extra.Items) {
+			return badRequest("Update every dish.")
+		}
+		ex := p.Extra
+		for i, n := range in.Left {
+			if n < 0 || n > dishMaxQty {
+				return badRequest(fmt.Sprintf("Portions must be between 0 and %d.", dishMaxQty))
+			}
+			ex.Items[i].Left = n
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE posts SET extra = $2, updated_at = now() WHERE id = $1`, p.ID, jsonb(ex))
+		near = true
 	case "close":
 		if p.Status != "open" && p.Status != "accepted" {
 			return conflict("state", "This request is already finished.")
@@ -227,7 +298,7 @@ func (a *App) postAction(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE posts SET status = 'open', helper_id = NULL, deal_at = NULL, updated_at = now(),
-			expires_at = GREATEST(expires_at, now() + interval '1 hour') WHERE id = $1`, p.ID)
+			expires_at = GREATEST(expires_at, now() + interval '30 minutes') WHERE id = $1`, p.ID)
 		near = true
 	case "choose":
 		if p.Status != "open" {
@@ -250,6 +321,8 @@ func (a *App) postAction(w http.ResponseWriter, r *http.Request) error {
 		_ = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM messages WHERE post_id = $1 AND helper_id = $2)`, p.ID, hid).Scan(&talked)
 		price := p.Price
 		switch {
+		case p.Kind == "sell" && offerPrice.Valid: // accepting a buyer's request: the deal is at their price
+			price = int(offerPrice.Int64)
 		case p.Kind == "food":
 			if !offerPrice.Valid {
 				return conflict("nooffer", "This cook has withdrawn the offer.")
@@ -300,6 +373,7 @@ func (a *App) postAction(w http.ResponseWriter, r *http.Request) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	a.sendAuto(context.WithoutCancel(ctx), p, autos)
 	a.changed(context.WithoutCancel(ctx), p.ID, p.PublicID, near)
 	return ok(w, nil)
 }
@@ -338,13 +412,27 @@ func (a *App) putOffer(w http.ResponseWriter, r *http.Request) error {
 	if p.UserID == u.ID {
 		return badRequest("You can't offer on your own request.")
 	}
-	if p.Kind == "sell" || p.Hidden {
+	if p.Kind == "dish" || p.Hidden || p.Extra.Seg != nil {
 		return errNotFound
 	}
 	if p.Status != "open" || p.ExpiresAt.Before(time.Now()) {
+		if p.Kind == "sell" {
+			return conflict("taken", "This item isn't for sale any more.")
+		}
 		return conflict("taken", "This request is no longer open.")
 	}
 	price, eta := p.Price, 0
+	var hadOffer bool
+	if p.Kind == "sell" { // a request to buy, at the price the buyer wants to pay
+		if in.Price < 0 || in.Price > 100000 {
+			return badRequest("The price must be between ₹0 and ₹1,00,000.")
+		}
+		if !u.Lat.Valid || haversineKm(u.Lat.Float64, u.Lng.Float64, p.Lat, p.Lng) > RadiusMeters/1000.0+0.5 {
+			return badRequest("This item is too far from your area.")
+		}
+		price = in.Price
+		_ = a.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM offers WHERE post_id = $1 AND user_id = $2)`, p.ID, u.ID).Scan(&hadOffer)
+	}
 	if p.Kind == "food" {
 		if in.Price < 0 || in.Price > 100000 {
 			return badRequest("The price must be between ₹0 and ₹1,00,000.")
@@ -360,6 +448,21 @@ func (a *App) putOffer(w http.ResponseWriter, r *http.Request) error {
 		p.ID, u.ID, price, eta, clean(in.Note, 140))
 	if err != nil {
 		return err
+	}
+	if isRequest(p.Kind) { // someone said yes: give the poster time to confirm before the request expires
+		if _, err := a.db.ExecContext(ctx, `UPDATE posts SET expires_at = GREATEST(expires_at, now() + $2::interval) WHERE id = $1 AND status = 'open'`, p.ID, interval(offerGrace)); err != nil {
+			return err
+		}
+	}
+	if p.Kind == "sell" { // the seller sees the request in chat too
+		body := fmt.Sprintf("🙋 I'd like to buy this for %s.", rupees(price))
+		if hadOffer {
+			body = fmt.Sprintf("🙋 I've changed my offer to %s.", rupees(price))
+		}
+		if note := clean(in.Note, 140); note != "" {
+			body += " " + note
+		}
+		a.sendAuto(context.WithoutCancel(ctx), p, []autoMsg{{hid: u.ID, from: u.ID, body: body}})
 	}
 	a.changed(context.WithoutCancel(ctx), p.ID, p.PublicID, false)
 	return ok(w, nil)
@@ -417,13 +520,11 @@ func (a *App) addTrack(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("Pick a valid time.")
 	}
 	if in.Photo != "" {
-		var mine bool
-		if !uploadIDRe.MatchString(in.Photo) {
+		if _, err := a.ownFile(ctx, u.ID, in.Photo, "img"); err != nil {
 			return badRequest("That photo isn't valid.")
 		}
-		_ = a.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM uploads WHERE id = $1 AND user_id = $2)`, in.Photo, u.ID).Scan(&mine)
-		if !mine {
-			return badRequest("That photo isn't valid.")
+		if err := markUsed(ctx, a.db, u.ID, []string{in.Photo}, false); err != nil {
+			return err
 		}
 	}
 	if _, err := a.db.ExecContext(ctx, `INSERT INTO track_updates (post_id, stage, note, eta_min, photo) VALUES ($1, $2, $3, $4, $5)`,
@@ -538,7 +639,7 @@ func (a *App) pay(w http.ResponseWriter, r *http.Request) error {
 		}
 		// last line of the chat, from the person who received the money
 		if _, err := tx.ExecContext(ctx, `INSERT INTO messages (post_id, helper_id, sender_id, body) VALUES ($1, $2, $3, $4)`,
-			p.ID, p.HelperID.Int64, u.ID, fmt.Sprintf("✅ Payment of ₹%d received. Order completed. Thank you!", p.Price)); err != nil {
+			p.ID, p.HelperID.Int64, u.ID, fmt.Sprintf("✅ Payment of %s received. Order completed. Thank you!", rupees(p.Price))); err != nil {
 			return err
 		}
 	}
@@ -613,7 +714,13 @@ func (a *App) payFee(w http.ResponseWriter, r *http.Request) error {
 func (a *App) threadFor(r *http.Request, p *postRow, with string) (helperID int64, other int64, err error) {
 	u := currentUser(r)
 	if p.UserID == u.ID {
-		if err := a.db.QueryRowContext(r.Context(), `SELECT id FROM users WHERE public_id = $1`, with).Scan(&helperID); err != nil || helperID == u.ID {
+		// the poster can only talk to someone who already offered, messaged, or is the chosen helper
+		var linked bool
+		err := a.db.QueryRowContext(r.Context(), `
+			SELECT u.id, (p.helper_id = u.id OR EXISTS (SELECT 1 FROM offers o WHERE o.post_id = p.id AND o.user_id = u.id)
+				OR EXISTS (SELECT 1 FROM messages m WHERE m.post_id = p.id AND m.helper_id = u.id))
+			FROM users u, posts p WHERE u.public_id = $1 AND p.id = $2`, with, p.ID).Scan(&helperID, &linked)
+		if err != nil || helperID == u.ID || !linked {
 			return 0, 0, badRequest("Pick who to talk to.")
 		}
 		return helperID, helperID, nil
@@ -635,8 +742,9 @@ func (a *App) listMessages(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	rows, err := a.db.QueryContext(ctx, `
-		SELECT * FROM (SELECT m.id, su.public_id, m.body, m.created_at FROM messages m JOIN users su ON su.id = m.sender_id
-		WHERE m.post_id = $1 AND m.helper_id = $2 AND NOT su.paused ORDER BY m.id DESC LIMIT 200) t ORDER BY id`, p.ID, hid)
+		SELECT * FROM (SELECT m.id AS mid, su.public_id, m.body, m.created_at, up.id AS att_id, COALESCE(up.mime, ''), COALESCE(up.name, ''), COALESCE(up.size_bytes, 0), COALESCE(up.dur_s, 0)
+		FROM messages m JOIN users su ON su.id = m.sender_id LEFT JOIN uploads up ON up.id = m.att
+		WHERE m.post_id = $1 AND m.helper_id = $2 AND NOT su.paused ORDER BY m.id DESC LIMIT 200) t ORDER BY mid`, p.ID, hid)
 	if err != nil {
 		return err
 	}
@@ -645,10 +753,17 @@ func (a *App) listMessages(w http.ResponseWriter, r *http.Request) error {
 	for rows.Next() {
 		var m msgJSON
 		var at time.Time
-		if err := rows.Scan(&m.ID, &m.By, &m.T, &at); err != nil {
+		var attID sql.NullString
+		var f attJSON
+		var mime string
+		if err := rows.Scan(&m.ID, &m.By, &m.T, &at, &attID, &mime, &f.N, &f.S, &f.D); err != nil {
 			return err
 		}
 		m.At = ms(at)
+		if attID.Valid {
+			f.ID, f.K = attID.String, fileKindOf(mime)
+			m.A = &f
+		}
 		msgs = append(msgs, m)
 	}
 	return ok(w, map[string]any{"messages": msgs})
@@ -658,6 +773,7 @@ func (a *App) sendMessage(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		With string `json:"with"`
 		Body string `json:"body"`
+		Att  string `json:"att"` // an uploaded photo, PDF or voice note
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
@@ -670,7 +786,7 @@ func (a *App) sendMessage(w http.ResponseWriter, r *http.Request) error {
 		return errRate
 	}
 	body := clean(in.Body, MsgMaxLen)
-	if body == "" {
+	if body == "" && in.Att == "" {
 		return badRequest("Type a message.")
 	}
 	p, err := loadPost(ctx, a.db, chi.URLParam(r, "id"), false)
@@ -689,78 +805,36 @@ func (a *App) sendMessage(w http.ResponseWriter, r *http.Request) error {
 	if p.Status == "accepted" && p.HelperID.Valid && hid != p.HelperID.Int64 {
 		return conflict("chat_closed", "This request went to someone else, so this chat is closed.")
 	}
+	var att *attJSON
+	var attID any
+	if in.Att != "" {
+		if att, err = a.ownFile(ctx, u.ID, in.Att, "img", "pdf", "voice"); err != nil {
+			return err
+		}
+		attID = att.ID
+	}
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	var id int64
 	var at time.Time
-	if err := a.db.QueryRowContext(ctx, `INSERT INTO messages (post_id, helper_id, sender_id, body) VALUES ($1, $2, $3, $4) RETURNING id, created_at`,
-		p.ID, hid, u.ID, body).Scan(&id, &at); err != nil {
+	if err := tx.QueryRowContext(ctx, `INSERT INTO messages (post_id, helper_id, sender_id, body, att) VALUES ($1, $2, $3, $4, $5) RETURNING id, created_at`,
+		p.ID, hid, u.ID, body, attID).Scan(&id, &at); err != nil {
+		return err
+	}
+	if att != nil {
+		if err := markUsed(ctx, tx, u.ID, []string{att.ID}, false); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	var hidPub string
 	_ = a.db.QueryRowContext(ctx, `SELECT public_id FROM users WHERE id = $1`, hid).Scan(&hidPub)
-	m := &msgJSON{ID: id, By: u.PublicID, T: body, At: ms(at), Post: p.PublicID}
+	m := &msgJSON{ID: id, By: u.PublicID, T: body, At: ms(at), Post: p.PublicID, A: att}
 	a.publish(context.WithoutCancel(ctx), event{Type: "message", Post: p.PublicID, Hid: hidPub, Msg: m, Users: []int64{u.ID, other}})
 	return ok(w, map[string]any{"ok": true, "message": m})
-}
-
-// ---------- photo uploads (local disk; use S3 in production) ----------
-
-var allowedImages = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
-
-func (a *App) upload(w http.ResponseWriter, r *http.Request) error {
-	ctx, u := r.Context(), currentUser(r)
-	if u.Paused {
-		return errPaused
-	}
-	if !a.rl.allow(fmt.Sprintf("upload:%d", u.ID), 5, 10) {
-		return errRate
-	}
-	data, err := io.ReadAll(io.LimitReader(r.Body, 6<<20+1))
-	if err != nil {
-		return badRequest("Upload failed.")
-	}
-	if len(data) > 6<<20 {
-		return errf(http.StatusRequestEntityTooLarge, "toolarge", "That photo is too big. Pick one under 6 MB.")
-	}
-	mime := http.DetectContentType(data) // sniff the real type; never trust the header
-	if _, ok := allowedImages[mime]; !ok {
-		return badRequest("Please choose a photo (JPG, PNG or WebP).")
-	}
-	id := randToken(20)
-	if err := os.WriteFile(filepath.Join(a.cfg.UploadDir, id), data, 0o640); err != nil {
-		return err
-	}
-	if _, err := a.db.ExecContext(ctx, `INSERT INTO uploads (id, user_id, mime, size_bytes) VALUES ($1, $2, $3, $4)`, id, u.ID, mime, len(data)); err != nil {
-		return err
-	}
-	return ok(w, map[string]any{"ok": true, "id": id})
-}
-
-// getUpload serves a photo only to its uploader and the two people in the order it belongs to.
-func (a *App) getUpload(w http.ResponseWriter, r *http.Request) error {
-	u := currentUser(r)
-	id := chi.URLParam(r, "id")
-	if u == nil {
-		return errUnauthorized
-	}
-	if !uploadIDRe.MatchString(id) {
-		return errNotFound
-	}
-	var mime string
-	var allowed bool
-	err := a.db.QueryRowContext(r.Context(), `
-		SELECT up.mime, (up.user_id = $2 OR $3 OR EXISTS (SELECT 1 FROM track_updates t JOIN posts p ON p.id = t.post_id WHERE t.photo = up.id AND (p.user_id = $2 OR p.helper_id = $2)))
-		FROM uploads up WHERE up.id = $1`, id, u.ID, u.isAdmin()).Scan(&mime, &allowed)
-	if err != nil || !allowed {
-		return errNotFound
-	}
-	f, err := os.Open(filepath.Join(a.cfg.UploadDir, id))
-	if err != nil {
-		return errNotFound
-	}
-	defer f.Close()
-	w.Header().Set("Content-Type", mime)
-	w.Header().Set("Cache-Control", "private, max-age=86400")
-	w.Header().Set("Content-Disposition", "inline")
-	_, _ = io.Copy(w, f)
-	return nil
 }

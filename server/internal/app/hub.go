@@ -65,7 +65,8 @@ func (a *App) interested(ctx context.Context, postID int64, includeNear bool) []
 		SELECT user_id FROM posts WHERE id = $1
 		UNION SELECT helper_id FROM posts WHERE id = $1 AND helper_id IS NOT NULL
 		UNION SELECT user_id FROM offers WHERE post_id = $1
-		UNION SELECT DISTINCT helper_id FROM messages WHERE post_id = $1`
+		UNION SELECT DISTINCT helper_id FROM messages WHERE post_id = $1
+		UNION SELECT u.id FROM posts p JOIN users u ON u.public_id = p.extra->>'invite' WHERE p.id = $1 AND p.extra ? 'invite'`
 	if includeNear {
 		q += ` UNION (SELECT u.id FROM users u, posts p WHERE p.id = $1 AND u.loc IS NOT NULL AND ST_DWithin(u.loc, p.loc, 3000, false) LIMIT 1500)`
 	}

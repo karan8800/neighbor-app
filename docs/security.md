@@ -24,6 +24,6 @@ These checks are covered by `server/internal/app/app_test.go` (it tries the atta
 - **Payments are not verified with a bank.** Two people can agree to call an online payment "cash". Integrate Razorpay or Cashfree and confirm through their webhook.
 - **Rate limits are per instance** (in memory). With many instances, move them to Redis so the budget is shared.
 - **Chats are private between the two people but not end-to-end encrypted;** admins with database access can read them. Say so in your privacy policy.
-- **Uploads live on local disk.** With more than one server, mount shared storage (EFS) at `UPLOAD_DIR` or move to S3 with presigned URLs.
+- **Files (photos, PDF bills, voice notes) live in PostgreSQL by default** (`UPLOAD_STORE=db`), so they survive redeploys and work with several servers. The type is checked from the bytes, each file is served only to the people allowed to see it (chat members, buyers who asked for a bill, everyone for listing photos), with a sandboxing CSP, and PDFs always download instead of opening as a page. Files that were uploaded but never attached are deleted after a day. When storage grows, move the files to S3 or R2 with presigned URLs.
 - **MSG91 sending** follows their v5 OTP API but was not tested against a live account here; test with your DLT template before launch.
 - Add a privacy policy and terms (DPDP Act 2023), and a way for users to delete their account.

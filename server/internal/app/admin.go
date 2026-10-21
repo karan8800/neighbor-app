@@ -105,6 +105,11 @@ func (a *App) adminOverview(w http.ResponseWriter, r *http.Request) error {
 	}
 	rows.Close()
 	out["fees"] = fees
+	var careerN int
+	if err := a.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE career_notify_at IS NOT NULL`).Scan(&careerN); err != nil {
+		return err
+	}
+	out["careerInterest"] = careerN
 
 	a.invalidateConfig()
 	cfg, err := a.config(ctx)

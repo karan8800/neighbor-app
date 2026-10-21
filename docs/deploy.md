@@ -123,6 +123,15 @@ RDS Proxy in front.
 
 ---
 
+## Maps and place names
+
+- Place search and "what is this address" go through the server to Photon (OpenStreetMap data),
+  setting `GEO_URL` (default `https://photon.komoot.io`). Results are cached for days, and each
+  user and the whole server have a request budget, so the free public service is used politely.
+- Maps in the browser use OpenStreetMap tiles with attribution. That's fine while traffic is
+  small. When you grow, switch the tile URL in `web/index.html` (`osmTiles`) to a provider such as
+  MapTiler or Stadia (free tiers with a key) and add its domain to the CSP `img-src` in `app.go`.
+
 ## Checklist before real users
 
 - [ ] `DEV_MODE=false`, real SMS working with your DLT template
