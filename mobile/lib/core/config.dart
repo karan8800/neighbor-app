@@ -12,7 +12,7 @@ class AppConfig {
   static const int maxOpen = 5;
 
   static const String helpEmail = 'karanshrivastav359@gmail.com';
-  static const String appName = 'Neighbor';
+  static const String appName = 'NeighborDoor';
   static const String userAgent = 'NeighborAndroid/1.0';
 
   static Uri api(String path, [Map<String, String>? query]) {

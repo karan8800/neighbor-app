@@ -33,14 +33,14 @@ type apiMail struct {
 }
 
 func codeMail(code string) (subject, text, html string) {
-	subject = "Your Neighbor code: " + code
-	text = "Your Neighbor code is " + code + ".\n\nIt works for 10 minutes. Use it only on the Neighbor website to set a new PIN.\n" +
+	subject = "Your NeighborDoor code: " + code
+	text = "Your NeighborDoor code is " + code + ".\n\nIt works for 10 minutes. Use it only on the NeighborDoor website to set a new PIN.\n" +
 		"If you didn't ask for it, someone may know your login. Ignore this email and keep your Google account safe."
 	html = `<div style="font-family:Arial,sans-serif;max-width:420px;margin:auto;padding:24px;color:#14201a">
-<p style="font-size:20px;font-weight:bold;margin:0 0 16px">neighbor</p>
+<p style="font-size:20px;font-weight:bold;margin:0 0 16px">NeighborDoor</p>
 <p>Your code to set a new PIN:</p>
 <p style="font-size:32px;font-weight:bold;letter-spacing:6px;margin:12px 0;color:#1d7a4c">` + code + `</p>
-<p style="color:#5b675f;font-size:14px">It works for 10 minutes. Never share it with anyone, not even with someone saying they are from Neighbor.</p>
+<p style="color:#5b675f;font-size:14px">It works for 10 minutes. Never share it with anyone, not even with someone saying they are from NeighborDoor.</p>
 <p style="color:#5b675f;font-size:13px">Didn't ask for this? Ignore this email.</p></div>`
 	return
 }
@@ -58,7 +58,7 @@ func (m apiMail) SendCode(ctx context.Context, to, code string) error {
 	case "brevo":
 		url = "https://api.brevo.com/v3/smtp/email"
 		hdr["api-key"] = m.key
-		name, addr := "Neighbor", m.from
+		name, addr := "NeighborDoor", m.from
 		if a, err := mail.ParseAddress(m.from); err == nil {
 			addr = a.Address
 			if a.Name != "" {

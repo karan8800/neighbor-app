@@ -1,4 +1,4 @@
-# Neighbor
+# NeighborDoor
 
 Rides, home-cooked food, rentals and secondhand finds between people within 3 km of each other.
 Live: <https://neighbor-app.onrender.com> · Android app in `mobile/`.

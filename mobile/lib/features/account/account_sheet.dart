@@ -104,7 +104,7 @@ class _AccountSheetState extends State<_AccountSheet> {
       gap8,
       MenuRow(
         icon: Icons.cottage_outlined,
-        title: 'About Neighbor',
+        title: 'About NeighborDoor',
         subtitle: 'What we do, how it works, our vision',
         onTap: () => _push(const AboutScreen()),
       ),
@@ -183,7 +183,7 @@ class _NotifyRow extends StatelessWidget {
         final on = st == PushStatus.on || (st == PushStatus.starting && push.wanted);
         final subtitle = switch (st) {
           PushStatus.unavailable => "Not available in this version of the app",
-          PushStatus.blocked => 'Blocked. Allow them in Settings → Apps → Neighbor → Notifications',
+          PushStatus.blocked => 'Blocked. Allow them in Settings → Apps → NeighborDoor → Notifications',
           _ => on ? 'Pop-ups for messages, offers and updates' : 'Off. Turn on to get a pop-up for new messages',
         };
         void toggle() {
@@ -192,7 +192,7 @@ class _NotifyRow extends StatelessWidget {
             return;
           }
           if (st == PushStatus.blocked) {
-            showToast(context, "Notifications are blocked for Neighbor. Open your phone's Settings → Apps → Neighbor → Notifications and allow them.");
+            showToast(context, "Notifications are blocked for NeighborDoor. Open your phone's Settings → Apps → NeighborDoor → Notifications and allow them.");
             return;
           }
           unawaited(push.setWanted(!on));

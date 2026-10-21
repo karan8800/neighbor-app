@@ -1,4 +1,4 @@
-// Command api runs the Neighbor HTTP API, realtime hub and website.
+// Command api runs the NeighborDoor HTTP API, realtime hub and website.
 package main
 
 import (

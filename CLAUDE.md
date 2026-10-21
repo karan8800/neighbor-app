@@ -1,6 +1,6 @@
 # CLAUDE.md: start here
 
-You are working on **Neighbor**, a live app that is used by real people. Read this file fully before you
+You are working on **NeighborDoor** (renamed from "Neighbor" in v28), a live app that is used by real people. Read this file fully before you
 change anything. The complete project history, the setup of every outside account and the open tasks are in
 [`docs/HANDOFF.md`](docs/HANDOFF.md). Read the sections of it that touch your task.
 
@@ -12,7 +12,19 @@ change anything. The complete project history, the setup of every outside accoun
   what to click, where it is, and what he should see. Ask for a screenshot when he might get lost.
 - He wants company-grade work: error-free, fast, secure, and professional.
 
-## What Neighbor is
+## Name
+
+The brand is **NeighborDoor**: use it in every user-visible text, page title, email and notification. Technical
+names stay `neighbor` on purpose, because changing them would break logins, app updates or links:
+- Android package `com.aitainment.neighbor`;
+- the Render URL `neighbor-app.onrender.com` and the repo `neighbor-app`;
+- Go module `github.com/neighbor-app/server`;
+- the cookie `nb_session`, the header `X-Requested-With: neighbor`, and `neighbor:` storage keys;
+- database names and the Android channel id `neighbor_alerts`.
+
+The word "neighbor/neighbors" for people (for example "3 neighbors messaged") is normal English, not the brand.
+
+## What NeighborDoor is
 
 People within **3 km** of each other help each other. The sections are:
 

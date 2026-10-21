@@ -157,7 +157,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             decoration: const InputDecoration(labelText: 'UPI ID to receive payments (optional)', hintText: 'yourname@okaxis', counterText: ''),
           ),
           gap8,
-          const Hint('Neighbors you deal with can see your UPI ID so they can pay you. Never share bank passwords, PINs or OTPs. No one from Neighbor will ask for them.'),
+          const Hint('Neighbors you deal with can see your UPI ID so they can pay you. Never share bank passwords, PINs or OTPs. No one from NeighborDoor will ask for them.'),
           gap24,
           AsyncButton(label: widget.first ? 'Get started' : 'Save', onPressed: _save),
         ]),

@@ -73,9 +73,13 @@ class _ShellState extends State<Shell> {
           title: Row(children: [
             Icon(Icons.radio_button_checked_rounded, color: kind == null ? c.accent : c.kind(kind), size: 26),
             const SizedBox(width: 6),
-            // flexible: on a 360 dp phone with a long area name the actions leave little room
+            // flexible: on a 360 dp phone the actions leave little room, so the name shrinks to fit (never cut)
             const Flexible(
-              child: Text('neighbor', maxLines: 1, softWrap: false, overflow: TextOverflow.fade, style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: -.8, fontSize: 24)),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text('NeighborDoor', maxLines: 1, softWrap: false, style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: -.8, fontSize: 24)),
+              ),
             ),
           ]),
           actions: [

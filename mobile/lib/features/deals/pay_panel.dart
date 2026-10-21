@@ -173,7 +173,7 @@ Future<void> payOnline(BuildContext context, Post p) async {
     if (!path.startsWith('/pay/')) throw ApiException('unknown', "Couldn't start the payment. Try again.");
     if (!context.mounted) return;
     final opened = await openLink(context, Uri.parse(AppConfig.apiBase).resolve(path), failText: "Couldn't open the payment page. Install or update Chrome and try again.");
-    if (opened) toast('Finish the payment in the browser, then come back to Neighbor.');
+    if (opened) toast('Finish the payment in the browser, then come back to NeighborDoor.');
   } on ApiException catch (e) {
     if (!e.isAuthLost) toast(e.message);
   }
@@ -262,7 +262,7 @@ Future<void> upiPaySheet(BuildContext context, Post p) async {
       subtitle: '${inr(p.price)} for the ${forWhat(p)}',
       rows: [(forWhat(p), inr(p.price)), ('You pay', inr(p.price))],
       vpa: vpa,
-      link: upiLink(vpa, s.nameOf(payee), p.price, 'Neighbor: ${forWhat(p)}'),
+      link: upiLink(vpa, s.nameOf(payee), p.price, 'NeighborDoor: ${forWhat(p)}'),
       appNote: 'Pay with any UPI app (GPay, PhonePe, Paytm, BHIM). The amount fills in automatically.',
       paidHint: 'Paid in your UPI app? Tap this to close and tell ${s.nameOf(payee)}.',
       paidLabel: "I've paid ${inr(p.price)}",
@@ -296,7 +296,7 @@ Future<void> _feeSheet(BuildContext context, Post p) async {
 Future<void> showFeeSheet(BuildContext context, {required String postId, required int amount, required int fee, required String label, VoidCallback? after}) async {
   final s = AppStore.instance;
   final vpa = s.config.adminUpi;
-  final note = 'Neighbor app fee: $label';
+  final note = 'NeighborDoor app fee: $label';
   final outer = context;
   await showAppSheet<void>(context, builder: (ctx) {
     if (vpa.isEmpty) {

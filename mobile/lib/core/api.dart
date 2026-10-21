@@ -23,7 +23,7 @@ class ApiException implements Exception {
 
 /// Friendly words for error codes the server sends without a message.
 const Map<String, String> errorWords = {
-  'unavailable': "Can't reach Neighbor. Check your internet and try again.",
+  'unavailable': "Can't reach NeighborDoor. Check your internet and try again.",
   'unauthorized': 'Please log in again.',
   'signed_out_elsewhere': 'You were logged out because your account was opened on another device.',
   'rate_limited': 'Slow down a little and try again in a few seconds.',
@@ -38,7 +38,7 @@ const Map<String, String> errorWords = {
   'csrf': 'Request blocked. Please update the app.',
 };
 
-/// Talks to the Neighbor server. One instance for the whole app.
+/// Talks to the NeighborDoor server. One instance for the whole app.
 ///
 /// Every request carries the login token (Authorization: Bearer) and the X-Requested-With header
 /// the server requires for changes. Network errors become ApiException('unavailable').

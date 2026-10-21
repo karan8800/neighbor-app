@@ -14,7 +14,7 @@ const _roles = [
   ('Backend engineer', 'Go · PostgreSQL · AWS'),
   ('Mobile developer', 'Flutter · Android · iOS'),
   ('Product designer', 'Simple screens for everyone'),
-  ('City launch lead', 'Bring Neighbor to a new city'),
+  ('City launch lead', 'Bring NeighborDoor to a new city'),
   ('Community & support', 'Hindi and English'),
   ('Trust & safety', 'Keep every deal safe'),
   ('Creative marketing manager', 'Campaigns · Brand · Storytelling'),
@@ -66,7 +66,7 @@ class _CareersScreenState extends State<CareersScreen> {
     final s = context.store;
     final c = context.c;
     final on = _notify ?? false;
-    final mail = mailtoUri(AppConfig.helpEmail, subject: 'Resume for Neighbor');
+    final mail = mailtoUri(AppConfig.helpEmail, subject: 'Resume for NeighborDoor');
     final label = TextStyle(color: c.muted, fontSize: 12.5, fontWeight: FontWeight.w600, letterSpacing: 1.8);
 
     return Scaffold(

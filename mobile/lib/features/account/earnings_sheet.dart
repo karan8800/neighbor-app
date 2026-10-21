@@ -8,7 +8,7 @@ import '../../ui/widgets.dart';
 import '../deals/deal_bits.dart';
 import 'account_bits.dart';
 
-/// Money I earned as the receiver, and the Neighbor fee I owe on online payments (from the feed).
+/// Money I earned as the receiver, and the NeighborDoor fee I owe on online payments (from the feed).
 ({int online, int cash, int fees, int count, int claimed, int verified, int due, int pendingCheck}) earningsOf(AppStore s) {
   final e = s.earnings;
   return (
@@ -50,7 +50,7 @@ class EarningsCard extends StatelessWidget {
                 Text('Your earnings', style: TextStyle(color: c.muted, fontSize: 13)),
                 Text(inr(e.online + e.cash), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 20, fontFeatures: [FontFeature.tabularFigures()])),
                 e.due > 0
-                    ? Text('Neighbor fee due: ${inr(e.due)}', style: TextStyle(color: c.food, fontWeight: FontWeight.w700, fontSize: 13))
+                    ? Text('NeighborDoor fee due: ${inr(e.due)}', style: TextStyle(color: c.food, fontWeight: FontWeight.w700, fontSize: 13))
                     : Text('No fees due', style: TextStyle(color: c.muted, fontSize: 13)),
               ]),
             ),
@@ -97,7 +97,7 @@ class _EarningsSheet extends StatelessWidget {
 
     final List<Widget> pay;
     if (e.due > 0 && adminUpi.isNotEmpty) {
-      final link = upiLink(adminUpi, s.config.adminName, e.due, 'Neighbor fee');
+      final link = upiLink(adminUpi, s.config.adminName, e.due, 'NeighborDoor fee');
       pay = [
         CopyRow(adminUpi, label: 'UPI ID'),
         gap8,
@@ -136,7 +136,7 @@ class _EarningsSheet extends StatelessWidget {
         stat('${e.count}', 'payments'),
       ]),
       gap16,
-      line('Neighbor fee on online payments (now ${pctText(s.config.feeNow)}%)', inr(e.fees)),
+      line('NeighborDoor fee on online payments (now ${pctText(s.config.feeNow)}%)', inr(e.fees)),
       line("You've paid", inr(e.claimed)),
       if (e.pendingCheck > 0) line('Waiting for admin to verify', inr(e.pendingCheck)),
       Divider(height: 14, color: c.line),

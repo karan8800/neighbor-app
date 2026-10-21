@@ -1,4 +1,4 @@
-// Neighbor service worker: shows push notifications (new messages, offers, deal updates,
+// NeighborDoor service worker: shows push notifications (new messages, offers, deal updates,
 // announcements) and opens the right chat when one is tapped. Nothing is cached here.
 "use strict";
 
@@ -10,7 +10,7 @@ const text = (v, max) => (typeof v === "string" ? v : "").slice(0, max);
 self.addEventListener("push", e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = {}; }
-  const title = text(d.title, 80) || "Neighbor";
+  const title = text(d.title, 80) || "NeighborDoor";
   const body = text(d.body, 300);
   const data = d.data && typeof d.data === "object" ? d.data : {};
   const kind = text(d.kind, 10);

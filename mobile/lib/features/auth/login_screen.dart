@@ -159,10 +159,10 @@ class _LoginScreenState extends State<LoginScreen> {
           Row(children: [
             Icon(Icons.radio_button_checked_rounded, color: c.accent, size: 34),
             const SizedBox(width: 8),
-            Text('neighbor', style: context.tt.headlineMedium?.copyWith(fontWeight: FontWeight.w900, letterSpacing: -1)),
+            Text('NeighborDoor', style: context.tt.headlineMedium?.copyWith(fontWeight: FontWeight.w900, letterSpacing: -1)),
           ]),
           gap24,
-          Text('Hello, Neighbor', style: context.tt.headlineLarge?.copyWith(fontWeight: FontWeight.w900)),
+          Text('Welcome to NeighborDoor', style: context.tt.headlineLarge?.copyWith(fontWeight: FontWeight.w900)),
           gap8,
           Text('Rides, home food, rentals and secondhand finds from people within ${AppConfig.radiusKm.round()} km.', style: TextStyle(color: c.muted, fontSize: 16)),
           gap24,

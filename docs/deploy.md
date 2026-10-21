@@ -1,4 +1,4 @@
-# Deploying Neighbor
+# Deploying NeighborDoor
 
 Start with **0** to show friends today, **A** for a real always-on server, **B** when you need more than one server.
 
@@ -165,7 +165,7 @@ their first login; people who were already logged in create it at their next log
 1. resend.com → sign up → Domains → Add domain (your own domain) → add the DNS records it shows at your domain
    registrar → wait until it says Verified.
 2. API Keys → Create API key (permission: Sending access). Copy it once; never share it.
-3. Render env: `EMAIL_PROVIDER=resend`, `EMAIL_API_KEY=<the key>`, `EMAIL_FROM=Neighbor <login@yourdomain.in>`.
+3. Render env: `EMAIL_PROVIDER=resend`, `EMAIL_API_KEY=<the key>`, `EMAIL_FROM=NeighborDoor <login@yourdomain.in>`.
 Brevo works the same way (`EMAIL_PROVIDER=brevo`, key from SMTP & API → API keys, a verified sender).
 
 ## Online payments (Razorpay Route)
@@ -190,7 +190,7 @@ keys by itself on first use.
 **Android app (Firebase Cloud Messaging), one time:**
 1. console.firebase.google.com → **Create a project** → choose your existing Google Cloud project **Neighbor**
    (so it's the same project as Google sign-in) → Google Analytics off → Create.
-2. Project overview → **Add app** → Android → package name `com.aitainment.neighbor`, nickname `Neighbor` →
+2. Project overview → **Add app** → Android → package name `com.aitainment.neighbor`, nickname `NeighborDoor` →
    Register app → **Download google-services.json** → skip the remaining SDK steps (Next, Next, Continue to console).
 3. Put the file at `mobile/firebase/google-services.json`, commit and push. GitHub Actions builds an APK with
    notifications (version 1.2.0 or newer).

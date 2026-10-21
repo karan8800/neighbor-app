@@ -30,7 +30,7 @@ import (
 // 1. Whoever receives money (seller, cook, rider, lender) adds a payout account once: their name as
 //    on PAN, PAN, and a UPI ID or bank account. The server creates a Razorpay "linked account".
 // 2. The payer taps "Pay online": the server creates a Razorpay order for the agreed price with a
-//    transfer of (price - commission) to the payee's linked account. The commission stays with Neighbor.
+//    transfer of (price - commission) to the payee's linked account. The commission stays with NeighborDoor.
 // 3. The payer pays on Razorpay's checkout (UPI, card, netbanking) on the /pay page. Razorpay's
 //    signed answer (checked here with the key secret) or the webhook (checked with the webhook
 //    secret) marks the payment confirmed and completes the order. Prices and amounts always come
@@ -383,7 +383,7 @@ func (a *App) payPage(w http.ResponseWriter, r *http.Request) {
 	}
 	uid, okKey := a.payKeyUser(orderID, k)
 	if !rzpID.MatchString(orderID) || !okKey || !a.rzpOn() {
-		page("Link expired", `<h1>This payment link has expired</h1><p>Go back to Neighbor and tap “Pay online” again.</p>`, http.StatusForbidden)
+		page("Link expired", `<h1>This payment link has expired</h1><p>Go back to NeighborDoor and tap “Pay online” again.</p>`, http.StatusForbidden)
 		return
 	}
 	var amount, payer int64
@@ -393,16 +393,16 @@ func (a *App) payPage(w http.ResponseWriter, r *http.Request) {
 		FROM rzp_orders o JOIN posts p ON p.id = o.post_id JOIN users u ON u.id = o.payer_id JOIN users pu ON pu.id = o.payee_id
 		WHERE o.order_id = $1`, orderID).Scan(&amount, &payer, &status, &title, &name, &email, &phone, &payeeName)
 	if err != nil || payer != uid {
-		page("Not found", `<h1>Payment not found</h1><p>Go back to Neighbor and try again.</p>`, http.StatusNotFound)
+		page("Not found", `<h1>Payment not found</h1><p>Go back to NeighborDoor and try again.</p>`, http.StatusNotFound)
 		return
 	}
 	if status == "paid" {
-		page("Paid", `<h1>✅ Already paid</h1><p>This order is paid. You can go back to the Neighbor app.</p><a class="btn" href="/">Open Neighbor</a>`, http.StatusOK)
+		page("Paid", `<h1>✅ Already paid</h1><p>This order is paid. You can go back to the NeighborDoor app.</p><a class="btn" href="/">Open NeighborDoor</a>`, http.StatusOK)
 		return
 	}
 	opts, _ := json.Marshal(map[string]any{
 		"key": a.cfg.RazorpayKeyID, "order_id": orderID, "amount": amount * 100, "currency": "INR",
-		"name": "Neighbor", "description": clean(title, 60) + " · to " + clean(payeeName, 30),
+		"name": "NeighborDoor", "description": clean(title, 60) + " · to " + clean(payeeName, 30),
 		"prefill": map[string]any{"name": name, "email": email, "contact": phone},
 		"theme":   map[string]any{"color": "#1D7A4B"},
 	})
@@ -413,13 +413,13 @@ func (a *App) payPage(w http.ResponseWriter, r *http.Request) {
 <script>
 (function(){
   var o = %s, st = document.getElementById("st"), btn = document.getElementById("pay");
-  function done(t, ok){ st.innerHTML = t; btn.hidden = ok; if (ok) { var a = document.createElement("a"); a.className = "btn"; a.href = "/"; a.textContent = "Back to Neighbor"; st.after(a); } }
+  function done(t, ok){ st.innerHTML = t; btn.hidden = ok; if (ok) { var a = document.createElement("a"); a.className = "btn"; a.href = "/"; a.textContent = "Back to NeighborDoor"; st.after(a); } }
   o.handler = function(r){
     st.textContent = "Confirming your payment…";
     fetch("/v1/rzp/verify", {method: "POST", headers: {"Content-Type": "application/json", "X-Requested-With": "neighbor"},
       body: JSON.stringify({orderId: r.razorpay_order_id, paymentId: r.razorpay_payment_id, signature: r.razorpay_signature, k: %q})})
       .then(function(x){ return x.json().then(function(j){ return {ok: x.ok, j: j}; }); })
-      .then(function(x){ x.ok ? done("✅ <b>Payment done.</b> You can go back to the Neighbor app now.", true) : done((x.j.error && x.j.error.message) || "We couldn't confirm the payment. If money was taken, it will show in the app in a few minutes.", false); })
+      .then(function(x){ x.ok ? done("✅ <b>Payment done.</b> You can go back to the NeighborDoor app now.", true) : done((x.j.error && x.j.error.message) || "We couldn't confirm the payment. If money was taken, it will show in the app in a few minutes.", false); })
       .catch(function(){ done("We couldn't confirm the payment right now. If money was taken, it will show in the app in a few minutes.", false); });
   };
   o.modal = { ondismiss: function(){ st.textContent = "Payment not finished. Tap the button to try again."; } };
@@ -433,7 +433,7 @@ func (a *App) payPage(w http.ResponseWriter, r *http.Request) {
 }
 
 const payHTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>%s · Neighbor</title><style>
+<title>%s · NeighborDoor</title><style>
 :root{--bg:#f1f5f2;--ink:#13211b;--muted:#5a6a61;--accent:#1d7a4b}
 @media (prefers-color-scheme:dark){:root{--bg:#0e1613;--ink:#e5eee9;--muted:#97a69e;--accent:#4dba84}}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}

@@ -56,7 +56,7 @@ Future<GpsFix> currentLocation() async {
   if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
   if (perm == LocationPermission.denied) throw GpsException('Allow location so neighbors near you can be found.');
   if (perm == LocationPermission.deniedForever) {
-    throw GpsException('Location is blocked for Neighbor. Open Settings → Permissions → Location and allow it.', openSettings: true);
+    throw GpsException('Location is blocked for NeighborDoor. Open Settings → Permissions → Location and allow it.', openSettings: true);
   }
   try {
     final p = await Geolocator.getCurrentPosition(

@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="description" content="Neighbor: rides, home food, rentals and secondhand within 3 km.">
+<meta name="description" content="NeighborDoor: rides, home food, rentals and secondhand within 3 km.">
 <style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
-<title>Neighbor</title>
+<title>NeighborDoor</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Mukta:wght@400;500;700&family=Anton&family=Inter+Tight:wght@300;400;500;600&display=swap">
@@ -819,7 +819,7 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 
 <div class="app">
   <header class="top">
-    <button class="brand" data-go="home" aria-label="Neighbor home"><span class="ring"></span>neighbor</button>
+    <button class="brand" data-go="home" aria-label="NeighborDoor home"><span class="ring"></span>NeighborDoor</button>
     <div class="top-r"><button class="adm" id="admBtn" data-go="admin" hidden></button><button class="loc" id="locBtn" data-act="loc"></button><button class="me-btn" id="meBtn" data-act="me" aria-label="Your account and log out" hidden></button></div>
   </header>
   <div id="banner"></div>
@@ -2411,9 +2411,9 @@ function aboutHTML() {
     ["🧾 Bills on request", "A seller's bill opens only for buyers who sent a request."]];
   return `<div class="about">
     <button class="page-back" data-act="me">← Your account</button>
-    <section class="ab-hero"><span class="ab-kicker">About Neighbor</span>
+    <section class="ab-hero"><span class="ab-kicker">About NeighborDoor</span>
       <h1>Everything you need is already in your neighborhood.</h1>
-      <p>Neighbor connects people within ${RADIUS} km to share rides, home-cooked food, everyday things and secondhand finds. Fair prices, real people, no middlemen.</p>
+      <p>NeighborDoor connects people within ${RADIUS} km to share rides, home-cooked food, everyday things and secondhand finds. Fair prices, real people, no middlemen.</p>
       ${aboutHeroSVG()}</section>
     <section class="ab-sec card"><span class="ab-kicker">What we do</span><h2>Four ways neighbors help each other</h2>
       <div class="ab-what">${what.map(([k, t, d, ex]) => `<div style="--k:var(--${k})"><span class="ic">${ic(k)}</span><b>${t}</b><span>${d}</span><em>${ex}</em></div>`).join("")}</div></section>
@@ -2422,7 +2422,7 @@ function aboutHTML() {
     <section class="ab-sec card"><span class="ab-kicker">Where your money goes</span><h2>It stays in your neighborhood</h2>
       <p>Say you pay ₹100 for a meal. Here's where it goes:</p>
       <div class="ab-split" role="img" aria-label="${keep} rupees to your neighbor, ${pct} rupees app fee">${pct ? `<span class="n" style="flex:${keep}">₹${keep} to your neighbor</span><span class="f" style="flex:${Math.max(pct, 8)}">₹${pct}</span>` : `<span class="n" style="flex:1">₹100 to your neighbor</span>`}</div>
-      <div class="ab-legend"><span><i style="background:var(--accent)"></i>Your neighbor earns it</span>${pct ? `<span><i style="background:var(--sell)"></i>App fee on online (UPI) payments, keeps Neighbor running</span>` : `<span>No app fee right now</span>`}</div>
+      <div class="ab-legend"><span><i style="background:var(--accent)"></i>Your neighbor earns it</span>${pct ? `<span><i style="background:var(--sell)"></i>App fee on online (UPI) payments, keeps NeighborDoor running</span>` : `<span>No app fee right now</span>`}</div>
       <p style="font-size:.9rem">Paying in cash? All of it goes to your neighbor.</p></section>
     <section class="ab-sec card"><span class="ab-kicker">Our vision</span><h2>A trusted, self-sufficient neighborhood in every Indian city</h2>
       <p class="ab-quote">Every street already has a cook, a rider, a toolbox and a cupboard full of things nobody uses.</p>
@@ -2434,15 +2434,15 @@ function aboutHTML() {
       <div class="ab-safe">${safe.map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join("")}</div></section>
     <footer class="ab-foot"><span>Made in India 🇮🇳 for neighbors.</span>
       <div class="help-mail"><span>✉️</span><code>${HELP_EMAIL}</code>${copyBtn(HELP_EMAIL)}</div>
-      <button class="btn ghost" data-go="careers">🚀 Careers at Neighbor</button>
+      <button class="btn ghost" data-go="careers">🚀 Careers at NeighborDoor</button>
       <span style="font-size:.85rem"><a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener">Terms of Use</a> · <a href="/refund" target="_blank" rel="noopener">Refunds</a> · <a href="/shipping" target="_blank" rel="noopener">Delivery</a> · <a href="/contact" target="_blank" rel="noopener">Contact</a></span></footer>
   </div>`;
 }
 function careersHTML() {
   const roles = [["Backend engineer", "Go · PostgreSQL · AWS"], ["Mobile developer", "Flutter · Android · iOS"], ["Product designer", "Simple screens for everyone"],
-    ["City launch lead", "Bring Neighbor to a new city"], ["Community & support", "Hindi and English"], ["Trust & safety", "Keep every deal safe"],
+    ["City launch lead", "Bring NeighborDoor to a new city"], ["Community & support", "Hindi and English"], ["Trust & safety", "Keep every deal safe"],
     ["Creative marketing manager", "Campaigns · Brand · Storytelling"], ["Social media manager", "Instagram · YouTube · Reels"]];
-  const subject = encodeURIComponent("Resume for Neighbor");
+  const subject = encodeURIComponent("Resume for NeighborDoor");
   return `<div class="car">
     <button class="page-back" data-act="me">← Your account</button>
     <header class="car-top"><span class="car-label">Careers</span>
@@ -3162,7 +3162,7 @@ function upiSheet(pid) {
       <div class="qr-box"><div id="qr"></div></div>
       <p class="muted note">Scan with any UPI app (GPay, PhonePe, Paytm, BHIM). The amount fills in automatically.</p>
       <div class="vpa"><code>${esc(vpa)}</code>${copyBtn(vpa)}</div>
-      <a class="btn full ghost" href="${esc(upiLink(vpa, nameOf(payee), p.price, "Neighbor: " + forWhat(p)))}">Open UPI app (on your phone)</a>
+      <a class="btn full ghost" href="${esc(upiLink(vpa, nameOf(payee), p.price, "NeighborDoor: " + forWhat(p)))}">Open UPI app (on your phone)</a>
       <form id="paidForm" novalidate>
         <details class="ref"><summary>Add UPI reference number (optional)</summary>
           <label class="field" style="margin-top:8px"><span>UPI REFERENCE / UTR</span><input id="p_ref" maxlength="30" inputmode="numeric" placeholder="12-digit number from your UPI app"></label></details>
@@ -3173,7 +3173,7 @@ function upiSheet(pid) {
   showSheet(`<div class="sh-head"><div class="mid"><h3>Pay ${esc(nameOf(payee))}</h3><p>₹${p.price} for the ${esc(forWhat(p))}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body">${body}</div>`);
   if (!vpa) return;
-  renderQR($("#qr"), upiLink(vpa, nameOf(payee), p.price, "Neighbor: " + forWhat(p)));
+  renderQR($("#qr"), upiLink(vpa, nameOf(payee), p.price, "NeighborDoor: " + forWhat(p)));
   const f = $("#paidForm");
   // Coming back from GPay/PhonePe: point at the button that finishes the step.
   const back = () => { if (document.visibilityState !== "visible") return; const b = $("#paidBtn"); if (!b) return document.removeEventListener("visibilitychange", back); b.scrollIntoView({ block: "end", behavior: "smooth" }); b.classList.remove("pulse"); void b.offsetWidth; b.classList.add("pulse"); };
@@ -3200,7 +3200,7 @@ function feeSheet(pid) {
 }
 function feeSheetFor({ pid, amount, fee, label, after }) {
   const pay = { amount, fee };
-  const vpa = S.cfg.adminUpi, note = "Neighbor app fee: " + label;
+  const vpa = S.cfg.adminUpi, note = "NeighborDoor app fee: " + label;
   const body = vpa ? `
       <div class="breakdown num"><div><span>Order amount</span><span>₹${pay.amount}</span></div><div class="tot"><span>App fee to pay</span><span>₹${pay.fee}</span></div></div>
       <div class="qr-box"><div id="qrFeeOne"></div></div>
@@ -3255,7 +3255,7 @@ function accountSheet() {
       <button data-act="history"><span>🧾</span><span class="mid">Order history<small>Bills for every order you made or delivered</small></span>${due ? `<span class="red-t num">₹${due} due</span>` : ""}</button>
       <button data-act="earnings"><span>💰</span><span class="mid">Your earnings<small>What you earned helping neighbors</small></span></button>
       <button data-act="help"><span>❓</span><span class="mid">Help & contact<small>Questions, problems, write to us</small></span></button>
-      <button data-go="about"><span>🏡</span><span class="mid">About Neighbor<small>What we do, how it works, our vision</small></span></button>
+      <button data-go="about"><span>🏡</span><span class="mid">About NeighborDoor<small>What we do, how it works, our vision</small></span></button>
       <button data-go="careers"><span>🚀</span><span class="mid">Careers<small>Work with us</small></span></button>
       <button data-act="loc"><span>✏️</span><span class="mid">Edit profile<small>Name, location, UPI ID</small></span></button>
       ${!S.me.google && AUTH.cfg?.googleClientId ? `<button data-act="link-google"><span>🔐</span><span class="mid">Add Google login<small>Log in with one tap next time</small></span></button>` : ""}
@@ -3341,7 +3341,7 @@ async function personSheet(uid) {
     </div>`);
 }
 function helpSheet() {
-  const mail = `mailto:${HELP_EMAIL}?subject=${encodeURIComponent("Neighbor help")}&body=${encodeURIComponent(`My number: ${S.me.phone || S.me.email || ""}\n\nMy question:\n`)}`;
+  const mail = `mailto:${HELP_EMAIL}?subject=${encodeURIComponent("NeighborDoor help")}&body=${encodeURIComponent(`My number: ${S.me.phone || S.me.email || ""}\n\nMy question:\n`)}`;
   showSheet(`<div class="sh-head"><div class="mid"><h3>Help & contact</h3><p>We're here to help</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body">
       <h4>Contact us</h4>
@@ -3351,7 +3351,7 @@ function helpSheet() {
       <h4>Common questions</h4>
       <div class="faq">
         <details><summary>How do I pay?</summary><p>After the neighbor accepts, pay by UPI (scan the QR or open your UPI app) or in cash. Then tap "I've paid". The person who receives the money taps "Payment received" and the order is completed.</p></details>
-        <details><summary>What is the app fee?</summary><p>When you earn money on Neighbor through an online (UPI) payment, ${S.cfg.adminUpi ? feeNow() + "%" : "a small part"} of it is the app fee. Pay it from the order card or from Order history. Cash orders have no app fee.</p></details>
+        <details><summary>What is the app fee?</summary><p>When you earn money on NeighborDoor through an online (UPI) payment, ${S.cfg.adminUpi ? feeNow() + "%" : "a small part"} of it is the app fee. Pay it from the order card or from Order history. Cash orders have no app fee.</p></details>
         <details><summary>Why can't I chat anymore?</summary><p>Chat closes when the order is completed, or when the request went to someone else. Your old messages stay readable.</p></details>
         <details><summary>Is my location shared?</summary><p>Only your area, rounded to about 100 m. Your exact delivery spot is shared only with the person you choose, after you accept them.</p></details>
         <details><summary>Something went wrong with an order</summary><p>Open Order history, tap the order and use "Report a problem with this order". Never share your UPI PIN or OTP with anyone.</p></details>
@@ -3359,7 +3359,7 @@ function helpSheet() {
       <button class="btn full ghost" data-act="history">🧾 Order history</button>
     </div>`);
 }
-// money a person earned as the receiver, and the Neighbor fee they owe on online payments
+// money a person earned as the receiver, and the NeighborDoor fee they owe on online payments
 function earningsOf(uid) {
   if (uid === S.me.id && S.earn) { const e = S.earn; return { ...e, due: Math.max(0, e.fees - e.claimed), pendingCheck: Math.max(0, e.claimed - e.verified) }; }
   let online = 0, cash = 0, fees = 0, count = 0;
@@ -3377,7 +3377,7 @@ function earningsCard() {
   if (!e.count) return "";
   return `<button class="earn" data-act="earnings">${ic("chat").replace(ICON.chat, '<path d="M3 7h18v12H3z"/><path d="M3 10h18M7 15h4"/>')}
     <div class="mid"><span>Your earnings</span><b class="num">₹${(e.online + e.cash).toLocaleString("en-IN")}</b>
-    ${e.due ? `<span class="due num">Neighbor fee due: ₹${e.due}</span>` : `<span>No fees due</span>`}</div></button>`;
+    ${e.due ? `<span class="due num">NeighborDoor fee due: ₹${e.due}</span>` : `<span>No fees due</span>`}</div></button>`;
 }
 function earningsSheet() {
   const e = earningsOf(S.me.id), adminUpi = S.cfg.adminUpi;
@@ -3385,17 +3385,17 @@ function earningsSheet() {
     <div class="sh-body">
       <div class="stats num"><div><b>₹${e.online}</b><span>online (UPI)</span></div><div><b>₹${e.cash}</b><span>cash</span></div><div><b>${e.count}</b><span>payments</span></div></div>
       <div class="breakdown num">
-        <div><span>Neighbor fee on online payments (now ${feeNow()}%)</span><span>₹${e.fees}</span></div>
+        <div><span>NeighborDoor fee on online payments (now ${feeNow()}%)</span><span>₹${e.fees}</span></div>
         <div><span>You've paid</span><span>₹${e.claimed}</span></div>
         ${e.pendingCheck ? `<div><span>Waiting for admin to verify</span><span>₹${e.pendingCheck}</span></div>` : ""}
         <div class="tot"><span>Fee due now</span><span>₹${e.due}</span></div>
       </div>
       ${e.due && adminUpi ? `<div class="qr-box"><div id="qrFee"></div></div><div class="vpa"><code>${esc(adminUpi)}</code>${copyBtn(adminUpi)}</div>
-        <a class="btn full ghost" href="${esc(upiLink(adminUpi, S.cfg.adminName, e.due, "Neighbor fee"))}">Open UPI app (on your phone)</a>
+        <a class="btn full ghost" href="${esc(upiLink(adminUpi, S.cfg.adminName, e.due, "NeighborDoor fee"))}">Open UPI app (on your phone)</a>
         <button class="btn full" data-act="dues-paid" data-amt="${e.due}">I've paid ₹${e.due}</button>`
         : e.due ? `<p class="muted">The admin hasn't added a UPI ID for fees yet. You can pay later.</p>` : `<p class="muted">You're all settled. Cash payments have no fee.</p>`}
     </div>`);
-  if (e.due && adminUpi) renderQR($("#qrFee"), upiLink(adminUpi, S.cfg.adminName, e.due, "Neighbor fee"));
+  if (e.due && adminUpi) renderQR($("#qrFee"), upiLink(adminUpi, S.cfg.adminName, e.due, "NeighborDoor fee"));
 }
 
 // ---------- cards ----------
@@ -4125,7 +4125,7 @@ async function adminUserSheet(uid) {
         <dt>Offers made</dt><dd class="num">${num(o.offers)}</dd>
         <dt>UPI ID</dt><dd>${esc(info?.upi || "Not added")}</dd>
         <dt>Received</dt><dd class="num">₹${e.online} online · ₹${e.cash} cash</dd>
-        <dt>Neighbor fee</dt><dd class="num">₹${e.fees} earned for you · ₹${e.verified} received · ₹${Math.max(0, e.fees - e.verified)} owed</dd>
+        <dt>NeighborDoor fee</dt><dd class="num">₹${e.fees} earned for you · ₹${e.verified} received · ₹${Math.max(0, e.fees - e.verified)} owed</dd>
       </dl>
       <h3 style="font-size:1rem">Their requests</h3>
       <div class="hist">${mine.slice(0, 30).map(row).join("") || `<p class="muted">None yet.</p>`}</div>
@@ -4232,7 +4232,7 @@ function openLocSheet(first = false) {
       <div class="gps-st" id="l_gpsSt"></div>
       <p class="muted" style="font-size:.85rem">Your location is rounded to about 100 m, so neighbors never see your exact home.</p>
       <label class="field"><span>UPI ID TO RECEIVE PAYMENTS (OPTIONAL)</span><input id="l_upi" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(S.me.upi)}" placeholder="yourname@okaxis"></label>
-      <p class="muted" style="font-size:.82rem">Neighbors who use this page can see your UPI ID so they can pay you. Never share bank passwords, PINs or OTPs. No one from Neighbor will ask for them.</p>
+      <p class="muted" style="font-size:.82rem">Neighbors who use this page can see your UPI ID so they can pay you. Never share bank passwords, PINs or OTPs. No one from NeighborDoor will ask for them.</p>
       <button class="btn full" type="submit">${first ? "Get started" : "Save"}</button>
       ${first ? "" : `<button type="button" class="btn full ghost" data-act="logout">Log out (switch account)</button>`}
     </form>`);
@@ -4348,12 +4348,12 @@ async function pushTurnOff(btn) {
     toast("Notifications are off"); renderPushUI();
   });
 }
-const PUSH_NO = "This browser can't show notifications. Use Chrome, or install the Neighbor app.";
+const PUSH_NO = "This browser can't show notifications. Use Chrome, or install the NeighborDoor app.";
 const PUSH_BLOCKED = "Notifications are blocked for this site. Tap the lock icon next to the address, allow Notifications, then try again.";
 function pushSheet() {
   const st = pushState();
   const msg = { on: "On. You get a pop-up for new messages, offers on your requests, deal updates and announcements.",
-    off: "Get a pop-up when someone messages you, makes an offer, or your order moves, even when Neighbor is closed.",
+    off: "Get a pop-up when someone messages you, makes an offer, or your order moves, even when NeighborDoor is closed.",
     blocked: PUSH_BLOCKED, unsupported: PUSH_NO }[st];
   showSheet(`<div class="sh-head"><span class="ic-sm" style="--k:var(--accent)">🔔</span><div class="mid"><h3>Notifications</h3><p>On this browser</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body" id="pushSheetMark"><p style="margin:0">${esc(msg)}</p>
@@ -4702,7 +4702,7 @@ function showLogin(msg = "") {
   const wasLive = S.mode === "live";
   S.mode = "auth"; S.me.id = null; wsStop = true; if (ws) { try { ws.close(); } catch {} ws = null; }
   renderShell();
-  $("#view").innerHTML = `<section class="hello"><h1>Hello, Neighbor</h1><p>Rides, home food, rentals and secondhand finds from people within ${RADIUS} km. Log in to start.</p></section>`;
+  $("#view").innerHTML = `<section class="hello"><h1>Welcome to NeighborDoor</h1><p>Rides, home food, rentals and secondhand finds from people within ${RADIUS} km. Log in to start.</p></section>`;
   showSheet(`<div class="sh-head"><span class="ic-sm" style="--k:var(--accent)">${ic("pin")}</span><div class="mid"><h3>Log in</h3><p>Fast and safe. One device at a time.</p></div></div>
     <div class="sh-body">
       ${msg ? `<div class="login-msg" role="alert">🔒 ${esc(msg)}</div>` : ""}
@@ -4838,7 +4838,7 @@ async function payoutSheet() {
     <div id="po_bankBox" hidden><label class="field"><span>ACCOUNT NUMBER</span><input id="po_acct" inputmode="numeric" maxlength="20"></label>
       <label class="field"><span>ACCOUNT NUMBER AGAIN</span><input id="po_acct2" inputmode="numeric" maxlength="20"></label>
       <label class="field"><span>IFSC</span><input id="po_ifsc" maxlength="11" autocapitalize="characters" placeholder="HDFC0001234" spellcheck="false"></label></div>
-    <p class="muted" style="font-size:.82rem;margin:0">Your PAN and bank details go straight to Razorpay. Neighbor keeps only a masked line like "UPI ra****@okaxis".</p>
+    <p class="muted" style="font-size:.82rem;margin:0">Your PAN and bank details go straight to Razorpay. NeighborDoor keeps only a masked line like "UPI ra****@okaxis".</p>
     <button class="btn full" type="submit" id="poBtn">Set up online payments</button></form>`;
   let method = "upi";
   b.querySelectorAll("[data-po]").forEach(x => x.addEventListener("click", () => {

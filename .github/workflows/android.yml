@@ -1,4 +1,4 @@
-# Builds the Neighbor Android app on every push that changes mobile/.
+# Builds the NeighborDoor Android app on every push that changes mobile/.
 # Download the APK from the run's "Artifacts" section (Actions tab → latest run).
 name: Android app
 

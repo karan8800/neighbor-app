@@ -16,7 +16,7 @@ class NeighborApp extends StatelessWidget {
     return AppScope(
       store: AppStore.instance,
       child: MaterialApp(
-        title: 'Neighbor',
+        title: 'NeighborDoor',
         debugShowCheckedModeBanner: false,
         navigatorKey: navigatorKey,
         scaffoldMessengerKey: messengerKey,
@@ -73,7 +73,7 @@ class _Splash extends StatelessWidget {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.radio_button_checked_rounded, color: c.accent, size: 56),
           const SizedBox(height: 12),
-          Text('neighbor', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w900, letterSpacing: -1)),
+          Text('NeighborDoor', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w900, letterSpacing: -1)),
           const SizedBox(height: 24),
           const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3)),
         ]),

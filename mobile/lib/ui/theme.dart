@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Neighbor's colours (same as the website), for light and dark mode.
+/// NeighborDoor's colours (same as the website), for light and dark mode.
 @immutable
 class NColors extends ThemeExtension<NColors> {
   const NColors({

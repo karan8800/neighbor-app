@@ -8,7 +8,7 @@ import '../../ui/widgets.dart';
 import 'account_bits.dart';
 import 'careers_screen.dart';
 
-/// About Neighbor: what we do, how it works, where the money goes, our vision, safety.
+/// About NeighborDoor: what we do, how it works, where the money goes, our vision, safety.
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
@@ -43,7 +43,7 @@ class AboutScreen extends StatelessWidget {
     final muted = TextStyle(color: c.muted, height: 1.35);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('About Neighbor')),
+      appBar: AppBar(title: const Text('About NeighborDoor')),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
         // hero
         Container(
@@ -59,12 +59,12 @@ class AboutScreen extends StatelessWidget {
             ),
           ),
           child: Column(children: [
-            const _Kicker('About Neighbor'),
+            const _Kicker('About NeighborDoor'),
             gap8,
             Text('Everything you need is already in your neighborhood.',
                 textAlign: TextAlign.center, style: context.tt.headlineSmall?.copyWith(fontSize: 26, height: 1.15)),
             gap8,
-            Text('Neighbor connects people within $radius km to share rides, home-cooked food, everyday things and secondhand finds. Fair prices, real people, no middlemen.',
+            Text('NeighborDoor connects people within $radius km to share rides, home-cooked food, everyday things and secondhand finds. Fair prices, real people, no middlemen.',
                 textAlign: TextAlign.center, style: muted),
             const SizedBox(height: 6),
             ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: _HeroArt(radiusKm: radius)),
@@ -169,7 +169,7 @@ class AboutScreen extends StatelessWidget {
           Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
             _Legend(color: c.accent, text: 'Your neighbor earns it'),
             if (pct > 0)
-              _Legend(color: c.sell, text: 'App fee on online (UPI) payments, keeps Neighbor running')
+              _Legend(color: c.sell, text: 'App fee on online (UPI) payments, keeps NeighborDoor running')
             else
               Text('No app fee right now', style: TextStyle(color: c.muted, fontSize: 13.5)),
           ]),
@@ -220,7 +220,7 @@ class AboutScreen extends StatelessWidget {
           const CopyRow(AppConfig.helpEmail, label: 'Email'),
           OutlinedButton(
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CareersScreen())),
-            child: const Text('🚀 Careers at Neighbor'),
+            child: const Text('🚀 Careers at NeighborDoor'),
           ),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             TextButton(onPressed: () => openLink(context, AppConfig.web('/privacy')), child: const Text('Privacy Policy')),

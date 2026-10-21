@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Creates the Android project files (if missing) and applies Neighbor's settings:
+# Creates the Android project files (if missing) and applies NeighborDoor's settings:
 # app id, name, icon, permissions, signing key, minimum Android version.
 # Run from anywhere: bash mobile/tool/prepare_android.sh
 set -euo pipefail

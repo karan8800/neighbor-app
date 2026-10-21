@@ -1,9 +1,9 @@
-# Neighbor: complete project handoff
+# NeighborDoor: complete project handoff
 
-**Status:** 21 October 2026, project version **v27** (Android app 1.2.0).
+**Status:** 21 October 2026, project version **v28** (Android app 1.2.1). The app is called **NeighborDoor** (it was "Neighbor" until v27).
 **Owner:** Karan Kumar · GitHub `karan8800` · repo `karan8800/neighbor-app` (private) · live at <https://neighbor-app.onrender.com>.
 
-This document is the project's memory. It explains what Neighbor is, why it is built this way, how every piece works,
+This document is the project's memory. It explains what NeighborDoor is, why it is built this way, how every piece works,
 where everything is hosted, what is finished and what is left. Hand it (or the GitHub repo, which contains it at
 `docs/HANDOFF.md` and a short version at `CLAUDE.md`) to any developer or to Claude, and they can continue the work.
 
@@ -85,10 +85,10 @@ Hamesha ye bolo: **"web aur Android dono mein"**, **"tests chala ke"**, aur **"m
 
 Agar Claude aapko `neighbor-vNN.zip` de:
 
-1. Zip ko `C:\Me\Neighbor\` mein extract karo. Folder banega `C:\Me\Neighbor\neighbor-vNN`. Ye project folder ke **andar nahi** banana.
-2. VS Code mein project folder kholo (`C:\Me\Neighbor\neighbor-fullstack\neighbor-fullstack`), phir Terminal kholo aur ye chalao:
+1. Zip ko `C:\Me\NeighborDoor\` mein extract karo. Folder banega `C:\Me\NeighborDoor\neighbor-vNN`. Ye project folder ke **andar nahi** banana.
+2. VS Code mein project folder kholo (`C:\Me\NeighborDoor\neighbor-fullstack\neighbor-fullstack`), phir Terminal kholo aur ye chalao:
    ```
-   robocopy "C:\Me\Neighbor\neighbor-vNN" . /E
+   robocopy "C:\Me\NeighborDoor\neighbor-vNN" . /E
    git add .
    git commit -m "vNN: short description"
    git push
@@ -102,7 +102,7 @@ Agar Claude aapko `neighbor-vNN.zip` de:
 
 ### 1. Product: what and why
 
-**Neighbor** connects people who live within **3 km** of each other so they can help each other for a fair price. It is built for
+**NeighborDoor** connects people who live within **3 km** of each other so they can help each other for a fair price. It is built for
 Indian neighbourhoods (Hindi/English users, UPI and cash, cheap phones, patchy internet). It has five sections, a chat, and payments:
 
 | Section | What people do | Server code |
@@ -331,7 +331,7 @@ server computes the commission at confirmation. For cash/UPI it becomes the rece
 **Online: Razorpay Route.** The code is finished and tested, but it is **waiting for Razorpay to enable Route**.
 
 1. **Receiver setup:** the receiver opens **Get paid online** and enters their name (as on PAN), PAN, and a UPI ID or bank account.
-   The server calls `POST /v2/accounts` (type route, individual) and sets the settlement account. Neighbor stores only a masked
+   The server calls `POST /v2/accounts` (type route, individual) and sets the settlement account. NeighborDoor stores only a masked
    destination (for example "UPI ra****@okaxis") and the status.
 2. **Buyer pays:** the buyer taps **Pay ₹X online**. `POST /v1/posts/{id}/pay/online` creates (or reuses) a Razorpay order with
    `transfers: [{account: payee, amount: price − commission}]`, in paise. The commission is `round(price × fee% / 100)`.
@@ -342,7 +342,7 @@ server computes the commission at confirmation. For cash/UPI it becomes the rece
 5. **Recording:** `finishOnline` is idempotent. It records the payment (method `razorpay`, fee already settled), marks the deal done
    and posts a chat message.
 
-Refunds are done manually in the Razorpay Dashboard for now. Razorpay's own fee (about 2% + GST) comes out of Neighbor's share, so
+Refunds are done manually in the Razorpay Dashboard for now. Razorpay's own fee (about 2% + GST) comes out of NeighborDoor's share, so
 keep the commission at **3% or more**.
 
 **To switch it on once Razorpay confirms Route:**
@@ -359,7 +359,7 @@ keep the commission at **3% or more**.
 
 ### 9. Android app (Flutter)
 
-- **Location:** `mobile/`. Package `com.aitainment.neighbor`, app name "Neighbor", version in `pubspec.yaml` (now `1.2.0+3`).
+- **Location:** `mobile/`. Package `com.aitainment.neighbor`, app name "NeighborDoor", version in `pubspec.yaml` (now `1.2.1+4`).
 - **Server address:** the default API is the Render URL; another server can be set with `--dart-define=API_BASE=…`.
 - **Tech:**
   - Material 3.
@@ -425,6 +425,12 @@ The same rules as `CLAUDE.md`, in short:
 
 **Pending: next steps, in order:**
 
+0. **Finish the rename to NeighborDoor outside the code** (Karan, in the browser):
+   - Google Cloud → Google Auth Platform → **Branding** → App name `NeighborDoor` → Save (the Google login screen shows this name).
+   - Razorpay: the account's billing/business name is still "Neighbor App". Ask Razorpay support to update the
+     display name to NeighborDoor (the website must match).
+   - Firebase project display name (optional).
+
 1. **Razorpay Route.** Wait for the support reply. Then add the keys and webhook and run the ₹1 test (section 8).
 2. **Android notifications (Firebase).** Follow `docs/deploy.md` → Push notifications:
    - create the Firebase project;
@@ -484,6 +490,7 @@ Early versions (v1–v17) built the core. Their database steps match migrations 
 | v25 | Refund, Shipping/Delivery and Contact pages (Razorpay requirement); footer links |
 | v26 | This handoff: `CLAUDE.md`, `docs/HANDOFF.md`, README refresh. No app behaviour change. |
 | v27 | Push notifications: Android (FCM) + website (Web Push) for chats, offers, being chosen, cooking steps, admin announcements; account-menu switch; admin "Send a notification"; app 1.2.0 |
+| v28 | Renamed to **NeighborDoor** everywhere users see it (website, app, emails, notifications, policy pages, docs). Technical names unchanged (see CLAUDE.md → Name). App 1.2.1 |
 
 ### 14. Troubleshooting
 
@@ -496,6 +503,6 @@ Early versions (v1–v17) built the core. Their database steps match migrations 
 | "Pay online" button doesn't appear | `RAZORPAY_KEY_*` not set, or the receiver hasn't finished **Get paid online** (status must be ready) |
 | Razorpay payout setup fails | Route is not enabled on the account, or the name doesn't match the PAN |
 | Render deploy fails at start with a config error | Read the log line. `config.go` explains every rule (for example both Razorpay keys or neither; `OTP_PEPPER` at least 16 characters). |
-| No pop-ups on Android | Account menu → Notifications says "Not available": the APK was built without `mobile/firebase/google-services.json`. Says "Blocked": allow notifications in phone Settings → Apps → Neighbor. On but nothing comes: `FCM_SERVICE_ACCOUNT` missing in Render, or the Render log shows `fcm:` errors (`SERVICE_DISABLED` → enable "Firebase Cloud Messaging API" in Google Cloud). |
+| No pop-ups on Android | Account menu → Notifications says "Not available": the APK was built without `mobile/firebase/google-services.json`. Says "Blocked": allow notifications in phone Settings → Apps → NeighborDoor. On but nothing comes: `FCM_SERVICE_ACCOUNT` missing in Render, or the Render log shows `fcm:` errors (`SERVICE_DISABLED` → enable "Firebase Cloud Messaging API" in Google Cloud). |
 | No pop-ups on the website | The browser blocked them (lock icon next to the address → Notifications → Allow), or it's iPhone Safari without "Add to Home Screen". |
 | App can't reach the server | Check `/healthz` in a browser. The APK uses the Render URL baked in at build time (`API_BASE`). |

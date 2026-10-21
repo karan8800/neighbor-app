@@ -1,4 +1,4 @@
-# Neighbor for Android (Flutter)
+# NeighborDoor for Android (Flutter)
 
 The same app as the website, as a native Android app. It talks to the same Go server
 (`https://neighbor-app.onrender.com` by default).
@@ -37,7 +37,7 @@ Install Flutter (stable) and Android Studio, then:
 
 ```
 cd mobile
-bash tool/prepare_android.sh   # creates android/ with Neighbor's settings
+bash tool/prepare_android.sh   # creates android/ with NeighborDoor's settings
 flutter pub get
 flutter run                    # with a phone connected (USB debugging on)
 flutter build apk --release    # build/app/outputs/flutter-apk/app-release.apk

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "77357317951",
+    "project_id": "neighbor-59693",
+    "storage_bucket": "neighbor-59693.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:77357317951:android:3579c6ec06227b3f625d8a",
+        "android_client_info": {
+          "package_name": "com.aitainment.neighbor"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCGH_Y8-mChn8epFkYSI6N9pkOoic4qzPQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

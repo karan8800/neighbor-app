@@ -45,9 +45,9 @@ type Config struct {
 	// Email for "Forgot PIN" codes: console (server log, local only) | resend | brevo. Empty = off.
 	EmailProvider string
 	EmailAPIKey   string
-	EmailFrom     string // e.g. Neighbor <login@yourdomain.in>
+	EmailFrom     string // e.g. NeighborDoor <login@yourdomain.in>
 	// Razorpay (online payments with Route: the buyer pays in the app, the money goes to the
-	// seller's bank/UPI, the commission stays with Neighbor). Off when the keys are empty.
+	// seller's bank/UPI, the commission stays with NeighborDoor). Off when the keys are empty.
 	RazorpayKeyID         string
 	RazorpayKeySecret     string
 	RazorpayWebhookSecret string

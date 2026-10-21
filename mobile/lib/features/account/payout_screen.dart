@@ -11,7 +11,7 @@ import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 
 /// "Get paid online": a Razorpay payout account (UPI ID or bank account) for the money people pay
-/// you in the app. Razorpay checks the name and PAN; Neighbor keeps only a masked line.
+/// you in the app. Razorpay checks the name and PAN; NeighborDoor keeps only a masked line.
 class PayoutScreen extends StatefulWidget {
   const PayoutScreen({super.key});
   @override
@@ -172,7 +172,7 @@ class _PayoutScreenState extends State<PayoutScreen> {
           ),
         ],
         gap12,
-        const Hint('Your PAN and bank details go straight to Razorpay. Neighbor keeps only a masked line like "UPI ra****@okaxis".', icon: Icons.shield_outlined),
+        const Hint('Your PAN and bank details go straight to Razorpay. NeighborDoor keeps only a masked line like "UPI ra****@okaxis".', icon: Icons.shield_outlined),
         gap24,
         AsyncButton(label: 'Set up online payments', onPressed: s.canWrite ? _save : null),
       ]);

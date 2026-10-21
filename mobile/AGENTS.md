@@ -1,6 +1,6 @@
-# Neighbor Android app (Flutter) — guide for building features
+# NeighborDoor Android app (Flutter) — guide for building features
 
-You are porting the Neighbor **website** (`/home/claude/neighbor/web/index.html`, one big file of HTML/CSS/JS)
+You are porting the NeighborDoor **website** (`/home/claude/neighbor/web/index.html`, one big file of HTML/CSS/JS)
 to a **Flutter Android app** in `/home/claude/neighbor/mobile`. The Go server (`/home/claude/neighbor/server`)
 stays exactly as it is; the app calls the same JSON API the website calls. Features, wording and rules must
 match the website. Read the website's JS for your feature carefully (grep the function names listed in your

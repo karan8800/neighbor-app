@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Applies Neighbor's Android settings to the files `flutter create` made. Safe to run again."""
+"""Applies NeighborDoor's Android settings to the files `flutter create` made. Safe to run again."""
 import os, re, shutil, sys
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -61,7 +61,7 @@ if "android.permission.RECORD_AUDIO" not in m:
     <application'''
     m, n = re.subn(r"    <application", perms, m, count=1)
     need(n == 1, "permissions")
-    m, n = re.subn(r'android:label="[^"]*"', 'android:label="Neighbor"', m, count=1)
+    m, n = re.subn(r'android:label="[^"]*"', 'android:label="NeighborDoor"', m, count=1)
     need(n == 1, "label")
     m = m.replace('android:icon="@mipmap/ic_launcher">',
                   'android:icon="@mipmap/ic_launcher"\n        android:roundIcon="@mipmap/ic_launcher_round"\n        android:allowBackup="false"\n        android:fullBackupContent="false">', 1)

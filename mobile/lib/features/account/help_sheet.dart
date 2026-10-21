@@ -26,7 +26,7 @@ class _HelpSheet extends StatelessWidget {
       ),
       (
         'What is the app fee?',
-        'When you earn money on Neighbor through an online (UPI) payment, $fee of it is the app fee. Pay it from the order card or from Order history. Cash orders have no app fee.'
+        'When you earn money on NeighborDoor through an online (UPI) payment, $fee of it is the app fee. Pay it from the order card or from Order history. Cash orders have no app fee.'
       ),
       ("Why can't I chat anymore?", 'Chat closes when the order is completed, or when the request went to someone else. Your old messages stay readable.'),
       ('Is my location shared?', 'Only your area, rounded to about 100 m. Your exact delivery spot is shared only with the person you choose, after you accept them.'),
@@ -35,7 +35,7 @@ class _HelpSheet extends StatelessWidget {
         'Open Order history, tap the order and use "Report a problem with this order". Never share your UPI PIN or OTP with anyone.'
       ),
     ];
-    final mail = mailtoUri(AppConfig.helpEmail, subject: 'Neighbor help', body: 'My number: ${me.phone.isNotEmpty ? me.phone : me.email}\n\nMy question:\n');
+    final mail = mailtoUri(AppConfig.helpEmail, subject: 'NeighborDoor help', body: 'My number: ${me.phone.isNotEmpty ? me.phone : me.email}\n\nMy question:\n');
     Widget link(String label, String path) => TextButton(onPressed: () => openLink(context, AppConfig.web(path)), child: Text(label));
 
     return SheetBody(title: 'Help & contact', subtitle: "We're here to help", children: [

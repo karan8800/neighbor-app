@@ -201,7 +201,7 @@ func (a *App) googleLogin(w http.ResponseWriter, r *http.Request) error {
 		var other sql.NullInt64
 		_ = a.db.QueryRowContext(ctx, `SELECT id FROM users WHERE (google_sub = $1 OR lower(email) = $2) AND id <> $3`, c.Sub, c.Email, u.ID).Scan(&other)
 		if other.Valid {
-			return conflict("google_taken", "This Google account is already used by another Neighbor account.")
+			return conflict("google_taken", "This Google account is already used by another NeighborDoor account.")
 		}
 		if _, err := a.db.ExecContext(ctx, `UPDATE users SET google_sub = $2, email = $3, updated_at = now() WHERE id = $1`, u.ID, c.Sub, c.Email); err != nil {
 			return err
