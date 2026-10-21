@@ -224,6 +224,8 @@ type personJSON struct {
 	UPI    string             `json:"upi"`
 	Rep    map[string]repJSON `json:"rep"`
 	Paused *bool              `json:"paused,omitempty"`
+	// PayOnline: this person can be paid online (Razorpay payout account is ready)
+	PayOnline bool `json:"payOnline,omitempty"`
 }
 
 type msgJSON struct {
@@ -247,7 +249,7 @@ type earningsJSON struct {
 func (a *App) earnings(ctx context.Context, uid int64) (earningsJSON, error) {
 	var e earningsJSON
 	err := a.queryRow(ctx, `
-		SELECT COALESCE(SUM(amount) FILTER (WHERE method = 'upi'), 0), COALESCE(SUM(amount) FILTER (WHERE method = 'cash'), 0),
+		SELECT COALESCE(SUM(amount) FILTER (WHERE method IN ('upi', 'razorpay')), 0), COALESCE(SUM(amount) FILTER (WHERE method = 'cash'), 0),
 		       COALESCE(SUM(fee), 0), COUNT(*),
 		       (SELECT dues_claimed FROM users WHERE id = $1), (SELECT dues_verified FROM users WHERE id = $1)
 		FROM payments WHERE payee_id = $1 AND state = 'confirmed'`, uid).Scan(&e.Online, &e.Cash, &e.Fees, &e.Count, &e.Claimed, &e.Verified)
@@ -391,7 +393,7 @@ func (a *App) feed(w http.ResponseWriter, r *http.Request) error {
 	out["me"] = meJSON(u)
 	out["earnings"] = e
 	out["admins"] = admins
-	out["config"] = map[string]any{"adminName": cfg.AdminName, "notice": cfg.Notice, "feeNow": cfg.feePctNow(), "fee": cfg.FeePct, "adminUpi": cfg.AdminUPI}
+	out["config"] = map[string]any{"adminName": cfg.AdminName, "notice": cfg.Notice, "feeNow": cfg.feePctNow(), "fee": cfg.FeePct, "adminUpi": cfg.AdminUPI, "online": a.rzpOn()}
 	out["serverTime"] = time.Now().UnixMilli()
 	return ok(w, out)
 }
@@ -608,7 +610,7 @@ func (a *App) buildPosts(ctx context.Context, viewer *user, ids []int64, adminVi
 	for id := range people {
 		pids = append(pids, id)
 	}
-	rows, err = a.query(ctx, `SELECT id, public_id, name, area, ST_Y(loc::geometry), ST_X(loc::geometry), upi, role, paused FROM users WHERE id = ANY($1)`, pq.Array(pids))
+	rows, err = a.query(ctx, `SELECT id, public_id, name, area, ST_Y(loc::geometry), ST_X(loc::geometry), upi, role, paused, rzp_account, rzp_status FROM users WHERE id = ANY($1)`, pq.Array(pids))
 	if err != nil {
 		return nil, err
 	}
@@ -616,14 +618,14 @@ func (a *App) buildPosts(ctx context.Context, viewer *user, ids []int64, adminVi
 	pubByID := map[int64]string{}
 	for rows.Next() {
 		var id int64
-		var pub, name, area, upi, role string
+		var pub, name, area, upi, role, rzpAcc, rzpStatus string
 		var la, ln sql.NullFloat64
 		var paused bool
-		if err := rows.Scan(&id, &pub, &name, &area, &la, &ln, &upi, &role, &paused); err != nil {
+		if err := rows.Scan(&id, &pub, &name, &area, &la, &ln, &upi, &role, &paused, &rzpAcc, &rzpStatus); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		pj := &personJSON{Nick: name, Area: area, Rep: map[string]repJSON{}}
+		pj := &personJSON{Nick: name, Area: area, Rep: map[string]repJSON{}, PayOnline: a.rzpOn() && rzpReady(rzpAcc, rzpStatus)}
 		if la.Valid && ln.Valid {
 			lt, lg := math.Round(la.Float64*1000)/1000, math.Round(ln.Float64*1000)/1000
 			pj.Lat, pj.Lng = &lt, &lg

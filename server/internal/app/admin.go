@@ -64,7 +64,7 @@ func (a *App) adminOverview(w http.ResponseWriter, r *http.Request) error {
 
 	ledger := []map[string]any{}
 	rows, err = a.db.QueryContext(ctx, `SELECT u.public_id, u.name, u.upi, u.dues_claimed, u.dues_verified,
-		COALESCE(SUM(p.amount) FILTER (WHERE p.method = 'upi'), 0), COALESCE(SUM(p.amount) FILTER (WHERE p.method = 'cash'), 0), COALESCE(SUM(p.fee), 0)
+		COALESCE(SUM(p.amount) FILTER (WHERE p.method IN ('upi', 'razorpay')), 0), COALESCE(SUM(p.amount) FILTER (WHERE p.method = 'cash'), 0), COALESCE(SUM(p.fee), 0)
 		FROM payments p JOIN users u ON u.id = p.payee_id WHERE p.state = 'confirmed' GROUP BY u.id ORDER BY 8 DESC LIMIT 500`)
 	if err != nil {
 		return err

@@ -42,6 +42,12 @@ type Config struct {
 	EmailProvider string
 	EmailAPIKey   string
 	EmailFrom     string // e.g. Neighbor <login@yourdomain.in>
+	// Razorpay (online payments with Route: the buyer pays in the app, the money goes to the
+	// seller's bank/UPI, the commission stays with Neighbor). Off when the keys are empty.
+	RazorpayKeyID         string
+	RazorpayKeySecret     string
+	RazorpayWebhookSecret string
+	RazorpayAPI           string // https://api.razorpay.com (tests point it at a fake)
 }
 
 func Load() (Config, error) {
@@ -66,6 +72,10 @@ func Load() (Config, error) {
 		EmailProvider:   strings.ToLower(strings.TrimSpace(env("EMAIL_PROVIDER", ""))),
 		EmailAPIKey:     strings.TrimSpace(env("EMAIL_API_KEY", "")),
 		EmailFrom:       strings.TrimSpace(env("EMAIL_FROM", "")),
+		RazorpayKeyID:         strings.TrimSpace(env("RAZORPAY_KEY_ID", "")),
+		RazorpayKeySecret:     strings.TrimSpace(env("RAZORPAY_KEY_SECRET", "")),
+		RazorpayWebhookSecret: strings.TrimSpace(env("RAZORPAY_WEBHOOK_SECRET", "")),
+		RazorpayAPI:           strings.TrimRight(env("RAZORPAY_API", "https://api.razorpay.com"), "/"),
 	}
 	for _, e := range strings.Split(env("ADMIN_EMAILS", ""), ",") {
 		if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
@@ -96,6 +106,9 @@ func Load() (Config, error) {
 		}
 	default:
 		return c, errors.New("EMAIL_PROVIDER must be resend, brevo or console")
+	}
+	if (c.RazorpayKeyID == "") != (c.RazorpayKeySecret == "") {
+		return c, errors.New("set both RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET (or neither)")
 	}
 	if c.DatabaseURL == "" {
 		return c, errors.New("DATABASE_URL is required")

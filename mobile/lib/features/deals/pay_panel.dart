@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
+import '../../core/config.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 import '../../core/store.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import '../account/payout_screen.dart';
 import '../auth/profile_screen.dart';
 import '../chats/chat_api.dart';
 import '../chats/chat_screen.dart';
@@ -25,7 +27,7 @@ class PayPanel extends StatelessWidget {
     if (!p.inDeal || p.price <= 0) return const SizedBox.shrink();
     final payer = p.payer, payee = p.payee, me = s.me.id, pay = p.pay, w = s.canWrite;
     if (me == null || (me != payer && me != payee)) return const SizedBox.shrink();
-    final how = pay?.method == 'upi' ? 'UPI' : 'cash';
+    final how = switch (pay?.method) { 'upi' => 'UPI', 'razorpay' => 'online (Razorpay)', _ => 'cash' };
     final head = Row(children: [
       Expanded(child: Text('PAYMENT', style: TextStyle(color: c.muted, fontWeight: FontWeight.w800, fontSize: 12, letterSpacing: .6))),
       Text(inr(p.price), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18, fontFeatures: [FontFeature.tabularFigures()])),
@@ -98,6 +100,17 @@ class PayPanel extends StatelessWidget {
           ),
           gap8,
         ],
+        if (s.config.online) ...[
+          if (s.people[me]?.payOnline == true)
+            const Hint('They can also pay online in the app; then the order completes by itself.', icon: Icons.verified_outlined)
+          else
+            TextButton.icon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PayoutScreen())),
+              icon: const Icon(Icons.account_balance_outlined, size: 18),
+              label: const Text('Get paid online in the app (set up once)'),
+            ),
+          gap8,
+        ],
         AsyncButton(label: '✓ Got ${inr(p.price)} on UPI · Complete order', onPressed: w ? () => _payeeConfirm(context, p, 'upi') : null),
         gap8,
         AsyncButton(label: '✓ Got ${inr(p.price)} in cash · Complete order', outlined: true, onPressed: w ? () => _payeeConfirm(context, p, 'cash') : null),
@@ -121,18 +134,48 @@ class PayPanel extends StatelessWidget {
       gap8,
       Text('Pay ${s.nameOf(payee)} for the ${forWhat(p)}.'),
       gap12,
+      if (s.config.online && s.people[payee]?.payOnline == true) ...[
+        AsyncButton(
+          label: 'Pay ${inr(p.price)} online · UPI, card, netbanking',
+          icon: Icons.lock_outline_rounded,
+          onPressed: w ? () => payOnline(context, p) : null,
+        ),
+        gap8,
+        const Hint('Secured by Razorpay. The order completes as soon as you pay.'),
+        gap12,
+      ],
       Row(children: [
         Expanded(
-          child: FilledButton.icon(
-            onPressed: w ? () => upiPaySheet(context, p) : null,
-            icon: const Icon(Icons.qr_code_rounded, size: 18),
-            label: const Text('Pay online (UPI)'),
-          ),
+          child: (s.config.online && s.people[payee]?.payOnline == true)
+              ? OutlinedButton.icon(
+                  onPressed: w ? () => upiPaySheet(context, p) : null,
+                  icon: const Icon(Icons.qr_code_rounded, size: 18),
+                  label: const Text('Pay by UPI app'),
+                )
+              : FilledButton.icon(
+                  onPressed: w ? () => upiPaySheet(context, p) : null,
+                  icon: const Icon(Icons.qr_code_rounded, size: 18),
+                  label: const Text('Pay online (UPI)'),
+                ),
         ),
         gap8,
         Expanded(child: AsyncButton(label: 'I paid in cash', outlined: true, onPressed: w ? () => _payerCash(context, p) : null)),
       ]),
     ]);
+  }
+}
+
+/// Opens Razorpay's checkout for this deal in the browser. The app refreshes when you come back.
+Future<void> payOnline(BuildContext context, Post p) async {
+  try {
+    final r = await Api.instance.post('/posts/${p.id}/pay/online');
+    final path = r['url'] is String ? r['url'] as String : '';
+    if (!path.startsWith('/pay/')) throw ApiException('unknown', "Couldn't start the payment. Try again.");
+    if (!context.mounted) return;
+    final opened = await openLink(context, Uri.parse(AppConfig.apiBase).resolve(path), failText: "Couldn't open the payment page. Install or update Chrome and try again.");
+    if (opened) toast('Finish the payment in the browser, then come back to Neighbor.');
+  } on ApiException catch (e) {
+    if (!e.isAuthLost) toast(e.message);
   }
 }
 

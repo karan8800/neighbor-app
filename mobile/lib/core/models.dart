@@ -94,7 +94,7 @@ class Pay {
   static Pay? parse(Object? v) {
     final d = asMap(v);
     final method = d['method'], state = d['state'];
-    if (!['cash', 'upi'].contains(method) || !['paid', 'confirmed', 'notreceived'].contains(state)) return null;
+    if (!['cash', 'upi', 'razorpay'].contains(method) || !['paid', 'confirmed', 'notreceived'].contains(state)) return null;
     final amount = asInt(d['amount'], 0, 0, 100000);
     final ref = d['ref'] is String && RegExp(r'^[A-Za-z0-9]{0,30}$').hasMatch(d['ref'] as String) ? d['ref'] as String : '';
     return Pay(
@@ -362,8 +362,11 @@ class Rep {
 }
 
 class Person {
-  const Person({required this.nick, required this.area, this.lat, this.lng, required this.upi, required this.rep});
+  const Person({required this.nick, required this.area, this.lat, this.lng, required this.upi, required this.rep, this.payOnline = false});
   final String nick, area, upi;
+
+  /// This person can be paid online in the app (Razorpay payout account ready).
+  final bool payOnline;
   final double? lat, lng;
   final Map<String, Rep> rep;
 
@@ -375,7 +378,7 @@ class Person {
       rep[k] = Rep(asInt(r['n'], 0, 0), asDouble(r['avg']));
     });
     final upi = d['upi'];
-    return Person(nick: asStr(d['nick'], 30), area: asStr(d['area'], 60), lat: asLat(d['lat']), lng: asLng(d['lng']), upi: okUpi(upi) ? upi as String : '', rep: rep);
+    return Person(nick: asStr(d['nick'], 30), area: asStr(d['area'], 60), lat: asLat(d['lat']), lng: asLng(d['lng']), upi: okUpi(upi) ? upi as String : '', rep: rep, payOnline: asBool(d['payOnline']));
   }
 }
 
@@ -423,9 +426,12 @@ class Me {
 }
 
 class SiteConfig {
-  const SiteConfig({this.adminName = 'Karan', this.notice = '', this.feeNow = 0, this.fee = 0, this.adminUpi = ''});
+  const SiteConfig({this.adminName = 'Karan', this.notice = '', this.feeNow = 0, this.fee = 0, this.adminUpi = '', this.online = false});
   final String adminName, notice, adminUpi;
   final double feeNow, fee;
+
+  /// Online payments (Razorpay) are switched on for this server.
+  final bool online;
 
   static SiteConfig parse(Object? v) {
     final c = asMap(v);
@@ -437,6 +443,7 @@ class SiteConfig {
       feeNow: (asDouble(c['feeNow']) ?? 0).clamp(0, 20).toDouble(),
       fee: (asDouble(c['fee']) ?? 0).clamp(0, 20).toDouble(),
       adminUpi: okUpi(upi) ? upi as String : '',
+      online: asBool(c['online']),
     );
   }
 }

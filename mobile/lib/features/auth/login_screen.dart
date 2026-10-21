@@ -61,11 +61,15 @@ class _LoginScreenState extends State<LoginScreen> {
     if (id == null) return;
     try {
       final token = await GoogleAuth.idToken(id);
-      if (token == null) return; // closed the picker
+      if (token == null) {
+        // closed the picker, or Google refused quietly (for example, the app's Android client isn't set up yet)
+        if (mounted) showToast(context, "Google sign-in didn't finish. If no account list appeared, use your phone number below.");
+        return;
+      }
       final r = await Api.instance.post('/auth/google', {'credential': token});
       if (mounted) setState(() => _pinStep = r);
-    } on GoogleSignInException {
-      if (mounted) showToast(context, "Google sign-in didn't work on this phone. Use your phone number below.");
+    } on GoogleSignInException catch (e) {
+      if (mounted) showToast(context, "Google sign-in didn't work on this phone (${e.code.name}). Use your phone number below.");
     } on ApiException catch (e) {
       if (mounted) showToast(context, e.message);
     } on Object {

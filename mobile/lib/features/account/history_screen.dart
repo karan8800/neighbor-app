@@ -55,7 +55,7 @@ class _HistPay {
     final ref = d['ref'] is String && RegExp(r'^[A-Za-z0-9]{1,30}$').hasMatch(d['ref'] as String) ? d['ref'] as String : '';
     final amount = asInt(d['amount'], 0, 0, 100000);
     return _HistPay(
-      method: d['method'] == 'upi' ? 'upi' : 'cash',
+      method: d['method'] == 'upi' || d['method'] == 'razorpay' ? d['method'] as String : 'cash',
       state: pickOf<String>(d['state'], const ['paid', 'confirmed', 'notreceived'], 'paid'),
       amount: amount,
       ref: ref,
@@ -441,7 +441,7 @@ class _BillSheet extends StatelessWidget {
   final Future<void> Function() onFeePaid;
 
   String _payText(_HistPay pay) => pay.state == 'confirmed'
-      ? '✓ Paid by ${pay.method == 'upi' ? 'UPI' : 'cash'}'
+      ? '✓ Paid by ${pay.method == 'upi' ? 'UPI' : pay.method == 'razorpay' ? 'online (Razorpay)' : 'cash'}'
       : pay.state == 'paid'
           ? 'Marked paid, waiting'
           : 'Not received';

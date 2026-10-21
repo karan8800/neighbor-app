@@ -167,3 +167,16 @@ their first login; people who were already logged in create it at their next log
 2. API Keys → Create API key (permission: Sending access). Copy it once; never share it.
 3. Render env: `EMAIL_PROVIDER=resend`, `EMAIL_API_KEY=<the key>`, `EMAIL_FROM=Neighbor <login@yourdomain.in>`.
 Brevo works the same way (`EMAIL_PROVIDER=brevo`, key from SMTP & API → API keys, a verified sender).
+
+## Online payments (Razorpay Route)
+
+1. Razorpay Dashboard → **Route** → enable it (or ask Razorpay support to enable Route on your account).
+2. Account & Settings → **API Keys** → Generate Live key. Put `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`
+   in Render's Environment. Never paste the secret anywhere else.
+3. Account & Settings → **Webhooks** → Add: URL `https://neighbor-app.onrender.com/hooks/razorpay`, events
+   `payment.captured` and `order.paid`, a secret of your choice → put the same secret in `RAZORPAY_WEBHOOK_SECRET`.
+4. People who receive money open the account menu → **Get paid online** and add their name (as on PAN), PAN and a
+   UPI ID or bank account. Razorpay creates a linked account for them.
+5. Payers then see **Pay online** on the deal. The price minus the commission (admin panel → commission %) goes
+   to the receiver's linked account; the commission stays in your Razorpay balance. Razorpay's own fee (about 2%
+   + GST) is taken from your share, so keep the commission at 3% or more.

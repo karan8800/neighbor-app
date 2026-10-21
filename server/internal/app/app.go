@@ -110,6 +110,7 @@ func (a *App) Routes() http.Handler {
 		r.Get("/auth/config", h(a.authConfig))
 		r.Post("/auth/google", h(a.googleLogin))
 		r.Post("/auth/pin", h(a.loginPin))
+		r.Post("/rzp/verify", h(a.verifyOnline))
 		r.Post("/auth/pin/forgot", h(a.forgotPin))
 		r.Post("/auth/pin/forgot/verify", h(a.forgotPinVerify))
 		r.Get("/uploads/{id}", h(a.getUpload))
@@ -119,6 +120,9 @@ func (a *App) Routes() http.Handler {
 			r.Get("/me", h(a.getMe))
 			r.Patch("/me", h(a.updateMe))
 			r.Put("/me/pin", h(a.changePin))
+			r.Get("/me/payout", h(a.getPayout))
+			r.Put("/me/payout", h(a.setPayout))
+			r.Post("/posts/{id}/pay/online", h(a.payOnline))
 			r.Post("/me/dues", h(a.claimDues))
 			r.Get("/me/history", h(a.history))
 			r.Get("/me/careers", h(a.careers))
@@ -171,6 +175,10 @@ func (a *App) Routes() http.Handler {
 			})
 		})
 	})
+
+	// online payments: Razorpay checkout page and Razorpay's webhook (outside /v1: no app headers)
+	r.Get("/pay/{order}", a.payPage)
+	r.Post("/hooks/razorpay", h(a.rzpWebhook))
 
 	// the website
 	r.Handle("/*", a.static())
@@ -329,7 +337,7 @@ func (a *App) static() http.Handler {
 			return
 		}
 		switch r.URL.Path { // public pages with clean links (needed by Google sign-in)
-		case "/privacy", "/terms":
+		case "/privacy", "/terms", "/refund", "/shipping", "/contact":
 			w.Header().Set("Cache-Control", "public, max-age=3600")
 			http.ServeFile(w, r, filepath.Join(root, r.URL.Path[1:]+".html"))
 			return

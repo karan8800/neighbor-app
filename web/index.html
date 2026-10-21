@@ -1089,9 +1089,9 @@ const okUpi = v => typeof v === "string" && UPI_RE.test(v);
 function cleanPerson(d) {
   if (!d || typeof d !== "object") return null;
   return { nick: str(d.nick, 30), area: str(d.area, 60), lat: okLat(d.lat) ? d.lat : null, lng: okLng(d.lng) ? d.lng : null,
-    upi: okUpi(d.upi) ? d.upi : "", duesPaid: Math.round(numIn(d.duesPaid, 0, 1e7, 0)) };
+    upi: okUpi(d.upi) ? d.upi : "", duesPaid: Math.round(numIn(d.duesPaid, 0, 1e7, 0)), payOnline: d.payOnline === true };
 }
-const PAY_METHODS = ["cash","upi"], PAY_STATES = ["paid","confirmed","notreceived"];
+const PAY_METHODS = ["cash","upi","razorpay"], PAY_STATES = ["paid","confirmed","notreceived"];
 function cleanPay(d) {
   if (!d || typeof d !== "object" || !PAY_METHODS.includes(d.method) || !PAY_STATES.includes(d.state)) return null;
   const amount = Math.round(numIn(d.amount, 0, 100000, 0));
@@ -1353,6 +1353,7 @@ function applyFeed(f) {
   const c = f.config || {}, admins = Array.isArray(f.admins) ? f.admins.filter(okId) : [];
   S.cfg = cleanCfg({ adminName: c.adminName, notice: c.notice, fee: c.fee, adminUpi: c.adminUpi, admins, adminId: admins[0] });
   S.cfg.feeNowServer = numIn(c.feeNow, 0, 20, 0);
+  S.cfg.online = c.online === true; // Razorpay online payments are switched on
   S.people = new Map();
   for (const [id, d] of Object.entries(f.people || {})) {
     const p = okId(id) ? cleanPerson(d) : null;
@@ -2431,7 +2432,7 @@ function aboutHTML() {
     <footer class="ab-foot"><span>Made in India 🇮🇳 for neighbors.</span>
       <div class="help-mail"><span>✉️</span><code>${HELP_EMAIL}</code>${copyBtn(HELP_EMAIL)}</div>
       <button class="btn ghost" data-go="careers">🚀 Careers at Neighbor</button>
-      <span style="font-size:.85rem"><a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener">Terms of Use</a></span></footer>
+      <span style="font-size:.85rem"><a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener">Terms of Use</a> · <a href="/refund" target="_blank" rel="noopener">Refunds</a> · <a href="/shipping" target="_blank" rel="noopener">Delivery</a> · <a href="/contact" target="_blank" rel="noopener">Contact</a></span></footer>
   </div>`;
 }
 function careersHTML() {
@@ -3114,7 +3115,7 @@ function payHTML(p) {
   const payer = payerOf(p), payee = payeeOf(p), me = S.me.id, pid = esc(p.id), pay = p.pay, w = S.canWrite ? "" : "disabled";
   if (me !== payer && me !== payee) return "";
   const head = `<div class="pay-h"><span>Payment</span><b class="num">${inr(p.price)}</b></div>`;
-  const how = pay?.method === "upi" ? "UPI" : "cash";
+  const how = pay?.method === "upi" ? "UPI" : pay?.method === "razorpay" ? "online (Razorpay)" : "cash";
   if (pay?.state === "confirmed") {
     const fee = me !== payee || !pay.fee ? "" : pay.feePaid
       ? `<div class="fee-box"><p class="done-t">✓ App fee ₹${pay.fee} paid to ${esc(S.cfg.adminName)}. Thank you!</p></div>`
@@ -3128,13 +3129,16 @@ function payHTML(p) {
     if (pay?.state === "paid") return `<div class="pay">${head}<p><b>${esc(nameOf(payer))} says they paid ₹${pay.amount} by ${how}</b>${pay.ref ? ` (ref ${esc(pay.ref)})` : ""}. ${pay.method === "upi" ? "Check your UPI app" : "Check the cash"}, then tap below.</p>
       <div class="acts col"><button class="btn big" data-act="pay-confirm" data-pid="${pid}" ${w}>✓ Payment received · Complete order</button><button class="btn sm ghost" data-act="pay-notrecv" data-pid="${pid}" ${w}>I didn't get it</button></div></div>`;
     const warn = pay?.state === "notreceived" ? `<p class="warn-t">You marked the last payment as not received.</p>` : "";
-    return `<div class="pay">${head}${warn}<p>${esc(nameOf(payer))} will pay you ₹${p.price}. When the money reaches you, tap one button and the order is complete for both of you.${upiOf(me) ? "" : " Add your UPI ID to your profile so they can pay online."}</p>
+    const onl = S.cfg.online ? (S.people.get(me)?.payOnline ? `<p class="muted">They can also pay online in the app; then the order completes by itself.</p>` : `<p class="muted">Want to be paid online (UPI, card) through the app? <button class="linkish" data-act="payout">Set up Get paid online</button></p>`) : "";
+    return `<div class="pay">${head}${warn}<p>${esc(nameOf(payer))} will pay you ₹${p.price}. When the money reaches you, tap one button and the order is complete for both of you.${upiOf(me) ? "" : " Add your UPI ID to your profile so they can pay online."}</p>${onl}
       <div class="acts col">${upiOf(me) ? "" : `<button class="btn sm ghost" data-act="loc">Add UPI ID</button>`}<button class="btn big" data-act="pay-gotupi" data-pid="${pid}" ${w}>✓ Got ₹${p.price} on UPI · Complete order</button><button class="btn big ghost" data-act="pay-gotcash" data-pid="${pid}" ${w}>✓ Got ₹${p.price} in cash · Complete order</button></div></div>`;
   }
   if (pay?.state === "paid") return `<div class="pay">${head}<p>✓ You paid ₹${pay.amount} by ${how}${pay.ref ? ` (ref ${esc(pay.ref)})` : ""}. Waiting for ${esc(nameOf(payee))} to confirm. The order completes as soon as they do.</p></div>`;
   const warn = pay?.state === "notreceived" ? `<p class="warn-t">${esc(nameOf(payee))} hasn't received your last payment. Please check and try again.</p>` : "";
-  return `<div class="pay">${head}${warn}<p>Pay ${esc(nameOf(payee))} for the ${esc(forWhat(p))}.</p>
-    <div class="acts"><button class="btn sm" data-act="pay-upi" data-pid="${pid}" ${w}>Pay online (UPI)</button><button class="btn sm ghost" data-act="pay-cash" data-pid="${pid}" ${w}>I paid in cash</button></div></div>`;
+  const online = S.cfg.online && S.people.get(payee)?.payOnline
+    ? `<button class="btn big" data-act="pay-online" data-pid="${pid}" ${w}>💳 Pay ${inr(p.price)} online · UPI, card, netbanking</button><p class="muted" style="font-size:.82rem;margin:4px 0 8px">Secured by Razorpay. The order completes as soon as you pay.</p>` : "";
+  return `<div class="pay">${head}${warn}<p>Pay ${esc(nameOf(payee))} for the ${esc(forWhat(p))}.</p>${online}
+    <div class="acts"><button class="btn sm${online ? " ghost" : ""}" data-act="pay-upi" data-pid="${pid}" ${w}>${online ? "Pay by UPI app" : "Pay online (UPI)"}</button><button class="btn sm ghost" data-act="pay-cash" data-pid="${pid}" ${w}>I paid in cash</button></div></div>`;
 }
 function renderQR(el, text) {
   try {
@@ -3252,6 +3256,7 @@ function accountSheet() {
       <button data-go="careers"><span>🚀</span><span class="mid">Careers<small>Work with us</small></span></button>
       <button data-act="loc"><span>✏️</span><span class="mid">Edit profile<small>Name, location, UPI ID</small></span></button>
       ${!S.me.google && AUTH.cfg?.googleClientId ? `<button data-act="link-google"><span>🔐</span><span class="mid">Add Google login<small>Log in with one tap next time</small></span></button>` : ""}
+      ${S.cfg.online ? `<button data-act="payout"><span>💳</span><span class="mid">Get paid online<small>Buyers pay in the app; money comes to your bank or UPI</small></span></button>` : ""}
       <button data-act="change-pin"><span>🔢</span><span class="mid">${S.me.pinSet ? "Change PIN" : "Create a PIN"}<small>Asked every time you log in</small></span></button>
       <button data-act="logout"><span>↩️</span><span class="mid">Log out<small>Switch to another account</small></span></button>
     </div></div>`);
@@ -3289,7 +3294,7 @@ function billSheet(i) {
   const me = S.me.id, R = ROLE[it.kind] || ROLE.food, pay = it.pay;
   const payer = it.kind === "sell" ? it.helper : it.by, payee = it.kind === "sell" ? it.by : it.helper;
   const row = (l, v, sub = "") => `<div class="bill-row"><span class="l">${l}</span><span class="v">${v}${sub ? `<small>${sub}</small>` : ""}</span></div>`;
-  const payRow = pay ? row("Payment", pay.state === "confirmed" ? `✓ Paid by ${pay.method === "upi" ? "UPI" : "cash"}` : pay.state === "paid" ? "Marked paid, waiting" : "Not received",
+  const payRow = pay ? row("Payment", pay.state === "confirmed" ? `✓ Paid by ${pay.method === "upi" ? "UPI" : pay.method === "razorpay" ? "online (Razorpay)" : "cash"}` : pay.state === "paid" ? "Marked paid, waiting" : "Not received",
       [pay.confirmedAt ? `Received ${fmtDT(pay.confirmedAt)}` : pay.paidAt ? `Paid ${fmtDT(pay.paidAt)}` : "", pay.ref ? `Ref ${esc(pay.ref)}` : ""].filter(Boolean).join(" · "))
     : row("Payment", it.price > 0 ? "Not paid yet" : "Free");
   let fee = "";
@@ -3357,7 +3362,7 @@ function earningsOf(uid) {
   for (const p of S.posts.values()) {
     if (!p.pay || p.pay.state !== "confirmed" || payeeOf(p) !== uid) continue;
     count++;
-    if (p.pay.method === "upi") { online += p.pay.amount; fees += p.pay.fee; } else cash += p.pay.amount;
+    if (p.pay.method === "upi" || p.pay.method === "razorpay") { online += p.pay.amount; fees += p.pay.fee; } else cash += p.pay.amount;
   }
   const claimed = uid === S.me.id ? S.me.duesPaid : (S.people.get(uid)?.duesPaid || 0);
   const verified = S.cfg.duesOk[uid] || 0;
@@ -4038,7 +4043,7 @@ function adminPostSheet(key) {
         ${p.details ? `<dt>Details</dt><dd>${esc(p.details)}</dd>` : ""}
         <dt>${p.kind === "food" ? "Offers" : "Offers to help"}</dt><dd class="num">${offers}${chats ? ` · ${chats} ${chats === 1 ? "chat" : "chats"}` : ""}</dd>
         ${p.helper ? `<dt>${p.kind === "sell" ? "Buyer" : "Helper"}</dt><dd><button class="linkish" data-act="adm-user" data-uid="${esc(p.helper)}">${esc(nameOf(p.helper))}</button></dd>` : ""}
-        ${p.pay ? `<dt>Payment</dt><dd>₹${p.pay.amount} by ${p.pay.method === "upi" ? "UPI" : "cash"} · ${p.pay.state === "confirmed" ? "confirmed" : p.pay.state === "paid" ? "marked paid" : "not received"}${p.pay.fee ? ` · fee ₹${p.pay.fee}` : ""}</dd>` : ""}
+        ${p.pay ? `<dt>Payment</dt><dd>₹${p.pay.amount} by ${p.pay.method === "upi" ? "UPI" : p.pay.method === "razorpay" ? "Razorpay" : "cash"} · ${p.pay.state === "confirmed" ? "confirmed" : p.pay.state === "paid" ? "marked paid" : "not received"}${p.pay.fee ? ` · fee ₹${p.pay.fee}` : ""}</dd>` : ""}
         ${p.rating ? `<dt>Rating</dt><dd>${"★".repeat(p.rating.stars)}${"☆".repeat(5 - p.rating.stars)}</dd>` : ""}
       </dl>
       <div class="acts">
@@ -4282,6 +4287,7 @@ document.addEventListener("click", e => {
   if (act === "me") return accountSheet();
   if (act === "link-google") return linkGoogleSheet();
   if (act === "change-pin") return changePinSheet();
+  if (act === "payout") return payoutSheet();
   if (act === "history") return historySheet();
   if (act === "help") return helpSheet();
   if (act === "bill") return billSheet(Number(a.dataset.i));
@@ -4400,6 +4406,10 @@ document.addEventListener("click", e => {
   if (!p) return toast(MESSAGES.gone);
   if (!S.canWrite) return toast("You can only view this page right now.");
   if (act === "pay-upi") return upiSheet(pid);
+  if (act === "pay-online") return busy(a, async () => {
+    const r = await safe(() => http("POST", `/posts/${encodeURIComponent(pid)}/pay/online`), "pay");
+    if (r && typeof r.url === "string" && r.url.startsWith("/pay/")) location.href = r.url;
+  });
   if (act === "fee-pay") return feeSheet(pid);
   if (act === "offer") return offerSheet(pid);
   if (act === "track") return trackSheet(pid);
@@ -4673,6 +4683,51 @@ function pinStep(r, done) {
     });
   };
   draw(r.lockedFor ? `Too many wrong PINs. Try again in ${Math.ceil(r.lockedFor / 60)} min${canEmail ? ", or tap “Forgot PIN”" : ""}.` : "");
+}
+// Get paid online: a Razorpay payout account (UPI or bank) for the money people pay you in the app
+async function payoutSheet() {
+  showSheet(`<div class="sh-head"><div class="mid"><h3>Get paid online</h3><p>Buyers pay in the app, the money comes to you</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" id="poBody"><div class="sys">Loading…</div></div>`);
+  let st;
+  try { st = await http("GET", "/me/payout"); } catch (e) { const b = $("#poBody"); if (b) b.innerHTML = `<div class="empty"><b>Couldn't load</b>${esc(e.serverMessage || "Check your internet and try again.")}</div>`; return; }
+  const b = $("#poBody"); if (!b) return;
+  if (st.status && st.status !== "none") {
+    b.innerHTML = `<div class="pay"><div class="pay-h"><span>${st.status === "ready" ? "✅ Ready" : st.status === "review" ? "⏳ Being checked" : "⚠️ Needs attention"}</span></div>
+      <p><b>${esc(str(st.name, 120))}</b><br>${esc(str(st.dest, 80))}</p><p class="muted">${esc(str(st.message, 300))}</p></div>
+      <p class="muted" style="font-size:.85rem">To change where the money goes, write to ${esc(HELP_EMAIL)}.</p>`;
+    return;
+  }
+  b.innerHTML = `<form id="poForm" class="login-form" novalidate>
+    <p class="muted" style="margin:0">Payments go through Razorpay. You get the price minus the ${S.cfg.fee}% app fee, in Razorpay's normal settlement time (usually 1-2 working days). Razorpay needs your PAN to verify you.</p>
+    <label class="field"><span>FULL NAME (EXACTLY AS ON PAN)</span><input id="po_name" maxlength="120" autocomplete="name"></label>
+    <label class="field"><span>PAN</span><input id="po_pan" maxlength="10" autocapitalize="characters" placeholder="ABCPE1234F" spellcheck="false"></label>
+    <div class="seg two" role="tablist"><button type="button" role="tab" data-po="upi" aria-selected="true">UPI ID</button><button type="button" role="tab" data-po="bank" aria-selected="false">Bank account</button></div>
+    <div id="po_upiBox"><label class="field"><span>UPI ID (IN YOUR NAME)</span><input id="po_vpa" maxlength="100" autocapitalize="none" spellcheck="false" value="${esc(S.me.upi)}" placeholder="yourname@okaxis"></label></div>
+    <div id="po_bankBox" hidden><label class="field"><span>ACCOUNT NUMBER</span><input id="po_acct" inputmode="numeric" maxlength="20"></label>
+      <label class="field"><span>ACCOUNT NUMBER AGAIN</span><input id="po_acct2" inputmode="numeric" maxlength="20"></label>
+      <label class="field"><span>IFSC</span><input id="po_ifsc" maxlength="11" autocapitalize="characters" placeholder="HDFC0001234" spellcheck="false"></label></div>
+    <p class="muted" style="font-size:.82rem;margin:0">Your PAN and bank details go straight to Razorpay. Neighbor keeps only a masked line like "UPI ra****@okaxis".</p>
+    <button class="btn full" type="submit" id="poBtn">Set up online payments</button></form>`;
+  let method = "upi";
+  b.querySelectorAll("[data-po]").forEach(x => x.addEventListener("click", () => {
+    method = x.dataset.po; b.querySelectorAll("[data-po]").forEach(y => y.setAttribute("aria-selected", String(y === x)));
+    $("#po_upiBox").hidden = method !== "upi"; $("#po_bankBox").hidden = method !== "bank";
+  }));
+  $("#poForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const v = id => ($(id)?.value || "").trim();
+    if (v("#po_name").length < 4) return toast("Enter your full name exactly as on your PAN card");
+    if (!/^[A-Za-z]{3}[Pp][A-Za-z][0-9]{4}[A-Za-z]$/.test(v("#po_pan"))) return toast("Enter your personal PAN (like ABCPE1234F)");
+    if (method === "upi" && !okUpi(v("#po_vpa"))) return toast(MESSAGES.badupi);
+    if (method === "bank" && (!/^[0-9]{5,20}$/.test(v("#po_acct")) || v("#po_acct") !== v("#po_acct2"))) return toast("The two account numbers must match (digits only)");
+    if (method === "bank" && !/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(v("#po_ifsc"))) return toast("Enter the 11-character IFSC (like HDFC0001234)");
+    busy($("#poBtn"), async () => {
+      const r = await safe(() => http("PUT", "/me/payout", { name: v("#po_name"), pan: v("#po_pan").toUpperCase(), method, vpa: v("#po_vpa"), account: v("#po_acct"), ifsc: v("#po_ifsc").toUpperCase() }), "payout");
+      if (r === undefined) return;
+      toast(r.ready ? "✅ Online payments are on. Buyers can now pay you in the app." : "Details sent. Razorpay is checking them.");
+      scheduleFeed(); payoutSheet();
+    });
+  });
 }
 // change (or create) the PIN while logged in
 function changePinSheet() {

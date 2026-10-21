@@ -14,6 +14,7 @@ import '../../ui/widgets.dart';
 import '../auth/profile_screen.dart';
 import 'about_screen.dart';
 import 'account_bits.dart';
+import 'payout_screen.dart';
 import 'careers_screen.dart';
 import 'earnings_sheet.dart';
 import 'help_sheet.dart';
@@ -127,6 +128,15 @@ class _AccountSheetState extends State<_AccountSheet> {
           title: 'Add Google login',
           subtitle: 'Log in with one tap next time',
           onTap: () => _then((o) => unawaited(_linkGoogle(o, gid))),
+        ),
+      ],
+      if (s.config.online) ...[
+        gap8,
+        MenuRow(
+          icon: Icons.account_balance_outlined,
+          title: 'Get paid online',
+          subtitle: 'Buyers pay in the app; money comes to your bank or UPI',
+          onTap: () => _push(const PayoutScreen()),
         ),
       ],
       gap8,
