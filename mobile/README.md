@@ -8,7 +8,7 @@ The same app as the website, as a native Android app. It talks to the same Go se
 Every push that changes `mobile/` builds the app on GitHub:
 
 1. GitHub → your repo → **Actions** → **Android app** → the newest run (green tick).
-2. Scroll to **Artifacts** → download **neighbor-android-apk** (a zip) → unzip → `neighbor-…apk`.
+2. Scroll to **Artifacts** → download **neighbordoor-android-apk** (a zip) → unzip → `neighbordoor-…apk`.
 3. Send the APK to your phone (WhatsApp to yourself, Drive or USB), open it, allow
    "Install unknown apps" for that app when Android asks, and install.
    Newer builds install over the old one (same signing key).

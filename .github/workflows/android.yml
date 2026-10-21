@@ -1,6 +1,6 @@
 # Builds the NeighborDoor Android app on every push that changes mobile/.
 # Download the APK from the run's "Artifacts" section (Actions tab → latest run).
-name: Android app
+name: NeighborDoor Android app
 
 on:
   push:
@@ -53,10 +53,10 @@ jobs:
       - name: Name the APK
         run: |
           VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
-          cp build/app/outputs/flutter-apk/app-release.apk "neighbor-${VERSION}-build${{ github.run_number }}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "neighbordoor-${VERSION}-build${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: neighbor-android-apk
-          path: mobile/neighbor-*.apk
+          name: neighbordoor-android-apk
+          path: mobile/neighbordoor-*.apk
           retention-days: 30

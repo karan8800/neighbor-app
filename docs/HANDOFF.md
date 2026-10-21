@@ -151,7 +151,7 @@ Indian neighbourhoods (Hindi/English users, UPI and cash, cheap phones, patchy i
 | Notifications | Website: Web Push, keys made by the server (nothing to set). Android: **Firebase** project (add it to the Google Cloud project "Neighbor"), `mobile/firebase/google-services.json` in the repo, service-account key in Render as `FCM_SERVICE_ACCOUNT` | Steps: `docs/deploy.md` → Push notifications. **Not set up yet** (as of v27). |
 | Online payments | **Razorpay** account "Neighbor App" (activated, live mode, category ecommerce marketplace) | **Route not yet enabled.** A support ticket was raised on 21 Oct 2026 via Help & Support → Others → Integrations Assistance → Products → Route. |
 | Maps / place search | OpenStreetMap tiles; Photon (`GEO_URL`, default photon.komoot.io), proxied and cached by the server | Swap to a paid tile/search provider when traffic grows. |
-| Android builds | GitHub Actions `.github/workflows/android.yml` | APK artifact `neighbor-android-apk`, kept 30 days. Sideloaded (Play Store later). |
+| Android builds | GitHub Actions `.github/workflows/android.yml` | APK artifact `neighbordoor-android-apk`, kept 30 days. Sideloaded (Play Store later). |
 | Policy pages | `/privacy`, `/terms`, `/refund`, `/shipping`, `/contact` | Needed by Google and Razorpay. Contact: karanshrivastav359@gmail.com, Khora Colony, Ghaziabad, UP 201309; grievance officer Karan Kumar. |
 
 **Render environment variables.** Only the names are listed here; the values are in Render. Check them in Render → Environment.
@@ -386,7 +386,7 @@ keep the commission at **3% or more**.
   **for testing only**. Same key means updates install over the old app, and its SHA-1 is registered in Google Cloud. For the Play Store,
   use Play App Signing plus an upload key stored as a GitHub secret (`patch_android.py` already reads `NEIGHBOR_UPLOAD_KEYSTORE`, `NEIGHBOR_UPLOAD_STORE_PASSWORD`,
   `NEIGHBOR_UPLOAD_KEY_ALIAS`, `NEIGHBOR_UPLOAD_KEY_PASSWORD`).
-- **Install:** GitHub → Actions → **Android app** → latest green run → Artifacts → `neighbor-android-apk` → unzip → copy to the phone →
+- **Install:** GitHub → Actions → **Android app** → latest green run → Artifacts → `neighbordoor-android-apk` → unzip → copy to the phone →
   install (allow "unknown apps").
 
 ### 10. Testing
@@ -491,6 +491,7 @@ Early versions (v1–v17) built the core. Their database steps match migrations 
 | v26 | This handoff: `CLAUDE.md`, `docs/HANDOFF.md`, README refresh. No app behaviour change. |
 | v27 | Push notifications: Android (FCM) + website (Web Push) for chats, offers, being chosen, cooking steps, admin announcements; account-menu switch; admin "Send a notification"; app 1.2.0 |
 | v28 | Renamed to **NeighborDoor** everywhere users see it (website, app, emails, notifications, policy pages, docs). Technical names unchanged (see CLAUDE.md → Name). App 1.2.1 |
+| v29 | APK file and GitHub artifact named `neighbordoor-…` too |
 
 ### 14. Troubleshooting
 
