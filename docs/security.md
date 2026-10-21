@@ -30,7 +30,7 @@ These checks are covered by `server/internal/app/app_test.go` (it tries the atta
 
 ## Still to do before a large public launch
 
-- **Payments are not verified with a bank.** Two people can agree to call an online payment "cash". Integrate Razorpay or Cashfree and confirm through their webhook.
+- **Cash and direct-UPI payments are not verified with a bank.** Two people can agree to call a payment "cash". Online payments through Razorpay Route are verified (signature + webhook); push people towards them once Route is live.
 - **Rate limits are per instance** (in memory). With many instances, move them to Redis so the budget is shared.
 - **Chats are private between the two people but not end-to-end encrypted;** admins with database access can read them. Say so in your privacy policy.
 - **Files (photos, PDF bills, voice notes) live in PostgreSQL by default** (`UPLOAD_STORE=db`), so they survive redeploys and work with several servers. The type is checked from the bytes, each file is served only to the people allowed to see it (chat members, buyers who asked for a bill, everyone for listing photos), with a sandboxing CSP, and PDFs always download instead of opening as a page. Files that were uploaded but never attached are deleted after a day. When storage grows, move the files to S3 or R2 with presigned URLs.

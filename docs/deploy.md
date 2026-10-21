@@ -36,7 +36,7 @@ No server to manage; you get a fixed link like `https://neighbor-app.onrender.co
 4. Create. The first build takes a few minutes; then open the `onrender.com` link.
 
 Free-tier limits: the app sleeps after 15 minutes without visitors and takes about a minute to wake;
-uploaded photos are lost when it restarts (Render free has no persistent disk); Neon free has 1 GB storage
+files are kept in the database (`UPLOAD_STORE=db`), so they survive restarts, but they count towards Neon free's 1 GB storage
 and limited compute hours. Fine for testing with friends, not for a real launch.
 
 ## Free always-on server options

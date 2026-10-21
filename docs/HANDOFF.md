@@ -1,7 +1,10 @@
 # NeighborDoor: complete project handoff
 
-**Status:** 21 October 2026, project version **v28** (Android app 1.2.1). The app is called **NeighborDoor** (it was "Neighbor" until v27).
+**Status:** 21 October 2026, project version **v30** (Android app 1.2.1). The app is called **NeighborDoor** (it was "Neighbor" until v27).
 **Owner:** Karan Kumar · GitHub `karan8800` · repo `karan8800/neighbor-app` (private) · live at <https://neighbor-app.onrender.com>.
+
+> **Detailed reference:** every feature, rule, limit, algorithm, API field and screen is in [`docs/SPEC.md`](SPEC.md)
+> (parts in `docs/spec/01…07`). Known bugs found on 21 Oct 2026 are listed in `docs/spec/07-known-issues.md`.
 
 This document is the project's memory. It explains what NeighborDoor is, why it is built this way, how every piece works,
 where everything is hosted, what is finished and what is left. Hand it (or the GitHub repo, which contains it at
@@ -46,7 +49,7 @@ Ye cheezein **Claude account se alag hain**. Claude account delete karne se ye *
    Branch **main** rehne do.
 6. Pehla message ye bhejo (copy-paste):
    ```
-   Read CLAUDE.md and docs/HANDOFF.md fully.
+   Read CLAUDE.md, docs/HANDOFF.md and docs/SPEC.md (with the parts in docs/spec/) fully.
    Then give me, in simple Hinglish, a short summary of the project and the pending tasks.
    Don't change any code yet.
    ```
@@ -492,6 +495,7 @@ Early versions (v1–v17) built the core. Their database steps match migrations 
 | v27 | Push notifications: Android (FCM) + website (Web Push) for chats, offers, being chosen, cooking steps, admin announcements; account-menu switch; admin "Send a notification"; app 1.2.0 |
 | v28 | Renamed to **NeighborDoor** everywhere users see it (website, app, emails, notifications, policy pages, docs). Technical names unchanged (see CLAUDE.md → Name). App 1.2.1 |
 | v29 | APK file and GitHub artifact named `neighbordoor-…` too |
+| v30 | Full feature & algorithm reference: `docs/SPEC.md` + `docs/spec/01…07` (incl. known-issues backlog); doc fixes |
 
 ### 14. Troubleshooting
 

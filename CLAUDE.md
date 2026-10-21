@@ -2,7 +2,9 @@
 
 You are working on **NeighborDoor** (renamed from "Neighbor" in v28), a live app that is used by real people. Read this file fully before you
 change anything. The complete project history, the setup of every outside account and the open tasks are in
-[`docs/HANDOFF.md`](docs/HANDOFF.md). Read the sections of it that touch your task.
+[`docs/HANDOFF.md`](docs/HANDOFF.md). The detailed reference of every feature, rule and algorithm (with exact limits,
+formulas, API fields and screens) is [`docs/SPEC.md`](docs/SPEC.md) and its parts in `docs/spec/`. Read the parts that
+touch your task. Known bugs not fixed yet are in `docs/spec/07-known-issues.md`.
 
 ## The owner
 
@@ -111,7 +113,7 @@ To install PostGIS on a fresh Ubuntu VM: `sudo apt-get install -y postgresql pos
 
 - `main` on GitHub → **Render** builds `server/Dockerfile` (the API + the `web/` folder) and deploys. Migrations
   run at startup. The database is on **Neon** (Postgres + PostGIS).
-- Any push that touches `mobile/` → GitHub Actions builds the APK (artifact `neighbor-android-apk`, about 13 min).
+- Any push that touches `mobile/` → GitHub Actions builds the APK (artifact `neighbordoor-android-apk`, about 13 min).
 - Work on a branch, open a PR, and tell Karan in simple steps how to merge it (GitHub → Pull requests → the PR →
   **Merge pull request** → **Confirm merge**). After the merge, Render deploys by itself in about 3–5 minutes.
 - Pushes that change `.github/workflows/*` need GitHub's `workflow` permission. If a push is refused for
