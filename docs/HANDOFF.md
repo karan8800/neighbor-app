@@ -1,6 +1,6 @@
 # NeighborDoor: complete project handoff
 
-**Status:** 25 October 2026. GitHub documentation baseline: v30; historical deployed lineage: v28/v29. Current local automatic-location work targets Android **1.3.0+7**. These local changes have not been pushed or deployed. See [AUTO_LOCATION_VALIDATION.md](AUTO_LOCATION_VALIDATION.md) for this change's validation; [RELIABILITY_VALIDATION.md](RELIABILITY_VALIDATION.md) records the previous map/notification/release-check round. The app is called **NeighborDoor** (it was "Neighbor" until v27).
+**Status:** 25 October 2026. GitHub documentation baseline: v30; historical deployed lineage: v28/v29. Earlier fixes through Android **1.3.0+7** were pushed by the owner to `fix/verified-app-fixes` at `d7f68970`; main remains `3e3f18b9` and the live web content matches main. Current local updater work targets Android **1.4.0+8** and has not been pushed, published or deployed. See [APP_UPDATES.md](APP_UPDATES.md) for distribution/signing prerequisites and [APP_UPDATE_VALIDATION.md](APP_UPDATE_VALIDATION.md) for checks and remaining rollout work. [AUTO_LOCATION_VALIDATION.md](AUTO_LOCATION_VALIDATION.md) and [RELIABILITY_VALIDATION.md](RELIABILITY_VALIDATION.md) record the earlier phases. The app is called **NeighborDoor** (it was "Neighbor" until v27).
 **Owner:** Karan Kumar · GitHub `karan8800` · repo `karan8800/neighbor-app` (private) · live at <https://neighbor-app.onrender.com>.
 
 > **Detailed reference:** every feature, rule, limit, algorithm, API field and screen is in [`docs/SPEC.md`](SPEC.md)
@@ -411,7 +411,8 @@ keep the commission at **3% or more**.
 
 ### 9. Android app (Flutter)
 
-- **Location/version:** `mobile/`, package `com.aitainment.neighbor`, app name NeighborDoor; current local `pubspec.yaml` is **1.3.0+7**.
+- **Location/version:** `mobile/`, package `com.aitainment.neighbor`, app name NeighborDoor; current local `pubspec.yaml` is **1.4.0+8**.
+- **Updates outside Play Store:** startup/resume checks, Update Now/Later, download progress/cancel/retry and Android's install confirmation. Private GitHub release access stays on the backend. See `APP_UPDATES.md`; first manual installation and a safe migration from the old public test signer are prerequisites for customer rollout.
 - **Runtime:** Material 3; `dart:io` HTTP/WebSocket clients; bearer token in secure storage; `AppStore`/`AppScope`/`AppNav` and an `IndexedStack` shell. `API_BASE` is set at build time; its default remains the Render origin.
 - **Notifications:** `lib/features/notify/push_registration.dart` serializes session registration/revocation, retries failures on a real timer, and reports On only after the server acknowledges the current session. Token refresh and app resume force a recheck. Opt-out/account changes clean the old session/token; stale responses cannot mark a different login On. Taps/foreground announcements verify the notification recipient.
 - **Firebase:** the APK's `mobile/firebase/google-services.json` and the backend's secret service account are separate requirements. Missing client configuration is unavailable; missing backend FCM setup is reported as server unavailable. `tool/patch_android.py` prepares Android permission/icon/channel and removes stale generated Firebase files/plugins when the source file is removed. Actual phone delivery remains a separate test.
@@ -452,12 +453,16 @@ The same rules as `CLAUDE.md`, in short:
 
 ### 12. Status
 
-**Local changes awaiting release:** Earlier payment/deal binding, active paid rides, food-order retry,
-map/notification reliability and release checks are retained. Android **1.3.0+7** adds automatic nearby
-area on web and Flutter. Migration **0015_session_nearby_location** is forward-only and needs no new
-environment variable or paid provider. No GitHub push, remote settings change or live deployment was performed.
-`FIX_VALIDATION.md`, `RELIABILITY_VALIDATION.md` and `AUTO_LOCATION_VALIDATION.md` record each local phase.
-See `RELEASE_CHECKS.md` for remaining physical-phone/provider and production sign-offs.
+**Changes awaiting release:** Earlier payment/deal binding, active paid rides, food-order retry,
+map/notification reliability, release checks and automatic nearby area changes are retained in the owner's
+pushed branch `fix/verified-app-fixes` at `d7f68970`. They are not merged into main; the live web still
+matches old main. Exact backend deployment SHA is not exposed, so health alone cannot confirm it.
+Migration **0015_session_nearby_location** is forward-only and needs no new environment variable or paid provider.
+The new local Android **1.4.0+8** updater adds private GitHub release distribution and verified installation;
+it has no database migration. It has not been pushed or deployed. No remote settings were changed.
+`FIX_VALIDATION.md`, `RELIABILITY_VALIDATION.md`, `AUTO_LOCATION_VALIDATION.md` and `APP_UPDATE_VALIDATION.md`
+record each phase. See `APP_UPDATES.md` and `RELEASE_CHECKS.md` for signing, backend setup,
+first manual installation, physical-phone/provider and production sign-offs.
 
 **Location policy:** Save home/profile separately from current nearby area. Automatic location runs only
 while the app is in use, and only after permission was granted; explicit **Use my current location** can
@@ -550,7 +555,8 @@ Early versions (v1–v17) built the core. Their database steps match migrations 
 | v30 | Full feature & algorithm reference: `docs/SPEC.md` + `docs/spec/01…07` (incl. known-issues backlog); doc fixes |
 | Local after v29 | Exact-deal payment checks and captured-payment review records; payment no longer ends rides; durable food-order retry receipts and web/Android recovery. App 1.2.2+5. Not deployed. |
 | Local reliability phase | App 1.2.3+6: safe map/search/GPS async state, validated geo responses/cache, 0014 per-device/session notification leases/retries, atomic deal-event queueing, acknowledged registration/cleanup, strict PR/push/browser/APK gates and production signing preflight. Not pushed/deployed; final build/device/provider validation is recorded separately. |
-| Local automatic-location phase | App 1.3.0+7: private session nearby location, foreground-only GPS, saved-home separation, manual override and stale-request fencing across web/Flutter/server; consistent nearby discovery and booking checks; migration0015 and location regression checks. Local only; see AUTO_LOCATION_VALIDATION.md. |
+| Automatic-location phase | App 1.3.0+7: private session nearby location, foreground-only GPS, saved-home separation, manual override and stale-request fencing across web/Flutter/server; consistent nearby discovery and booking checks; migration0015 and location regression checks. Included with earlier fixes in pushed branch d7f68970, not merged/deployed; see AUTO_LOCATION_VALIDATION.md. |
+| Local updater phase | App 1.4.0+8: Update Now/Later, private GitHub release metadata/download proxy, streamed APK download, native package/version/hash/signer validation, explicit Android install permission and confirmation, and a gated production publication workflow. Not pushed/published/deployed; old public test signer migration and real-device sign-off remain. See APP_UPDATE_VALIDATION.md and APP_UPDATES.md. |
 
 ### 14. Troubleshooting
 

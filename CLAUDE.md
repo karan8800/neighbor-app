@@ -133,6 +133,9 @@ To install PostGIS on a fresh Ubuntu VM: `sudo apt-get install -y postgresql pos
   require an explicit manual run, private upload-key secrets and release preflight; see `docs/RELEASE_CHECKS.md`.
 - Make **Quality gate** required in the GitHub branch rule before customer rollout. The workflow files do
   not themselves change branch protection, and no remote settings were changed by the local fixes.
+- Sideload updates use the private GitHub release proxy and explicit **Publish Android update** workflow;
+  read `docs/APP_UPDATES.md`. Never put the GitHub token in an APK. The existing 1.2.1 APK uses the bundled
+  public test certificate; customer rollout requires a signing migration, not bypassing production checks.
 - Work on a branch, open a PR, and tell Karan in simple steps how to merge it (GitHub → Pull requests → the PR →
   **Merge pull request** → **Confirm merge**). After the merge, Render deploys by itself in about 3–5 minutes.
 - Pushes that change `.github/workflows/*` need GitHub's `workflow` permission. If a push is refused for

@@ -1,6 +1,6 @@
 # NeighborDoor checks before a release
 
-These checks are local code changes. They have not been pushed to GitHub, run on GitHub Actions, or deployed. They do not buy or enable a map, notification, payment, or other service.
+The earlier fixes and checks were pushed to `fix/verified-app-fixes` at `d7f68970`; this does not prove a merge or deployment. The subsequent Android updater changes are local until explicitly delivered. They do not buy or enable a map, notification, payment, or other service. See [APP_UPDATES.md](APP_UPDATES.md) for the separate customer APK publication process and signing prerequisite.
 
 ## Automatic checks
 
@@ -13,7 +13,7 @@ These checks are local code changes. They have not been pushed to GitHub, run on
 | Browser | Playwright **1.64.1** with Chromium, a separate disposable PostGIS database and local DEV_MODE server. Runs `e2e_payment_order.py`, `e2e_reliability.py` and `e2e_nearby.py` on real browser screens; screenshots and the local server log are retained. Geo responses/failures are mocked and no paid-provider credentials are used. |
 | Android | Flutter **3.44.0**, Java **17**, the committed `pubspec.lock` with `--enforce-lockfile`, fatal analyzer warnings/infos, all Flutter tests, and a release-mode APK build. Ordinary runs require no private signing or provider credentials. |
 
-Workflow tokens have `contents: read` only. Checkout does not persist credentials. Jobs have time limits; a newer commit cancels older checks on the same ref. The Android job receives no secrets when called by the ordinary Quality checks workflow. Go JSON results, browser evidence and APK build metadata/checksums are retained for 14 days.
+Quality-check workflow tokens have `contents: read` only. The explicit Android publication workflow gives only its final publish job `contents: write`. Checkout does not persist credentials. Jobs have time limits; a newer commit cancels older checks on the same ref. The Android job receives no secrets when called by the ordinary Quality checks workflow. Go JSON results, browser evidence and APK build metadata/checksums are retained for 14 days. Native updater tests run with `:app:testReleaseUnitTest -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false`, explicitly enabling the release test variant under AGP 9.
 
 After these files are eventually pushed and the workflow has run, the repository owner should make **Quality gate** a required status check in the GitHub branch rule for `main` and require pull requests. Repository settings cannot be enforced by workflow YAML alone; that rule has **not** been changed here. Render auto-deploy settings also remain unchanged, so a green check must be required before merging into its deployment branch.
 

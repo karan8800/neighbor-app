@@ -13,6 +13,7 @@ import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import '../auth/profile_screen.dart';
 import '../notify/push.dart';
+import '../updates/app_update_host.dart';
 import 'about_screen.dart';
 import 'account_bits.dart';
 import 'payout_screen.dart';
@@ -131,6 +132,13 @@ class _AccountSheetState extends State<_AccountSheet> {
           title: 'About NeighborDoor',
           subtitle: 'What we do, how it works, our vision',
           onTap: () => _push(const AboutScreen()),
+        ),
+        gap8,
+        MenuRow(
+          icon: Icons.system_update_outlined,
+          title: 'Check for updates',
+          subtitle: 'Get the latest NeighborDoor version',
+          onTap: () => _then((o) => unawaited(AppUpdateHost.checkNow(o))),
         ),
         gap8,
         MenuRow(

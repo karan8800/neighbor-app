@@ -4,6 +4,22 @@ name: NeighborDoor Android checks
 
 on:
   workflow_call:
+    inputs:
+      production:
+        type: boolean
+        default: false
+      require_push:
+        type: boolean
+        default: false
+    secrets:
+      NEIGHBOR_UPLOAD_KEYSTORE_BASE64:
+        required: false
+      NEIGHBOR_UPLOAD_STORE_PASSWORD:
+        required: false
+      NEIGHBOR_UPLOAD_KEY_ALIAS:
+        required: false
+      NEIGHBOR_UPLOAD_KEY_PASSWORD:
+        required: false
   workflow_dispatch:
     inputs:
       production:
@@ -27,7 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      NEIGHBOR_BUILD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.production && 'production' || 'test' }}
+      NEIGHBOR_BUILD_MODE: ${{ inputs.production && 'production' || 'test' }}
       NEIGHBOR_API_BASE: ${{ vars.NEIGHBOR_API_BASE || 'https://neighbor-app.onrender.com' }}
     steps:
       - uses: actions/checkout@v4
@@ -68,7 +84,7 @@ jobs:
           NEIGHBOR_UPLOAD_STORE_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_STORE_PASSWORD }}
           NEIGHBOR_UPLOAD_KEY_ALIAS: ${{ secrets.NEIGHBOR_UPLOAD_KEY_ALIAS }}
           NEIGHBOR_UPLOAD_KEY_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_KEY_PASSWORD }}
-          REQUIRE_PUSH: ${{ github.event_name == 'workflow_dispatch' && inputs.require_push && 'true' || 'false' }}
+          REQUIRE_PUSH: ${{ inputs.require_push && 'true' || 'false' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -111,6 +127,14 @@ jobs:
           else
             echo 'Private upload key selected. Physical-device, provider and release sign-offs are still required.' >> BUILD_INFO.txt
           fi
+
+      - name: Native updater validation tests
+        working-directory: mobile/android
+        env:
+          NEIGHBOR_UPLOAD_STORE_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_STORE_PASSWORD }}
+          NEIGHBOR_UPLOAD_KEY_ALIAS: ${{ secrets.NEIGHBOR_UPLOAD_KEY_ALIAS }}
+          NEIGHBOR_UPLOAD_KEY_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_KEY_PASSWORD }}
+        run: ./gradlew :app:testReleaseUnitTest -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:

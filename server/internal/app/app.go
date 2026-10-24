@@ -19,15 +19,16 @@ import (
 )
 
 type App struct {
-	db    *sql.DB
-	cfg   config.Config
-	rl    *limiter
-	sms   SMSSender
-	mail  Mailer // nil when no email provider is set up
-	hub   *Hub
-	push  *pushState
-	stmts sync.Map // prepared statements for hot queries, keyed by SQL text
-	cache struct {
+	db      *sql.DB
+	cfg     config.Config
+	rl      *limiter
+	sms     SMSSender
+	mail    Mailer // nil when no email provider is set up
+	hub     *Hub
+	push    *pushState
+	updates *appUpdateState
+	stmts   sync.Map // prepared statements for hot queries, keyed by SQL text
+	cache   struct {
 		sync.Mutex
 		at     time.Time
 		cfg    appConfig
@@ -45,6 +46,7 @@ func New(db *sql.DB, cfg config.Config) *App {
 	}
 	a.hub = newHub(a)
 	a.push = newPushState()
+	a.updates = newAppUpdateState(cfg)
 	_ = os.MkdirAll(cfg.UploadDir, 0o750)
 	return a
 }
@@ -105,80 +107,88 @@ func (a *App) Routes() http.Handler {
 	})
 
 	r.Route("/v1", func(r chi.Router) {
-		r.Use(a.cors, a.csrf, a.ipLimit, a.loadSession)
+		r.Use(a.cors, a.csrf, a.ipLimit)
 
-		r.Post("/auth/otp", h(a.sendOTP))
-		r.Post("/auth/verify", h(a.verifyOTP))
-		r.Post("/auth/logout", h(a.logout))
-		r.Get("/auth/config", h(a.authConfig))
-		r.Post("/auth/google", h(a.googleLogin))
-		r.Post("/auth/pin", h(a.loginPin))
-		r.Post("/rzp/verify", h(a.verifyOnline))
-		r.Post("/auth/pin/forgot", h(a.forgotPin))
-		r.Post("/auth/pin/forgot/verify", h(a.forgotPinVerify))
-		r.Get("/uploads/{id}", h(a.getUpload))
-
+		// Public downloads never need a login or a database lookup. The GitHub token remains
+		// inside the server; clients only see a vetted, same-origin download path.
+		r.Get("/app-update", h(a.getAppUpdate))
+		r.Get("/app-update/apk/{releaseID}/{assetID}", h(a.downloadAppUpdate))
 		r.Group(func(r chi.Router) {
-			r.Use(a.requireUser)
-			r.Get("/me", h(a.getMe))
-			r.Patch("/me", h(a.updateMe))
-			r.Put("/me/nearby", h(a.updateNearby))
-			r.Put("/me/pin", h(a.changePin))
-			r.Get("/me/payout", h(a.getPayout))
-			r.Put("/me/payout", h(a.setPayout))
-			r.Post("/posts/{id}/pay/online", h(a.payOnline))
-			r.Post("/me/dues", h(a.claimDues))
-			r.Get("/me/history", h(a.history))
-			r.Get("/me/careers", h(a.careers))
-			r.Put("/me/careers", h(a.careers))
-			r.Get("/geo/reverse", h(a.geoReverse))
-			r.Get("/geo/search", h(a.geoSearch))
-			r.Get("/people/{id}", h(a.person))
-			r.Get("/feed", h(a.feed))
-			r.Get("/ws", a.serveWS)
+			r.Use(a.loadSession)
 
-			r.Post("/posts", h(a.createPost))
-			r.Post("/posts/{id}/actions", h(a.postAction))
-			r.Put("/posts/{id}/offer", h(a.putOffer))
-			r.Delete("/posts/{id}/offer", h(a.deleteOffer))
-			r.Post("/posts/{id}/track", h(a.addTrack))
-			r.Post("/posts/{id}/pay", h(a.pay))
-			r.Post("/posts/{id}/fee", h(a.payFee))
-			r.Post("/posts/{id}/order", h(a.placeOrder))
-			r.Post("/posts/{id}/cancel-order", h(a.cancelOrder))
-			r.Post("/posts/{id}/repost", h(a.repost))
-			r.Post("/posts/{id}/respond", h(a.respondLeg))
-			r.Post("/posts/{id}/cancel-ride", h(a.cancelRide))
-			r.Get("/rides", h(a.myRides))
-			r.Post("/rides/plan", h(a.planRide))
-			r.Post("/rides/book", h(a.bookRide))
-			r.Delete("/rides/want", h(a.deleteWant))
-			r.Post("/trips", h(a.createTrip))
-			r.Delete("/trips/{id}", h(a.deleteTrip))
-			r.Post("/trips/{id}/offer", h(a.offerTrip))
-			r.Get("/posts/{id}/messages", h(a.listMessages))
-			r.Post("/posts/{id}/messages", h(a.sendMessage))
-			r.Post("/uploads", h(a.upload))
-			r.Post("/uploads/{id}/link", h(a.fileLink))
-			r.Get("/push/config", h(a.pushConfig))
-			r.Put("/push/device", h(a.putPushDevice))
-			r.Delete("/push/device", h(a.deletePushDevice))
+			r.Post("/auth/otp", h(a.sendOTP))
+			r.Post("/auth/verify", h(a.verifyOTP))
+			r.Post("/auth/logout", h(a.logout))
+			r.Get("/auth/config", h(a.authConfig))
+			r.Post("/auth/google", h(a.googleLogin))
+			r.Post("/auth/pin", h(a.loginPin))
+			r.Post("/rzp/verify", h(a.verifyOnline))
+			r.Post("/auth/pin/forgot", h(a.forgotPin))
+			r.Post("/auth/pin/forgot/verify", h(a.forgotPinVerify))
+			r.Get("/uploads/{id}", h(a.getUpload))
 
-			r.Route("/admin", func(r chi.Router) {
-				r.Use(a.requireAdmin)
-				r.Get("/pin", h(a.pinStatus))
-				r.Post("/pin/unlock", h(a.pinUnlock))
-				r.Group(func(r chi.Router) {
-					r.Use(a.requireAdminUnlocked)
-					r.Put("/pin", h(a.pinSet))
-					r.Delete("/pin", h(a.pinClear))
-					r.Post("/pin/lock", h(a.pinLock))
-					r.Get("/overview", h(a.adminOverview))
-					r.Get("/users/{id}", h(a.adminUser))
-					r.Post("/posts/{id}", h(a.adminPostAction))
-					r.Post("/users/{id}", h(a.adminUserAction))
-					r.Put("/config", h(a.adminConfig))
-					r.Post("/push", h(a.adminPush))
+			r.Group(func(r chi.Router) {
+				r.Use(a.requireUser)
+				r.Get("/me", h(a.getMe))
+				r.Patch("/me", h(a.updateMe))
+				r.Put("/me/nearby", h(a.updateNearby))
+				r.Put("/me/pin", h(a.changePin))
+				r.Get("/me/payout", h(a.getPayout))
+				r.Put("/me/payout", h(a.setPayout))
+				r.Post("/posts/{id}/pay/online", h(a.payOnline))
+				r.Post("/me/dues", h(a.claimDues))
+				r.Get("/me/history", h(a.history))
+				r.Get("/me/careers", h(a.careers))
+				r.Put("/me/careers", h(a.careers))
+				r.Get("/geo/reverse", h(a.geoReverse))
+				r.Get("/geo/search", h(a.geoSearch))
+				r.Get("/people/{id}", h(a.person))
+				r.Get("/feed", h(a.feed))
+				r.Get("/ws", a.serveWS)
+
+				r.Post("/posts", h(a.createPost))
+				r.Post("/posts/{id}/actions", h(a.postAction))
+				r.Put("/posts/{id}/offer", h(a.putOffer))
+				r.Delete("/posts/{id}/offer", h(a.deleteOffer))
+				r.Post("/posts/{id}/track", h(a.addTrack))
+				r.Post("/posts/{id}/pay", h(a.pay))
+				r.Post("/posts/{id}/fee", h(a.payFee))
+				r.Post("/posts/{id}/order", h(a.placeOrder))
+				r.Post("/posts/{id}/cancel-order", h(a.cancelOrder))
+				r.Post("/posts/{id}/repost", h(a.repost))
+				r.Post("/posts/{id}/respond", h(a.respondLeg))
+				r.Post("/posts/{id}/cancel-ride", h(a.cancelRide))
+				r.Get("/rides", h(a.myRides))
+				r.Post("/rides/plan", h(a.planRide))
+				r.Post("/rides/book", h(a.bookRide))
+				r.Delete("/rides/want", h(a.deleteWant))
+				r.Post("/trips", h(a.createTrip))
+				r.Delete("/trips/{id}", h(a.deleteTrip))
+				r.Post("/trips/{id}/offer", h(a.offerTrip))
+				r.Get("/posts/{id}/messages", h(a.listMessages))
+				r.Post("/posts/{id}/messages", h(a.sendMessage))
+				r.Post("/uploads", h(a.upload))
+				r.Post("/uploads/{id}/link", h(a.fileLink))
+				r.Get("/push/config", h(a.pushConfig))
+				r.Put("/push/device", h(a.putPushDevice))
+				r.Delete("/push/device", h(a.deletePushDevice))
+
+				r.Route("/admin", func(r chi.Router) {
+					r.Use(a.requireAdmin)
+					r.Get("/pin", h(a.pinStatus))
+					r.Post("/pin/unlock", h(a.pinUnlock))
+					r.Group(func(r chi.Router) {
+						r.Use(a.requireAdminUnlocked)
+						r.Put("/pin", h(a.pinSet))
+						r.Delete("/pin", h(a.pinClear))
+						r.Post("/pin/lock", h(a.pinLock))
+						r.Get("/overview", h(a.adminOverview))
+						r.Get("/users/{id}", h(a.adminUser))
+						r.Post("/posts/{id}", h(a.adminPostAction))
+						r.Post("/users/{id}", h(a.adminUserAction))
+						r.Put("/config", h(a.adminConfig))
+						r.Post("/push", h(a.adminPush))
+					})
 				})
 			})
 		})

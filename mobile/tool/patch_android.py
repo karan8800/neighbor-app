@@ -60,6 +60,8 @@ start = g.find("    signingConfigs {")
 end = g.find("    buildTypes {", start)
 need(start >= 0 and end > start, "replace signing configuration")
 g = g[:start] + signing + g[end:]
+if 'implementation("androidx.core:core:' not in g:
+    g += '\n// Private APK sharing with the Android installer, plus native validation tests.\ndependencies {\n    implementation("androidx.core:core:1.16.0")\n    testImplementation("junit:junit:4.13.2")\n}\n'
 write(gradle, g)
 
 # ---- AndroidManifest.xml: name, icon, permissions, no cloud backup of the login, links the app opens
@@ -147,6 +149,49 @@ class MainActivity : FlutterActivity() {{
     }}
 }}
 ''')
+
+# ---- Sideload updates: private FileProvider and an explicitly invoked native installer bridge.
+m = read(manifest)
+if 'android.permission.REQUEST_INSTALL_PACKAGES' not in m:
+    m = m.replace('    <application', '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application', 1)
+if 'android:name="androidx.core.content.FileProvider"' not in m:
+    provider = '''        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/neighbor_update_paths"/>
+        </provider>
+    </application>'''
+    m = m.replace('    </application>', provider, 1)
+write(manifest, m)
+xml_dir = Path(app) / 'src/main/res/xml'
+xml_dir.mkdir(parents=True, exist_ok=True)
+write(xml_dir / 'neighbor_update_paths.xml', '<?xml version="1.0" encoding="utf-8"?>\n<paths xmlns:android="http://schemas.android.com/apk/res/android">\n    <cache-path name="updates" path="updates/"/>\n</paths>\n')
+native_dir = Path(main_kt).parent
+test_dir = Path(app) / 'src/test/kotlin/com/aitainment/neighbor'
+test_dir.mkdir(parents=True, exist_ok=True)
+for name in ('NeighborUpdater.kt', 'UpdatePolicy.kt'):
+    shutil.copyfile(Path(root) / 'tool/android_update' / name, native_dir / name)
+shutil.copyfile(Path(root) / 'tool/android_update/UpdatePolicyTest.kt', test_dir / 'UpdatePolicyTest.kt')
+k = read(main_kt)
+if 'NeighborUpdater(this,' not in k:
+    k = k.replace('import io.flutter.embedding.android.FlutterActivity', 'import io.flutter.embedding.android.FlutterActivity\nimport io.flutter.embedding.engine.FlutterEngine', 1)
+    k, n = re.subn(r'class MainActivity : FlutterActivity\(\) \{', '''class MainActivity : FlutterActivity() {
+    private var neighborUpdater: NeighborUpdater? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        neighborUpdater?.close()
+        neighborUpdater = NeighborUpdater(this, flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        neighborUpdater?.close()
+        neighborUpdater = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+''', k, count=1)
+    need(n == 1, 'register updater bridge')
+    write(main_kt, k)
 
 # Firebase settings (mobile/firebase/google-services.json, downloaded from the Firebase console).
 # Without the file the app builds and works as before, just without notifications.

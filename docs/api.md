@@ -7,6 +7,39 @@ All endpoints are under `/v1`, take and return JSON, and answer errors as
 `Authorization: Bearer <token>` (the token is returned by `/auth/verify`).
 **CSRF:** every non-GET request must send `X-Requested-With: neighbor`; cross-site origins are refused.
 
+## Android app updates (public)
+
+These routes work before login and do not read sessions or the database.
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/app-update` | `{available:false}` when disabled or no published release exists; otherwise `{available:true, release:{...}}` below. |
+| GET | `/app-update/apk/{releaseID}/{assetID}` | The vetted current release APK, streamed as `application/vnd.android.package-archive` with a fixed safe filename. Only the exact path from metadata works. |
+
+`release` contains `schema_version:1`, `package_name:"com.aitainment.neighbor"`, positive integer
+`version_code`, `version_name`, positive integer `min_sdk`, lowercase 64-character `apk_sha256` and
+`certificate_sha256`, `apk_size` (1–250 MiB), `notes` (up to 2,000 Unicode code points), and a same-origin
+`download_path`, for example `/v1/app-update/apk/101/201`. The client compares installed version code
+and SDK, then verifies APK size, SHA-256, package identity, version, and installed signing certificate
+before asking Android to install. The API never returns the GitHub token or temporary asset URL.
+
+Set `ANDROID_RELEASE_REPO=owner/repository` together with server-only
+`ANDROID_RELEASE_TOKEN` with read-only Contents access. The latest published stable GitHub release
+must contain uploaded assets named exactly `neighbordoor.apk` and `android-update.json`. The latter
+contains the nine manifest fields above (without `download_path`); no extra or duplicate fields.
+Drafts, prereleases, mismatched sizes and malformed metadata fail closed. Authentication or upstream
+errors return friendly `503 update_unavailable`. A latest-release `404` returns `available:false`
+only after an authenticated releases-list probe confirms Contents access; hidden/inaccessible private
+repositories return `503` instead of incorrectly claiming there is no update.
+
+Successful metadata is cached for two minutes; disabled/no-release/error results for 30 seconds.
+Concurrent checks share one refresh, and failed refreshes never use stale metadata. Download URLs
+for an older release return `404 update_changed` after the next refresh. Downloads restart from the
+beginning on retry (no range support), have a ten-minute deadline, and allow at most four concurrent
+streams per server instance (`503 update_busy` with `Retry-After:30` when full). Per-IP budgets are
+20 checks initially / 30 per minute and 3 downloads initially / 2 per minute, plus the normal API limit.
+No provider credentials, GitHub account, app login or paid distribution service is needed on the phone.
+
 ## Login
 
 | Method | Path | Body | Notes |

@@ -166,6 +166,7 @@ class AndroidPreparationTest(unittest.TestCase):
         (self.root / "tools").mkdir()
         shutil.copyfile(checks.ROOT / "tools/check_release.py", self.root / "tools/check_release.py")
         shutil.copyfile(checks.ROOT / "mobile/tool/patch_android.py", self.mobile / "tool/patch_android.py")
+        shutil.copytree(checks.ROOT / "mobile/tool/android_update", self.mobile / "tool/android_update")
         (self.mobile / "tool/android_proguard.pro").write_text("# test rules\n", encoding="utf-8")
         self.gradle = self.app / "build.gradle.kts"
         self.gradle.write_text('plugins {\n    id("com.android.application")\n}\nandroid {\n    defaultConfig {\n        minSdk = flutter.minSdkVersion\n    }\n    buildTypes {\n        release {\n            signingConfig = signingConfigs.getByName("debug")\n        }\n    }\n}\n', encoding="utf-8")
@@ -188,6 +189,20 @@ class AndroidPreparationTest(unittest.TestCase):
         self.assertIn('if (!uploadFile.isFile)', first)
         self.assertIn('minSdk = maxOf(24, flutter.minSdkVersion)', first)
         self.assertEqual(first.count('create("neighbor")'), 1)
+
+    def test_updater_uses_private_cache_provider_and_registers_native_bridge_once(self):
+        self.prepare()
+        self.prepare()
+        manifest = (self.app / 'src/main/AndroidManifest.xml').read_text(encoding='utf-8')
+        self.assertEqual(manifest.count('android.permission.REQUEST_INSTALL_PACKAGES'), 1)
+        self.assertEqual(manifest.count('android:name="androidx.core.content.FileProvider"'), 1)
+        self.assertIn('android:exported="false"', manifest)
+        paths = (self.app / 'src/main/res/xml/neighbor_update_paths.xml').read_text(encoding='utf-8')
+        self.assertIn('path="updates/"', paths)
+        self.assertNotIn('external-path', paths)
+        activity = (self.app / 'src/main/kotlin/com/aitainment/neighbor/MainActivity.kt').read_text(encoding='utf-8')
+        self.assertEqual(activity.count('NeighborUpdater(this,'), 1)
+        self.assertIn('neighbor_alerts', activity)
 
     def test_removing_firebase_source_clears_generated_configuration(self):
         firebase = {"project_info": {"project_number": "123456", "project_id": "neighbor-test"}, "client": [{"client_info": {"mobilesdk_app_id": "1:123456:android:abc123", "android_client_info": {"package_name": "com.aitainment.neighbor"}}, "api_key": [{"current_key": "public-test-api-key"}]}]}
