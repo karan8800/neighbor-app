@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'core/store.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/profile_screen.dart';
+import 'features/updates/app_update_host.dart';
 import 'ui/nav.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
@@ -23,6 +24,8 @@ class NeighborApp extends StatelessWidget {
         theme: buildTheme(Brightness.light),
         darkTheme: buildTheme(Brightness.dark),
         themeMode: ThemeMode.system,
+        builder: (context, child) =>
+            AppUpdateHost(child: child ?? const SizedBox.shrink()),
         home: const _Root(),
       ),
     );
@@ -57,7 +60,9 @@ class _RootState extends State<_Root> {
       case AppPhase.loggedOut:
         return const LoginScreen();
       case AppPhase.live:
-        if (s.loaded && !s.me.hasLocation) return const ProfileScreen(first: true);
+        if (s.loaded && !s.me.hasLocation) {
+          return const ProfileScreen(first: true);
+        }
         return const Shell();
     }
   }
@@ -70,13 +75,26 @@ class _Splash extends StatelessWidget {
     final c = context.c;
     return Scaffold(
       body: Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.radio_button_checked_rounded, color: c.accent, size: 56),
-          const SizedBox(height: 12),
-          Text('NeighborDoor', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w900, letterSpacing: -1)),
-          const SizedBox(height: 24),
-          const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3)),
-        ]),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.radio_button_checked_rounded, color: c.accent, size: 56),
+            const SizedBox(height: 12),
+            Text(
+              'NeighborDoor',
+              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.w900,
+                letterSpacing: -1,
+              ),
+            ),
+            const SizedBox(height: 24),
+            const SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(strokeWidth: 3),
+            ),
+          ],
+        ),
       ),
     );
   }

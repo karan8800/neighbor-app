@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import '../../core/api.dart';
 import '../../core/json.dart';
@@ -12,7 +12,9 @@ import '../../ui/nav.dart';
 import '../../ui/widgets.dart';
 import '../chats/chat_screen.dart';
 
-enum PushStatus { starting, unavailable, blocked, off, on }
+import 'push_registration.dart';
+
+export 'push_registration.dart' show PushStatus;
 
 /// Pop-up notifications on this phone, through Firebase Cloud Messaging.
 ///
@@ -23,126 +25,101 @@ enum PushStatus { starting, unavailable, blocked, off, on }
 ///
 /// It works when the APK was built with mobile/firebase/google-services.json; otherwise
 /// [status] is [PushStatus.unavailable] and the app works as before.
-class PushService {
+class PushService with WidgetsBindingObserver {
   PushService._();
   static final PushService instance = PushService._();
 
   static const _offKey = 'push_off';
-  static const _retryAfter = Duration(minutes: 2);
-
   final status = ValueNotifier<PushStatus>(PushStatus.starting);
-  bool _started = false, _ready = false;
-  String? _registeredFor; // the login (session token) this phone is registered for
-  DateTime? _failedAt;
+  bool _started = false;
+  PushRegistration? _registration;
   Map<String, String>? _pendingOpen;
 
-  /// The person hasn't switched notifications off on this phone.
   bool get wanted => Prefs.instance.get(_offKey) != true;
 
-  /// Called once after the app starts.
   Future<void> start() async {
     if (_started) return;
     _started = true;
     try {
       await Firebase.initializeApp();
-      _ready = true;
     } on Object {
-      status.value = PushStatus.unavailable; // this build has no Firebase settings
+      status.value = PushStatus.unavailable;
       return;
     }
-    status.value = PushStatus.off;
+    final registration = PushRegistration(_FirebaseRegistrationClient());
+    _registration = registration;
+    registration.status.addListener(
+      () => status.value = registration.status.value,
+    );
     FirebaseMessaging.onMessage.listen(_foreground);
     FirebaseMessaging.onMessageOpenedApp.listen((m) => _open(m.data));
     FirebaseMessaging.instance.onTokenRefresh.listen((_) {
-      _registeredFor = null;
-      _storeChanged();
-    });
+      _synchronize(force: true);
+    }, onError: (Object _) => _synchronize(force: true));
+    AppStore.instance.addListener(_storeChanged);
+    WidgetsBinding.instance.addObserver(this);
+    _synchronize(force: true);
     try {
       final first = await FirebaseMessaging.instance.getInitialMessage();
       if (first != null) _open(first.data);
     } on Object {
-      // no notification opened the app
+      // Opening a notification is optional; registration retries independently.
     }
-    AppStore.instance.addListener(_storeChanged);
-    _storeChanged();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _synchronize(force: true);
+  }
+
+  void _synchronize({bool force = false}) {
+    final s = AppStore.instance;
+    final session = s.phase == AppPhase.live ? Api.instance.token : null;
+    _registration?.synchronize(session, wanted, force: force);
   }
 
   void _storeChanged() {
+    _synchronize();
     final s = AppStore.instance;
-    final token = Api.instance.token;
-    if (s.phase != AppPhase.live || token == null) {
-      _registeredFor = null;
-      return;
-    }
     final pending = _pendingOpen;
-    if (pending != null && s.loaded) {
+    if (pending != null && s.phase == AppPhase.live && s.loaded) {
       _pendingOpen = null;
-      scheduleMicrotask(() => unawaited(_go(pending)));
-    }
-    if (!_ready || !wanted || _registeredFor == token) return;
-    final failed = _failedAt;
-    if (failed != null && DateTime.now().difference(failed) < _retryAfter) return;
-    _registeredFor = token;
-    unawaited(_register(token));
-  }
-
-  Future<void> _register(String session) async {
-    try {
-      final perm = await FirebaseMessaging.instance.requestPermission();
-      if (perm.authorizationStatus == AuthorizationStatus.denied) {
-        status.value = PushStatus.blocked;
-        return;
+      if (pending['recipient'] == s.me.id) {
+        scheduleMicrotask(() => unawaited(_go(pending)));
       }
-      final fcm = await FirebaseMessaging.instance.getToken();
-      if (fcm == null || session != Api.instance.token) return;
-      await Api.instance.put('/push/device', {'kind': 'fcm', 'token': fcm});
-      _failedAt = null;
-      status.value = PushStatus.on;
-    } on ApiException catch (e) {
-      if (!e.isAuthLost) _retryLater();
-    } on Object {
-      _retryLater();
     }
   }
 
-  void _retryLater() {
-    _registeredFor = null;
-    _failedAt = DateTime.now();
-  }
-
-  /// The switch in the account menu.
   Future<void> setWanted(bool on) async {
     Prefs.instance.set(_offKey, on ? null : true);
-    if (!_ready) return;
-    if (on) {
-      _registeredFor = null;
-      _failedAt = null;
-      status.value = PushStatus.starting;
-      _storeChanged();
-      return;
-    }
-    status.value = PushStatus.off;
-    _registeredFor = null;
-    try {
-      final fcm = await FirebaseMessaging.instance.getToken();
-      if (fcm != null) await Api.instance.delete('/push/device', {'token': fcm});
-    } on Object {
-      // the server also forgets the phone when this login ends
-    }
+    if (!on) _pendingOpen = null;
+    _synchronize(force: true);
   }
 
   // ------------------------------------------------------------------ incoming
 
   void _foreground(RemoteMessage m) {
     // With the app open, chats and deals already update live; only announcements need showing.
-    if (m.data['kind'] != 'news') return;
+    if (!wanted ||
+        status.value != PushStatus.on ||
+        m.data['kind'] != 'news' ||
+        m.data['recipient'] != AppStore.instance.me.id) {
+      return;
+    }
     final n = m.notification;
-    final text = [n?.title ?? '', n?.body ?? ''].where((x) => x.isNotEmpty).join(': ');
+    final text = [
+      n?.title ?? '',
+      n?.body ?? '',
+    ].where((x) => x.isNotEmpty).join(': ');
     if (text.isNotEmpty) AppStore.instance.notice('📣 $text');
   }
 
   void _open(Map<String, dynamic> data) {
-    final d = <String, String>{for (final e in data.entries) e.key: '${e.value}'};
+    if (!wanted) return;
+    final d = <String, String>{
+      for (final e in data.entries) e.key: '${e.value}',
+    };
+    if (asId(d['recipient']) == null) return;
     final s = AppStore.instance;
     if (s.phase != AppPhase.live || !s.loaded) {
       _pendingOpen = d; // opens once the app has logged in and loaded
@@ -153,6 +130,13 @@ class PushService {
 
   Future<void> _go(Map<String, String> d) async {
     final s = AppStore.instance;
+    final session = Api.instance.token;
+    if (!wanted ||
+        s.phase != AppPhase.live ||
+        session == null ||
+        d['recipient'] != s.me.id) {
+      return;
+    }
     final type = d['type'];
     if (type == 'news') {
       navigatorKey.currentState?.popUntil((r) => r.isFirst);
@@ -162,6 +146,9 @@ class PushService {
     final postId = asId(d['post']);
     if (postId == null) return;
     if (s.post(postId) == null) await s.refresh();
+    if (session != Api.instance.token || d['recipient'] != s.me.id || !wanted) {
+      return;
+    }
     final p = s.post(postId);
     final nav = navigatorKey.currentState;
     if (p == null || nav == null) return;
@@ -174,7 +161,10 @@ class PushService {
     }
     switch (p.kind) {
       case 'food':
-        AppNav.instance.go('food', sub: p.isOrder ? (p.by == s.me.id ? 'ready' : 'sell') : 'ask');
+        AppNav.instance.go(
+          'food',
+          sub: p.isOrder ? (p.by == s.me.id ? 'ready' : 'sell') : 'ask',
+        );
       case 'dish':
         AppNav.instance.go('food', sub: 'sell');
       case 'sell':
@@ -182,5 +172,45 @@ class PushService {
       default:
         AppNav.instance.go(p.kind);
     }
+  }
+}
+
+class _FirebaseRegistrationClient implements PushRegistrationClient {
+  @override
+  Future<bool> serverReady(String session) async =>
+      (await Api.instance.getForSession(session, '/push/config'))['android'] ==
+      true;
+
+  @override
+  Future<bool> requestPermission() async {
+    final settings = await FirebaseMessaging.instance.requestPermission();
+    return settings.authorizationStatus == AuthorizationStatus.authorized ||
+        settings.authorizationStatus == AuthorizationStatus.provisional;
+  }
+
+  @override
+  Future<String?> token() async {
+    await FirebaseMessaging.instance.setAutoInitEnabled(true);
+    return FirebaseMessaging.instance.getToken();
+  }
+
+  @override
+  Future<bool> register(String session, String token) async =>
+      (await Api.instance.putForSession(session, '/push/device', {
+        'kind': 'fcm',
+        'token': token,
+        'replace': true,
+      }))['on'] ==
+      true;
+
+  @override
+  Future<void> unregister(String session) async {
+    await Api.instance.deleteForSession(session, '/push/device', {'all': true});
+  }
+
+  @override
+  Future<void> deleteToken() async {
+    await FirebaseMessaging.instance.setAutoInitEnabled(false);
+    await FirebaseMessaging.instance.deleteToken();
   }
 }

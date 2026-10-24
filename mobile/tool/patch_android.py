@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Applies NeighborDoor's Android settings to the files `flutter create` made. Safe to run again."""
 import os, re, shutil, sys
+from pathlib import Path
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 app = os.path.join(root, "android", "app")
@@ -13,20 +14,37 @@ def need(cond, what):
     if not cond:
         sys.exit(f"patch_android: couldn't apply '{what}'. The Flutter template changed; update tool/patch_android.py.")
 
-# ---- build.gradle.kts: minimum Android 7 (API 24), fixed signing key for every build
+# ---- build.gradle.kts: minimum Android 7 (API 24), explicit signing mode
+# Update this block on every run, including already-generated projects.
 g = read(gradle)
-if "signingConfigs.getByName(\"neighbor\")" not in g:
+if 'signingConfigs.getByName("neighbor")' not in g:
     g, n = re.subn(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = maxOf(24, flutter.minSdkVersion)", g)
     need(n == 1, "minSdk")
-    signing = '''    signingConfigs {
-        // Upload key for the Play Store when the CI provides one; otherwise the test key in mobile/android-keys.
+    g, n = re.subn(r"    buildTypes \{\n", '    signingConfigs {\n    }\n\n    buildTypes {\n        debug {\n            signingConfig = signingConfigs.getByName("neighbor")\n        }\n', g, count=1)
+    need(n == 1, "signingConfigs")
+    g, n = re.subn(r'signingConfig = signingConfigs\.getByName\("debug"\)',
+                   'signingConfig = signingConfigs.getByName("neighbor")\n'
+                   '            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")', g)
+    need(n == 1, "release signing")
+signing = '''    signingConfigs {
+        // CI test APKs use the bundled public key. Production mode never falls back to it.
         create("neighbor") {
-            val upload = System.getenv("NEIGHBOR_UPLOAD_KEYSTORE")
-            if (upload != null && file(upload).exists()) {
-                storeFile = file(upload)
-                storePassword = System.getenv("NEIGHBOR_UPLOAD_STORE_PASSWORD")
-                keyAlias = System.getenv("NEIGHBOR_UPLOAD_KEY_ALIAS")
-                keyPassword = System.getenv("NEIGHBOR_UPLOAD_KEY_PASSWORD")
+            val upload = System.getenv("NEIGHBOR_UPLOAD_KEYSTORE")?.trim()
+            val production = System.getenv("NEIGHBOR_BUILD_MODE") == "production"
+            if (production && upload.isNullOrEmpty()) {
+                throw GradleException("Production signing requires NEIGHBOR_UPLOAD_KEYSTORE")
+            }
+            if (!upload.isNullOrEmpty()) {
+                val uploadFile = file(upload)
+                if (!uploadFile.isFile) {
+                    throw GradleException("Configured upload keystore does not exist; refusing test-key fallback")
+                }
+                fun signingEnv(name: String): String = System.getenv(name)?.takeIf { it.isNotBlank() }
+                    ?: throw GradleException("Missing signing setting: $name")
+                storeFile = uploadFile
+                storePassword = signingEnv("NEIGHBOR_UPLOAD_STORE_PASSWORD")
+                keyAlias = signingEnv("NEIGHBOR_UPLOAD_KEY_ALIAS")
+                keyPassword = signingEnv("NEIGHBOR_UPLOAD_KEY_PASSWORD")
             } else {
                 storeFile = file("../../android-keys/neighbor-test.p12")
                 storePassword = "neighbor-test-key"
@@ -37,18 +55,14 @@ if "signingConfigs.getByName(\"neighbor\")" not in g:
         }
     }
 
-    buildTypes {
-        debug {
-            signingConfig = signingConfigs.getByName("neighbor")
-        }
 '''
-    g, n = re.subn(r"    buildTypes \{\n", signing, g, count=1)
-    need(n == 1, "signingConfigs")
-    g, n = re.subn(r'signingConfig = signingConfigs\.getByName\("debug"\)',
-                   'signingConfig = signingConfigs.getByName("neighbor")\n'
-                   '            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")', g)
-    need(n == 1, "release signing")
-    write(gradle, g)
+start = g.find("    signingConfigs {")
+end = g.find("    buildTypes {", start)
+need(start >= 0 and end > start, "replace signing configuration")
+g = g[:start] + signing + g[end:]
+if 'implementation("androidx.core:core:' not in g:
+    g += '\n// Private APK sharing with the Android installer, plus native validation tests.\ndependencies {\n    implementation("androidx.core:core:1.16.0")\n    testImplementation("junit:junit:4.13.2")\n}\n'
+write(gradle, g)
 
 # ---- AndroidManifest.xml: name, icon, permissions, no cloud backup of the login, links the app opens
 m = read(manifest)
@@ -136,9 +150,58 @@ class MainActivity : FlutterActivity() {{
 }}
 ''')
 
+# ---- Sideload updates: private FileProvider and an explicitly invoked native installer bridge.
+m = read(manifest)
+if 'android.permission.REQUEST_INSTALL_PACKAGES' not in m:
+    m = m.replace('    <application', '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application', 1)
+if 'android:name="androidx.core.content.FileProvider"' not in m:
+    provider = '''        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/neighbor_update_paths"/>
+        </provider>
+    </application>'''
+    m = m.replace('    </application>', provider, 1)
+write(manifest, m)
+xml_dir = Path(app) / 'src/main/res/xml'
+xml_dir.mkdir(parents=True, exist_ok=True)
+write(xml_dir / 'neighbor_update_paths.xml', '<?xml version="1.0" encoding="utf-8"?>\n<paths xmlns:android="http://schemas.android.com/apk/res/android">\n    <cache-path name="updates" path="updates/"/>\n</paths>\n')
+native_dir = Path(main_kt).parent
+test_dir = Path(app) / 'src/test/kotlin/com/aitainment/neighbor'
+test_dir.mkdir(parents=True, exist_ok=True)
+for name in ('NeighborUpdater.kt', 'UpdatePolicy.kt'):
+    shutil.copyfile(Path(root) / 'tool/android_update' / name, native_dir / name)
+shutil.copyfile(Path(root) / 'tool/android_update/UpdatePolicyTest.kt', test_dir / 'UpdatePolicyTest.kt')
+k = read(main_kt)
+if 'NeighborUpdater(this,' not in k:
+    k = k.replace('import io.flutter.embedding.android.FlutterActivity', 'import io.flutter.embedding.android.FlutterActivity\nimport io.flutter.embedding.engine.FlutterEngine', 1)
+    k, n = re.subn(r'class MainActivity : FlutterActivity\(\) \{', '''class MainActivity : FlutterActivity() {
+    private var neighborUpdater: NeighborUpdater? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        neighborUpdater?.close()
+        neighborUpdater = NeighborUpdater(this, flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        neighborUpdater?.close()
+        neighborUpdater = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+''', k, count=1)
+    need(n == 1, 'register updater bridge')
+    write(main_kt, k)
+
 # Firebase settings (mobile/firebase/google-services.json, downloaded from the Firebase console).
 # Without the file the app builds and works as before, just without notifications.
 services = os.path.join(root, "firebase", "google-services.json")
+sys.path.insert(0, os.path.join(root, "..", "tools"))
+from check_release import CheckFailed, validate_firebase
+try:
+    validate_firebase(Path(services), required=False)
+except CheckFailed as error:
+    sys.exit(f"patch_android: {error}")
 if os.path.isfile(services):
     shutil.copyfile(services, os.path.join(app, "google-services.json"))
     settings = os.path.join(root, "android", "settings.gradle.kts")
@@ -155,6 +218,14 @@ if os.path.isfile(services):
         write(gradle, g)
     print("patch_android: Firebase notifications on")
 else:
+    # Do not keep using an old Firebase project after its source config was removed.
+    generated_services = os.path.join(app, "google-services.json")
+    if os.path.isfile(generated_services):
+        os.remove(generated_services)
+    for plugin_file in (os.path.join(root, "android", "settings.gradle.kts"), gradle):
+        content = read(plugin_file)
+        content = re.sub(r'^.*id\("com\.google\.gms\.google-services"\).*(?:\n|$)', '', content, flags=re.M)
+        write(plugin_file, content)
     print("patch_android: no mobile/firebase/google-services.json, building without notifications")
 
 # ---- R8 rules for the release build

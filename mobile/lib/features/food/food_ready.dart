@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
@@ -12,6 +14,7 @@ import '../chats/chat_api.dart';
 import '../chats/chat_screen.dart';
 import 'food_card.dart';
 import 'food_common.dart';
+import 'food_order_attempt.dart';
 
 /// Home food listed by neighbors, newest first, with what's still available first.
 List<Post> nearbyDishes(AppStore s) {
@@ -40,6 +43,7 @@ class FoodReadyPane extends StatelessWidget {
     final orders = myDishOrders(s);
     final dishes = nearbyDishes(s);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (s.me.id != null) PendingFoodOrders(userId: s.me.id!),
       if (orders.isNotEmpty) ...[
         const FoodHeading('Your orders'),
         for (final p in orders) FoodPostCard(key: ValueKey(p.id), post: p),
@@ -65,6 +69,71 @@ class FoodReadyPane extends StatelessWidget {
           }),
         ),
     ]);
+  }
+}
+
+Future<Map<String, dynamic>> _sendFoodOrder(String userId, String dishId, FoodOrderAttempt attempt, FoodOrderJournal journal) async {
+  if (AppStore.instance.me.id != userId) throw ApiException('unauthorized', 'Open this order from the account that placed it.');
+  try {
+    final result = await Api.instance.post('/posts/$dishId/order', attempt.body);
+    if (!okId(result['id']) || result['total'] is! int || (result['total'] as int) <= 0) {
+      throw ApiException('unavailable', "Couldn't confirm the order. Retry to check the same order.");
+    }
+    try {
+      await journal.clear(userId, dishId, attempt);
+    } on Object {
+      // A failed cleanup keeps the exact request for a safe receipt replay.
+    }
+    return result;
+  } on ApiException catch (e) {
+    if (FoodOrderAttempt.isDefinitiveRejection(e.status, e.code)) {
+      try {
+        await journal.clear(userId, dishId, attempt);
+      } on Object {
+        // Preserve the request until its saved copy can be removed.
+      }
+    }
+    rethrow;
+  }
+}
+
+/// Saved purchases remain reachable without relying on the nearby-listings feed.
+class PendingFoodOrders extends StatelessWidget {
+  const PendingFoodOrders({super.key, required this.userId, this.journal});
+  final String userId;
+  final FoodOrderJournal? journal;
+
+  @override
+  Widget build(BuildContext context) {
+    final storage = journal ?? FoodOrderJournal.instance;
+    return ListenableBuilder(
+      listenable: storage,
+      builder: (context, _) => FutureBuilder<Map<String, FoodOrderAttempt>>(
+        key: ValueKey(userId),
+        future: storage.list(userId),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) return const Padding(padding: EdgeInsets.all(16), child: Hint('Could not read saved orders. Please reopen Food Friend to try again.'));
+          return Column(children: [
+            for (final entry in (snapshot.data ?? <String, FoodOrderAttempt>{}).entries)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text(context.store.post(entry.key)?.title ?? 'Pending food order', style: context.tt.titleMedium),
+                  const Text('Your order is waiting for confirmation. Retry to check the same order before placing another.'),
+                  AsyncButton(
+                    label: 'Retry order confirmation',
+                    onPressed: context.store.canWrite && context.store.me.id == userId ? () async {
+                      final result = await runAction(context, () => _sendFoodOrder(userId, entry.key, entry.value, storage));
+                      if (!context.mounted || AppStore.instance.me.id != userId || result == null) return;
+                      showToast(context, 'Order confirmed: ${inr(asInt(result['total']))}. Chat and payment are on your order card.');
+                    } : null,
+                  ),
+                ]),
+              ),
+          ]);
+        },
+      ),
+    );
   }
 }
 
@@ -213,6 +282,44 @@ class _DishSheetState extends State<_DishSheet> {
   final _lm = TextEditingController();
   final _note = TextEditingController();
   PinValue? _pin;
+  late final String? _userId = AppStore.instance.me.id;
+  FoodOrderAttempt? _pending;
+  bool _loadingPending = true, _storageError = false, _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadPending());
+  }
+
+  Future<void> _loadPending() async {
+    FoodOrderAttempt? pending;
+    var failed = false;
+    try {
+      if (_userId != null) pending = await FoodOrderJournal.instance.load(_userId, widget.initial.id);
+    } on Object {
+      failed = true;
+    }
+    if (!mounted || AppStore.instance.me.id != _userId) return;
+    setState(() {
+      _pending = pending;
+      _loadingPending = false;
+      _storageError = failed;
+      if (pending != null) {
+        final body = pending.body;
+        for (final item in asList(body['items'])) {
+          final values = asMap(item);
+          final index = asInt(values['i'], -1);
+          if (index >= 0 && index < _qty.length) _qty[index] = asInt(values['qty'], 0, 0, 20);
+        }
+        _mode = asStr(body['mode']);
+        _note.text = asStr(body['note'], 200);
+        final drop = Drop.parse(body['drop']);
+        _lm.text = drop?.landmark ?? '';
+        if (drop != null && drop.exact) _pin = PinValue(drop.lat!, drop.lng!);
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -228,7 +335,22 @@ class _DishSheetState extends State<_DishSheet> {
   int _cap(DishItem it) => it.left < 20 ? it.left : 20;
 
   Future<void> _order() async {
+    if (_submitting) return;
+    setState(() => _submitting = true);
+    try {
+      await _placeOrder();
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _placeOrder() async {
     final p = _p, s = AppStore.instance;
+    if (_userId == null || !s.canWrite || s.me.id != _userId || _loadingPending || _storageError) return;
+    if (_pending != null) {
+      await _submitOrder(p, _pending!);
+      return;
+    }
     final modes = _modes(p);
     if (modes.isEmpty) return;
     final mode = modes.contains(_mode) ? _mode! : modes.first;
@@ -252,26 +374,49 @@ class _DishSheetState extends State<_DishSheet> {
     }
     var note = _note.text.replaceAll(RegExp(r'[\u0000-\u001f\u007f]'), ' ').trim();
     if (note.length > 200) note = note.substring(0, 200);
+    var attempt = FoodOrderAttempt.create({'items': items, 'mode': mode, 'drop': drop?.toJson(), 'note': note});
+    try {
+      attempt = await FoodOrderJournal.instance.save(_userId, p.id, attempt);
+    } on Object {
+      if (mounted) showToast(context, 'Could not save this order on your device. Please try again.');
+      return;
+    }
+    if (!mounted || s.me.id != _userId) return;
+    setState(() => _pending = attempt);
+    await _submitOrder(p, attempt);
+  }
+
+  Future<void> _submitOrder(Post p, FoodOrderAttempt attempt) async {
     final say = toaster(widget.outer);
-    final r = await runAction(context, () => Api.instance.post('/posts/${p.id}/order', {'items': items, 'mode': mode, 'drop': drop?.toJson(), 'note': note}));
-    if (r == null || !mounted) return;
+    final cook = AppStore.instance.nameOf(p.by);
+    final r = await runAction(context, () => _sendFoodOrder(_userId!, p.id, attempt, FoodOrderJournal.instance));
+    if (!mounted || AppStore.instance.me.id != _userId) return;
+    if (r == null) {
+      await _loadPending();
+      return;
+    }
     closeSheet(context);
     AppNav.instance.setSub('food', 'ready');
-    say('Order placed: ${inr(asInt(r['total']))}. ${s.nameOf(p.by)} can see it now. Chat and payment are on your order card.');
+    say('Order placed: ${inr(asInt(r['total']))}. $cook can see it now. Chat and payment are on your order card.');
   }
 
   @override
   Widget build(BuildContext context) {
     final s = context.store;
     final c = context.c;
+    if (s.me.id != _userId) {
+      return const Padding(padding: EdgeInsets.all(20), child: Hint('Please reopen this listing after signing in.'));
+    }
     final p = _p;
+    final pending = _pending != null;
+    final editable = !pending && !_loadingPending && !_storageError && !_submitting;
     final open = p.status == 'open' && !s.expired(p);
     final live = open && p.dishLeft > 0 && p.items.length == _qty.length;
     final modes = _modes(p);
     final mode = modes.contains(_mode) ? _mode! : (modes.isEmpty ? 'pickup' : modes.first);
     // stock may have changed while the sheet is open
     for (var i = 0; i < _qty.length && i < p.items.length; i++) {
-      if (_qty[i] > _cap(p.items[i])) _qty[i] = _cap(p.items[i]);
+      if (editable && _qty[i] > _cap(p.items[i])) _qty[i] = _cap(p.items[i]);
     }
     var n = 0, total = 0;
     for (var i = 0; i < _qty.length && i < p.items.length; i++) {
@@ -338,7 +483,7 @@ class _DishSheetState extends State<_DishSheet> {
               ),
               IconButton(
                 tooltip: 'Fewer ${p.items[i].name}',
-                onPressed: live && i < _qty.length && _qty[i] > 0 ? () => setState(() => _qty[i]--) : null,
+                onPressed: editable && live && i < _qty.length && _qty[i] > 0 ? () => setState(() => _qty[i]--) : null,
                 icon: const Icon(Icons.remove_circle_outline_rounded),
               ),
               SizedBox(
@@ -349,12 +494,27 @@ class _DishSheetState extends State<_DishSheet> {
               IconButton(
                 tooltip: 'More ${p.items[i].name}',
                 color: c.food,
-                onPressed: live && i < _qty.length && _qty[i] < _cap(p.items[i]) ? () => setState(() => _qty[i]++) : null,
+                onPressed: editable && live && i < _qty.length && _qty[i] < _cap(p.items[i]) ? () => setState(() => _qty[i]++) : null,
                 icon: const Icon(Icons.add_circle_rounded),
               ),
             ]),
           ),
-        if (live) ...[
+        if (_loadingPending)
+          const Center(child: CircularProgressIndicator())
+        else if (_storageError) ...[
+          const Hint('Could not read your saved order. Please try again before placing another.'),
+          gap12,
+          AsyncButton(label: 'Retry order confirmation', onPressed: _loadPending),
+        ] else if (pending) ...[
+          const Hint('Your order is waiting for confirmation. Retry to check the same order before placing another.'),
+          gap12,
+          if (_submitting) ...[const LinearProgressIndicator(), gap12],
+          AsyncButton(
+            color: c.food,
+            label: _submitting ? 'Confirming order…' : 'Retry order confirmation',
+            onPressed: !_submitting && s.canWrite && s.me.id == _userId ? _order : null,
+          ),
+        ] else if (live) ...[
           gap8,
           const FieldLabel('How do you want it'),
           gap8,

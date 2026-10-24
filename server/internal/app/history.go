@@ -166,14 +166,15 @@ func (a *App) person(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if id != u.ID && !u.isAdmin() {
+		near := effectiveNearby(u)
 		var linked bool
 		if err := a.db.QueryRowContext(ctx, `SELECT EXISTS (
 			SELECT 1 FROM posts WHERE (user_id = $1 AND helper_id = $2) OR (user_id = $2 AND helper_id = $1)
 			UNION ALL SELECT 1 FROM messages m JOIN posts p ON p.id = m.post_id
 			  WHERE (p.user_id = $1 AND m.helper_id = $2) OR (p.user_id = $2 AND m.helper_id = $1)
-			UNION ALL SELECT 1 FROM posts p, users me -- a seller or cook with a live listing near you
-			  WHERE me.id = $1 AND p.user_id = $2 AND p.kind IN ('sell', 'dish') AND p.status = 'open' AND NOT p.hidden AND p.expires_at > now()
-			    AND me.loc IS NOT NULL AND ST_DWithin(p.loc, me.loc, 3500, false))`, u.ID, id).Scan(&linked); err != nil {
+			UNION ALL SELECT 1 FROM posts p -- a seller or cook with a live listing near your current discovery area
+			  WHERE p.user_id = $2 AND p.kind IN ('sell', 'dish') AND p.status = 'open' AND NOT p.hidden AND p.expires_at > now()
+			    AND $3::float8 IS NOT NULL AND ST_DWithin(p.loc, ST_SetSRID(ST_MakePoint($4::float8,$3::float8),4326)::geography, 3500, false))`, u.ID, id, near.Lat, near.Lng).Scan(&linked); err != nil {
 			return err
 		}
 		if !linked {

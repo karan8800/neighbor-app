@@ -1,0 +1,100 @@
+name: Publish Android update
+
+# Publishing is explicit. A source push runs checks; it never distributes an unreviewed APK.
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: Short release notes shown with the update (maximum 2000 characters)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  quality:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/checks.yml
+
+  production:
+    needs: quality
+    uses: ./.github/workflows/android.yml
+    with:
+      production: true
+      require_push: false
+    secrets:
+      NEIGHBOR_UPLOAD_KEYSTORE_BASE64: ${{ secrets.NEIGHBOR_UPLOAD_KEYSTORE_BASE64 }}
+      NEIGHBOR_UPLOAD_STORE_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_STORE_PASSWORD }}
+      NEIGHBOR_UPLOAD_KEY_ALIAS: ${{ secrets.NEIGHBOR_UPLOAD_KEY_ALIAS }}
+      NEIGHBOR_UPLOAD_KEY_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_KEY_PASSWORD }}
+
+  publish:
+    needs: [quality, production]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_NOTES: ${{ inputs.notes }}
+      EXPECTED_CERTIFICATE: ${{ vars.NEIGHBOR_RELEASE_CERT_SHA256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the pinned Android verification tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
+      - uses: actions/download-artifact@v4
+        with:
+          name: neighbordoor-android-production-candidate-${{ github.run_number }}
+          path: release
+      - name: Verify APK and prepare release metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum --check SHA256SUMS.txt
+          grep -Fx 'Build mode: production' BUILD_INFO.txt
+          grep -Fx "Commit: $GITHUB_SHA" BUILD_INFO.txt
+          mv app-release.apk neighbordoor.apk
+          python3 -c 'import os,pathlib; pathlib.Path("notes.txt").write_text(os.environ["RELEASE_NOTES"],encoding="utf-8")'
+          # An API failure must not be mistaken for the first release.
+          gh api "repos/$GH_REPO/releases?per_page=1" > releases.json
+          previous=()
+          if gh api "repos/$GH_REPO/releases/latest" > latest.json 2> latest-error.txt; then
+            tag=$(python3 -c 'import json; print(json.load(open("latest.json"))["tag_name"])')
+            mkdir previous
+            gh release download "$tag" --pattern android-update.json --dir previous
+            previous=(--previous previous/android-update.json)
+          else
+            grep -q 'HTTP 404' latest-error.txt || { cat latest-error.txt; exit 1; }
+          fi
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          test -x "$tools/apksigner" && test -x "$tools/aapt"
+          python3 ../tools/android_release.py --apk neighbordoor.apk --apksigner "$tools/apksigner" --aapt "$tools/aapt" --expected-certificate "$EXPECTED_CERTIFICATE" --notes-file notes.txt --output android-update.json "${previous[@]}"
+      - name: Publish complete assets atomically through a draft release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release
+          tag=$(python3 -c 'import json; m=json.load(open("android-update.json")); print("android-v%s-%s" % (m["version_name"],m["version_code"]))')
+          # Never overwrite a version already handed to users, even after an interrupted attempt.
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo 'This release already exists. Inspect any incomplete draft or increment the app build number.'
+            exit 1
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --draft --title "NeighborDoor $tag" --notes-file notes.txt neighbordoor.apk android-update.json
+          gh release edit "$tag" --draft=false --latest

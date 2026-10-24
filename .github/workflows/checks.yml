@@ -1,0 +1,169 @@
+name: Quality checks
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgis/postgis:16-3.5
+        env:
+          POSTGRES_DB: neighbor_test
+          POSTGRES_USER: neighbor_test
+          POSTGRES_PASSWORD: local-ci-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U neighbor_test -d neighbor_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      TEST_DATABASE_URL: postgres://neighbor_test:local-ci-test-only@127.0.0.1:5432/neighbor_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.7'
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Require a working, disposable PostGIS database
+        run: psql "$TEST_DATABASE_URL" --no-psqlrc --set=ON_ERROR_STOP=1 --command='CREATE EXTENSION IF NOT EXISTS postgis; SELECT postgis_version();'
+      - name: Vet and race-test every Go package (skipped tests fail the gate)
+        run: make test-server TEST_REPORT="$RUNNER_TEMP/go-tests.json"
+      - name: Preserve detailed test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-test-results
+          path: ${{ runner.temp }}/go-tests.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  web-and-tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check web syntax, regression tests and release safeguards
+        run: make test-web
+
+  android:
+    uses: ./.github/workflows/android.yml
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgis/postgis:16-3.5
+        env:
+          POSTGRES_DB: neighbor_browser_test
+          POSTGRES_USER: neighbor_test
+          POSTGRES_PASSWORD: local-ci-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U neighbor_test -d neighbor_browser_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgres://neighbor_test:local-ci-test-only@127.0.0.1:5432/neighbor_browser_test?sslmode=disable
+      DEV_MODE: 'true'
+      DEV_SHOW_ADMIN_OTP: 'false'
+      COOKIE_SECURE: 'false'
+      TRUST_PROXY: 'false'
+      OTP_PEPPER: local-browser-ci-only-0123456789
+      GEO_URL: http://127.0.0.1:1
+      ADDR: 127.0.0.1:8089
+      WEB_DIR: ${{ github.workspace }}/web
+      NEIGHBOR_TEST_URL: http://127.0.0.1:8089
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.7'
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the pinned browser test runtime
+        run: |
+          python3 -m pip install playwright==1.64.1
+          python3 -m playwright install --with-deps chromium
+      - name: Build local API
+        working-directory: server
+        run: go build -mod=readonly -o "$RUNNER_TEMP/neighbor-browser-api" ./cmd/api
+      - name: Exercise payment, order, map, location and notification browser flows
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/browser-results"
+          "$RUNNER_TEMP/neighbor-browser-api" > "$RUNNER_TEMP/browser-results/server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+          ready=false
+          for _ in $(seq 1 30); do
+            if curl --fail --silent "$NEIGHBOR_TEST_URL/healthz" > /dev/null; then ready=true; break; fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          test "$ready" = true || { cat "$RUNNER_TEMP/browser-results/server.log"; exit 1; }
+          python3 tools/e2e_payment_order.py "$RUNNER_TEMP/browser-results/payment-order"
+          python3 tools/e2e_reliability.py "$RUNNER_TEMP/browser-results/reliability"
+          python3 tools/e2e_nearby.py "$RUNNER_TEMP/browser-results/nearby"
+      - name: Preserve browser screenshots and local server log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-regression-results
+          path: ${{ runner.temp }}/browser-results
+          if-no-files-found: warn
+          retention-days: 14
+
+  quality-gate:
+    name: Quality gate
+    if: always()
+    needs: [server, web-and-tools, android, browser]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    env:
+      SERVER_RESULT: ${{ needs.server.result }}
+      WEB_RESULT: ${{ needs.web-and-tools.result }}
+      ANDROID_RESULT: ${{ needs.android.result }}
+      BROWSER_RESULT: ${{ needs.browser.result }}
+    steps:
+      - name: All required checks must pass
+        run: |
+          test "$SERVER_RESULT" = success
+          test "$WEB_RESULT" = success
+          test "$ANDROID_RESULT" = success
+          test "$BROWSER_RESULT" = success

@@ -1,10 +1,11 @@
 # NeighborDoor: complete project handoff
 
-**Status:** 21 October 2026, project version **v30** (Android app 1.2.1). The app is called **NeighborDoor** (it was "Neighbor" until v27).
+**Status:** 25 October 2026. GitHub documentation baseline: v30; historical deployed lineage: v28/v29. Earlier fixes through Android **1.3.0+7** were pushed by the owner to `fix/verified-app-fixes` at `d7f68970`; main remains `3e3f18b9` and the live web content matches main. Current local updater work targets Android **1.4.0+8** and has not been pushed, published or deployed. See [APP_UPDATES.md](APP_UPDATES.md) for distribution/signing prerequisites and [APP_UPDATE_VALIDATION.md](APP_UPDATE_VALIDATION.md) for checks and remaining rollout work. [AUTO_LOCATION_VALIDATION.md](AUTO_LOCATION_VALIDATION.md) and [RELIABILITY_VALIDATION.md](RELIABILITY_VALIDATION.md) record the earlier phases. The app is called **NeighborDoor** (it was "Neighbor" until v27).
 **Owner:** Karan Kumar · GitHub `karan8800` · repo `karan8800/neighbor-app` (private) · live at <https://neighbor-app.onrender.com>.
 
 > **Detailed reference:** every feature, rule, limit, algorithm, API field and screen is in [`docs/SPEC.md`](SPEC.md)
 > (parts in `docs/spec/01…07`). Known bugs found on 21 Oct 2026 are listed in `docs/spec/07-known-issues.md`.
+> These references describe the 21 October snapshot. The validation reports linked above record subsequent fixes.
 
 This document is the project's memory. It explains what NeighborDoor is, why it is built this way, how every piece works,
 where everything is hosted, what is finished and what is left. Hand it (or the GitHub repo, which contains it at
@@ -118,8 +119,9 @@ Indian neighbourhoods (Hindi/English users, UPI and cash, cheap phones, patchy i
 | **Secondhand Friend** | A marketplace: 1–6 photos, category, condition, age, price (0 = free), optional private bill (photo/PDF). Buyers send a price request, the seller accepts one, and the deal follows the normal payment flow. Saved items. | `market.go` (kind `sell`) |
 | **Chats** | One thread per (post, helper): text, photos, PDF, voice notes. Automatic messages for deal events. | `posts.go` messages, `files.go` |
 | **Payments** | Cash, UPI (to the receiver's UPI ID) or **online via Razorpay Route** (card, UPI, netbanking; the money is split automatically). The receiver confirms; ratings follow. | `posts.go` `pay`, `razorpay.go` |
-| **Notifications** | Pop-ups on Android (Firebase Cloud Messaging) and websites (Web Push) for every chat message, a new offer on my request, being chosen, cooking steps, and admin announcements. On/off in the account menu; tapping opens that chat or section. Only the current login's device gets them. | `push.go`, `push_fcm.go`, `push_web.go`, `push_events.go`, trigger in `0011_push.sql` |
+| **Notifications** | Android FCM and Web Push for chats, offers, chosen helpers, cooking steps and announcements. Registration is acknowledged for the current login; durable per-device retries and recipient checks reduce lost/stale alerts. Provider/device delivery still depends on setup and connectivity. | `push.go`, `push_fcm.go`, `push_web.go`, `push_events.go`, migrations `0011_push.sql` and `0014_push_delivery.sql` |
 | **Account** | Profile (nick, area, home location rounded to ~100 m, UPI ID), history of every deal, earnings, "Get paid online" (Razorpay payout), login PIN, help, About, Careers. | `auth.go`, `history.go`, `sweep.go` (careers) |
+| **Nearby area** | Foreground GPS can update the private current nearby area after permission is granted. The header opens a separate automatic/manual area selector. Saved home/profile and existing order/ride/post locations stay fixed. | `nearby.go`, migration `0015_session_nearby_location.sql`, Flutter `features/maps/nearby_*`, web nearby controller |
 | **Admin** | Server-checked admin PIN lock; stats; manage any post (hide/close/cancel/edit/delete); users (pause, confirm dues, reset login PIN, make/remove admin); notice banner; commission %; admin UPI; payments ledger. Every action audit-logged. | `admin.go` |
 
 **Why it's built this way:**
@@ -154,7 +156,7 @@ Indian neighbourhoods (Hindi/English users, UPI and cash, cheap phones, patchy i
 | Notifications | Website: Web Push, keys made by the server (nothing to set). Android: **Firebase** project (add it to the Google Cloud project "Neighbor"), `mobile/firebase/google-services.json` in the repo, service-account key in Render as `FCM_SERVICE_ACCOUNT` | Steps: `docs/deploy.md` → Push notifications. **Not set up yet** (as of v27). |
 | Online payments | **Razorpay** account "Neighbor App" (activated, live mode, category ecommerce marketplace) | **Route not yet enabled.** A support ticket was raised on 21 Oct 2026 via Help & Support → Others → Integrations Assistance → Products → Route. |
 | Maps / place search | OpenStreetMap tiles; Photon (`GEO_URL`, default photon.komoot.io), proxied and cached by the server | Swap to a paid tile/search provider when traffic grows. |
-| Android builds | GitHub Actions `.github/workflows/android.yml` | APK artifact `neighbordoor-android-apk`, kept 30 days. Sideloaded (Play Store later). |
+| Android builds/checks | `.github/workflows/checks.yml` calls `.github/workflows/android.yml` on every PR/push | Ordinary artifacts are `neighbordoor-android-TEST-ONLY-<run>`, kept 14 days. Private production candidates require an explicit manual build and signing preflight; no publication/deployment step. See `RELEASE_CHECKS.md`. |
 | Policy pages | `/privacy`, `/terms`, `/refund`, `/shipping`, `/contact` | Needed by Google and Razorpay. Contact: karanshrivastav359@gmail.com, Khora Colony, Ghaziabad, UP 201309; grievance officer Karan Kumar. |
 
 **Render environment variables.** Only the names are listed here; the values are in Render. Check them in Render → Environment.
@@ -198,9 +200,16 @@ Every variable, with its default and validation, is in `server/internal/config/c
   WebSocket to the people involved or nearby (`{type:"changed",post}`, `{type:"message",post,hid,msg}`, `{type:"signed_out"}`).
   Clients then re-fetch `/v1/feed`.
 - **Notifications** use an outbox. A change writes `push_outbox` rows; chat messages do it through the
-  `messages_push` database trigger, other events through `a.enqueuePush`. A `NOTIFY neighbor_push` wakes every
-  instance, and one of them claims the rows with `FOR UPDATE SKIP LOCKED` and sends them, so nothing goes out
-  twice. Devices are tied to the login session.
+  `messages_push` database trigger; offer/chosen/cooking events use `a.enqueuePushTx` in the same
+  transaction as the business change. Migration 0014 snapshots eligible device/session pairs into
+  `push_deliveries`. Workers claim due deliveries with `FOR UPDATE SKIP LOCKED`, a two-minute lease
+  and bounded parallelism; successful devices are acknowledged separately from failed devices.
+  Retries use backoff/jitter and provider `Retry-After`, up to eight attempts while the event is less
+  than one hour old. A crash can leave a lease to be reclaimed instead of deleting the event first.
+  This is **at-least-once delivery semantics within retry/age limits**, not exactly once or guaranteed
+  phone receipt: a provider may accept a request whose acknowledgement is lost, so a retry can repeat
+  it. Session/recipient checks prevent old queue entries from moving to a later login; notifications
+  already accepted by a provider cannot be recalled on logout.
 - **Background jobs** run in-process:
   - The sweeper, every 30 s, expires requests and closes old ride legs.
   - Hourly, it purges expired sessions and login tickets and deletes expired posts older than 90 days.
@@ -213,23 +222,26 @@ Every variable, with its default and validation, is in `server/internal/config/c
 ```
 CLAUDE.md                 short guide for AI/devs (read first)
 README.md                 overview + how to run
-Makefile                  run / test / e2e / build / load
+Makefile                  run / test-server / test-web / test-mobile / check / e2e / build / load
 docker-compose.yml        local PostGIS + API
 .env.example              every env var, documented
-.github/workflows/android.yml
+.github/workflows/checks.yml   Quality gate on every PR/push/manual run
+.github/workflows/android.yml  strict Flutter + test APK; manual production-candidate mode
 server/
   Dockerfile              multi-stage → alpine, runs as non-root, serves web/
   cmd/api/main.go         config → db.Open → db.Migrate → app.New → HTTP server, graceful shutdown
   cmd/loadtest            seeds users/posts and measures throughput (docs/performance.md)
   internal/config         env vars + validation (config_test.go)
-  internal/db             pool + embedded migrations 0001…0010
+  internal/db             pool + embedded migrations 0001…0015
   internal/app            handlers and rules (table below)
 web/index.html            entire website (HTML + CSS + JS)
 web/{privacy,terms,refund,shipping,contact}.html
 mobile/                   Flutter app (section 9)
-tools/e2e.py              browser end-to-end test (Playwright)
+tools/e2e.py              original full-deal browser test (Playwright)
+tools/e2e_payment_order.py, tools/e2e_reliability.py   local/CI browser regressions
+tools/check_release.py    static checks, no-skipped-Go-tests gate, Android preflight
 tools/build_web.py        historical one-time converter (not used any more)
-docs/                     HANDOFF.md (this), api.md, deploy.md, security.md, performance.md
+docs/                     HANDOFF.md (this), api.md, deploy.md, security.md, performance.md, RELEASE_CHECKS.md
 ```
 
 `server/internal/app` files:
@@ -249,13 +261,13 @@ docs/                     HANDOFF.md (this), api.md, deploy.md, security.md, per
 | `market.go` | secondhand listings, price requests, private bills, automatic chat messages |
 | `rideplan.go`, `rides.go` | segmented rides: matching algorithm; trips, wants, plans, bookings, leg responses |
 | `files.go` | uploads (type sniffed from bytes), access control, serving, signed file links, janitor |
-| `geo.go` | place search / reverse geocode via Photon, with cache + budgets |
+| `geo.go` | validated Photon search/reverse responses, bounded cache + budgets, coordinate-safe reverse-cache reuse, short negative-cache TTL |
 | `history.go` | a person's full deal history |
 | `hub.go` | WebSocket hub, NOTIFY/LISTEN, kick on new login, `audit` |
 | `limiter.go` | token-bucket limiter |
 | `sweep.go` | request expiry, purges, "Post again" (`repost`), careers notify-me |
 | `razorpay.go` | Route linked accounts (payout), online pay orders, checkout page, verify, webhook, `finishOnline` |
-| `push.go` | notification outbox worker, device register/remove, admin announcement, cleanup |
+| `push.go` | durable per-device notification leases/retries/acknowledgements, atomic queueing, session-scoped registration/removal, announcements and cleanup |
 | `push_fcm.go`, `push_web.go` | senders: FCM HTTP v1 (service-account JWT → OAuth token), Web Push (VAPID + RFC 8291 encryption) |
 | `push_events.go` | texts for offer / chosen / cooking-step notifications |
 | `admin.go` | admin PIN, overview, user/post actions, config |
@@ -277,6 +289,10 @@ Migrations live in `server/internal/db/migrations` and run automatically at star
 | 0009_login_pin | users `pin_fails`, `pin_locked_until`; `login_tickets` |
 | 0010_razorpay | payment method `razorpay`; users `rzp_account/status/dest/name/checked_at`; `rzp_orders` |
 | 0011_push | `push_devices` (per session), `push_outbox`, app_config VAPID keys, `messages_push` trigger |
+| 0012_food_order_requests | Atomic food-order retry receipts, scoped to buyer/listing/request ID |
+| 0013_payment_deal_binding | Razorpay accepted-deal snapshots and durable captured-payment review records |
+| 0014_push_delivery | `push_deliveries`: per-device/session snapshot, attempt count, due time and lease; transactional snapshot trigger; best-effort conversion of recent legacy outbox rows only to eligible pre-existing devices |
+| 0015_session_nearby_location | Private session nearby mode/point/label/revision/timestamps and a partial spatial index; saved `users.loc` remains intact |
 
 ### 6. API
 
@@ -342,8 +358,41 @@ server computes the commission at confirmation. For cash/UPI it becomes the rece
 4. **Confirmation:** after payment, `POST /v1/rzp/verify` checks HMAC(order|payment, key secret), re-fetches the payment, checks the
    order id and amount, and captures it. The webhook `/hooks/razorpay` (HMAC of the body with the webhook secret; events
    `payment.captured`, `order.paid`) is the backup path.
-5. **Recording:** `finishOnline` is idempotent. It records the payment (method `razorpay`, fee already settled), marks the deal done
-   and posts a chat message.
+5. **Recording:** `finishOnline` is idempotent. It records the payment (method `razorpay`, fee already settled), completes non-bike
+   deals and posts a chat message. Bike rides stay accepted, with seats reserved and chat open, until the passenger taps **Mark done**.
+
+**Local fixes after v29 (not deployed):** Online checkouts now belong to an exact accepted deal
+(`deal_at`, payer, receiver and amount). Reopening and choosing even the same helper requires a new
+checkout. Post-row locks serialize checkout creation, capture and cash/UPI confirmation. Pending
+cash/UPI declarations prevent starting another online payment. Migration 0013 leaves old unpaid
+checkout snapshots empty, so users must obtain a fresh link; already-paid receipts still replay.
+
+If an obsolete or already-paid checkout has nevertheless been captured (for example an older checkout
+was already open), the app records it in `rzp_payment_reviews` and returns `payment_review`. It never
+attributes that money to a replacement helper or overwrites the current payment. New payments and
+undo/cancel actions on that post are blocked until resolution. No automatic refund is attempted.
+
+Support can list outstanding records with:
+
+```sql
+SELECT payment_id, order_id, post_public_id, payer_id, payee_id, amount, reason, created_at
+FROM rzp_payment_reviews WHERE resolved_at IS NULL ORDER BY created_at;
+```
+
+Confirm the payment and Route transfer in Razorpay, contact the affected parties, and reconcile/refund
+using the existing manual process. Only after that is verified should an authorized operator set
+`resolved_at` and a meaningful `resolution_note` for that exact payment ID. The review record is
+retained even if an old post is deleted. Logs include `online payment needs reconciliation` with IDs
+and reason, without credentials. This release adds no automatic support dashboard or refund API.
+
+**Ready-food retries:** Web and Android persist the exact order request and a random `requestId`
+before sending it. Network failures show **Retry order confirmation**; retries return the original
+order, including after sold-out stock. They cannot edit an uncertain request into a fresh purchase.
+The server commits its retry receipt, stock deduction, order and chat message in one transaction.
+Older installed clients can still order without the key; they need the app update for safe retry recovery.
+The website uses browser Web Locks to coordinate saved requests across tabs. If browser storage
+or Web Locks is unavailable, it stops before ordering and asks the user to allow storage/update
+their browser. Pending requests can be recovered even when their listing is absent from the feed.
 
 Refunds are done manually in the Razorpay Dashboard for now. Razorpay's own fee (about 2% + GST) comes out of NeighborDoor's share, so
 keep the commission at **3% or more**.
@@ -362,44 +411,32 @@ keep the commission at **3% or more**.
 
 ### 9. Android app (Flutter)
 
-- **Location:** `mobile/`. Package `com.aitainment.neighbor`, app name "NeighborDoor", version in `pubspec.yaml` (now `1.2.1+4`).
-- **Server address:** the default API is the Render URL; another server can be set with `--dart-define=API_BASE=…`.
-- **Tech:**
-  - Material 3.
-  - `dart:io` HttpClient API client (Bearer token, `X-Requested-With: neighbor`) and a `dart:io` WebSocket with reconnect.
-  - `AppStore` (ChangeNotifier singleton) + `AppScope`, `AppNav` for tabs/inner tabs, `IndexedStack` shell, overlay toasts.
-  - Token in `flutter_secure_storage`.
-- **Packages:** google_sign_in 7 (`serverClientId` = web client ID), geolocator, image_picker, file_selector, record, audioplayers,
-  path_provider, url_launcher, flutter_map + latlong2 (OSM tiles), firebase_core + firebase_messaging (notifications).
-- **Notifications:** `lib/features/notify/push.dart` registers the FCM token after every login, handles taps (opens
-  the chat or section) and the on/off switch in the account menu. `tool/patch_android.py` adds the
-  `POST_NOTIFICATIONS` permission, the status-bar icon `ic_stat_neighbor`, the high-importance channel
-  `neighbor_alerts` (created in `MainActivity`), and the Google Services plugin when `mobile/firebase/google-services.json`
-  exists. Without that file the app builds without notifications.
-- **Structure:**
-  - `lib/core` holds the API, models, store, media, geo, format, prefs, google_auth.
-  - `lib/ui` holds the theme, widgets and shell.
-  - `lib/features/{auth,home,bike,food,rent,market,chats,deals,account,maps}` has one folder per section.
-  - `mobile/AGENTS.md` lists every shared helper and a **runtime review checklist**.
-- **Build (CI):**
-  1. `tool/prepare_android.sh` runs `flutter create --platforms=android --org com.aitainment --project-name neighbor`.
-  2. `tool/patch_android.py` patches minSdk 24+, signing, R8 rules, manifest (permissions, label, icon, `allowBackup=false`) and icons.
-  3. Then `flutter pub get`, `flutter analyze`, `flutter test`, and `flutter build apk --release`.
-- **Signing:** builds use the test key `mobile/android-keys/neighbor-test.p12` (alias `neighbor`, password `neighbor-test-key`). It is
-  **for testing only**. Same key means updates install over the old app, and its SHA-1 is registered in Google Cloud. For the Play Store,
-  use Play App Signing plus an upload key stored as a GitHub secret (`patch_android.py` already reads `NEIGHBOR_UPLOAD_KEYSTORE`, `NEIGHBOR_UPLOAD_STORE_PASSWORD`,
-  `NEIGHBOR_UPLOAD_KEY_ALIAS`, `NEIGHBOR_UPLOAD_KEY_PASSWORD`).
-- **Install:** GitHub → Actions → **Android app** → latest green run → Artifacts → `neighbordoor-android-apk` → unzip → copy to the phone →
-  install (allow "unknown apps").
+- **Location/version:** `mobile/`, package `com.aitainment.neighbor`, app name NeighborDoor; current local `pubspec.yaml` is **1.4.0+8**.
+- **Updates outside Play Store:** startup/resume checks, Update Now/Later, download progress/cancel/retry and Android's install confirmation. Private GitHub release access stays on the backend. See `APP_UPDATES.md`; first manual installation and a safe migration from the old public test signer are prerequisites for customer rollout.
+- **Runtime:** Material 3; `dart:io` HTTP/WebSocket clients; bearer token in secure storage; `AppStore`/`AppScope`/`AppNav` and an `IndexedStack` shell. `API_BASE` is set at build time; its default remains the Render origin.
+- **Notifications:** `lib/features/notify/push_registration.dart` serializes session registration/revocation, retries failures on a real timer, and reports On only after the server acknowledges the current session. Token refresh and app resume force a recheck. Opt-out/account changes clean the old session/token; stale responses cannot mark a different login On. Taps/foreground announcements verify the notification recipient.
+- **Firebase:** the APK's `mobile/firebase/google-services.json` and the backend's secret service account are separate requirements. Missing client configuration is unavailable; missing backend FCM setup is reported as server unavailable. `tool/patch_android.py` prepares Android permission/icon/channel and removes stale generated Firebase files/plugins when the source file is removed. Actual phone delivery remains a separate test.
+- **Maps:** `map_selection.dart` keeps the selected coordinates separate from reverse-geocode labels and ignores late responses/GPS results after a newer choice or close. Search clears stale suggestions as soon as the query changes. Blank coordinates and the initial overview cannot silently become a destination. Users can retry address lookup or supply a name when the provider has no address. Web follows the same selection rules and recovers from a failed map-library load.
+- **Structure:** core API/models/store/media/geo are in `lib/core`; shared UI/navigation in `lib/ui`; feature code in `lib/features`; regression tests in `test`. Read `mobile/AGENTS.md` for runtime/layout review rules.
+- **CI:** pinned Flutter **3.44.0** and Java **17**; Android generation uses `--no-pub`; `flutter pub get --enforce-lockfile` uses the committed lockfile; analyzer warnings and infos are fatal; tests run before the APK build. All PRs/pushes call this through **Quality checks**.
+- **Signing/download:** ordinary artifacts are **neighbordoor-android-TEST-ONLY-...**, signed with the existing public test key for development installs. A release-mode build is not a production-signed release. Explicit manual production candidates require a private upload key, HTTPS configuration and preflight; a missing configured key cannot fall back to the test key. For Play, plan Play App Signing, certificate registrations and an AAB separately.
+- **Instructions:** GitHub → Actions → **Quality checks** → completed green run → Artifacts → **neighbordoor-android-TEST-ONLY-...**. See `mobile/README.md` and `RELEASE_CHECKS.md`; local code changes are not yet available in GitHub artifacts until intentionally pushed.
 
-### 10. Testing
+### 10. Testing and release gates
 
 | What | How |
 |---|---|
-| Go integration tests | `cd server && TEST_DATABASE_URL=… go test ./...` (needs PostGIS). Covers the full food deal, admin/auth guards, OTP limits, concurrent offers, dev-mode admin OTP, receiver confirm, chat privacy, dish orders, market, rides planner + bookings, sweeps, Google login (fake JWKS), login PIN, Razorpay Route (fake Razorpay server), config. |
-| Browser E2E | Server on :8080 with `DEV_MODE=true`, then `python3 tools/e2e.py` (Playwright). Two neighbors do a food deal; PIN `4826`. |
-| Flutter | `flutter analyze` + `flutter test` (CI runs both). |
-| Load | `make load` (see `docs/performance.md`; about 250 req/s on 2 vCPU with everything on one box). |
+| Go | `make test-server` with `TEST_DATABASE_URL` pointing to a **disposable** PostGIS database. Tests drop/recreate the public schema. Runs vet and race tests and rejects missing-DB skips or incomplete JSON results. Fake Google, Razorpay, FCM and geo providers keep tests independent of live accounts. |
+| Web/tools | `make test-web`: Python/web syntax, all `tools/test_*.cjs` regressions and release-preflight safeguard tests. |
+| Flutter | `make test-mobile`: enforced lockfile, analyzer with fatal warnings/infos and all tests. Android APK building is a separate CI step. |
+| Browser | Disposable DEV_MODE server on `127.0.0.1:8089`, then `python3 tools/e2e_payment_order.py <output-dir>` and `python3 tools/e2e_reliability.py <output-dir>`. Tests cover actual phone-width screens and mocked provider/network failures. CI runs both in a separate PostGIS job and retains evidence. |
+| Quality gate | `.github/workflows/checks.yml` requires server, web/tools, Android and browser jobs. The owner must later make **Quality gate** a required GitHub branch status check; no branch rule or Render deployment setting was changed here. |
+| Release/device | `RELEASE_CHECKS.md` distinguishes test signing, production-candidate preflight, staging migrations, phone install/update, real provider delivery and rollout sign-off. A passing unit suite is not proof of these checks. |
+| Load | `make load` and `docs/performance.md`. Existing measurements are historical; this reliability work does not establish production capacity. |
+
+**Geo backend behavior:** search accepts 2–80 Unicode characters and keeps valid India point results, including separate same-name locations. Responses must be valid bounded JSON; malformed/oversized provider output returns `502 geo_down`, rather than being cached as no results. Empty searches cache for 30 seconds; valid results for six hours. Reverse lookups cache a readable name while returning the caller's own coordinates rounded to five decimals; an empty reverse result is not cached. Cache keys include `GEO_URL`. The upstream timeout is six seconds. `GEO_URL` still expects Photon-compatible endpoints/data; a different paid provider may need an adapter and separate tile configuration.
+
+**Notification migration/operations:** 0014 is forward-only. It snapshots eligible current sessions at enqueue time and converts recent legacy rows only for devices that predate the event; it cannot recover events already removed by an old worker. Coordinate old-worker shutdown/migration/new-worker startup in staging before rollout; do not assume mixed old/new queue workers are compatible. FCM configuration failures and transient provider errors keep registrations/queued attempts for retry; only an explicit FCM `UNREGISTERED` response retires that token. Retry exhaustion or event expiry can still prevent delivery. Inspect `push_deliveries` attempt/lease/due times and server `push claim failed`, `push failed`, `push acknowledgement failed` logs when diagnosing delivery. Provider acceptance is not a phone-delivery receipt.
 
 ### 11. Working on this project (rules for any developer or AI)
 
@@ -416,14 +453,34 @@ The same rules as `CLAUDE.md`, in short:
 
 ### 12. Status
 
-**Done and live (or ready):**
+**Changes awaiting release:** Earlier payment/deal binding, active paid rides, food-order retry,
+map/notification reliability, release checks and automatic nearby area changes are retained in the owner's
+pushed branch `fix/verified-app-fixes` at `d7f68970`. They are not merged into main; the live web still
+matches old main. Exact backend deployment SHA is not exposed, so health alone cannot confirm it.
+Migration **0015_session_nearby_location** is forward-only and needs no new environment variable or paid provider.
+The new local Android **1.4.0+8** updater adds private GitHub release distribution and verified installation;
+it has no database migration. It has not been pushed or deployed. No remote settings were changed.
+`FIX_VALIDATION.md`, `RELIABILITY_VALIDATION.md`, `AUTO_LOCATION_VALIDATION.md` and `APP_UPDATE_VALIDATION.md`
+record each phase. See `APP_UPDATES.md` and `RELEASE_CHECKS.md` for signing, backend setup,
+first manual installation, physical-phone/provider and production sign-offs.
+
+**Location policy:** Save home/profile separately from current nearby area. Automatic location runs only
+while the app is in use, and only after permission was granted; explicit **Use my current location** can
+request permission. A manual nearby selection takes precedence over late GPS callbacks. Server-side
+session context/revision checks reject stale login/mode writes. GPS points older than 30 minutes fall
+back to home. New posts/orders use a snapshot of the effective area, while existing transactions keep
+their original locations. Clients update after movement rather than sending every GPS event; poor GPS,
+network failures and unavailable permissions retain a usable saved/manual area and truthful status.
+Public profiles continue to expose only the saved coarse area. See `api.md` for freshness and accuracy rules.
+
+**Historical feature baseline (live/provider status must be checked separately):**
 
 - Everything in section 1: all five sections, chats with attachments, ratings, history, earnings, admin, About, Careers (8 roles,
   shown as "Not open", with a notify-me option).
 - Google + phone login, the one-device rule, the login PIN with lockout, Forgot PIN (needs an email provider), and admin PIN reset.
 - Android app 1.1.0, built by CI and installed on Karan's phone; Google login on Android works.
 - Policy pages (privacy, terms, refund, shipping/delivery, contact).
-- Push notifications (v27): website pop-ups work once deployed; Android pop-ups need the Firebase setup below.
+- Push notification implementation began in v27; current local retry/registration fixes are not deployed. Real web/Android delivery requires permission, provider configuration and a device test.
 - Razorpay account activated (live).
 
 **Pending: next steps, in order:**
@@ -439,7 +496,7 @@ The same rules as `CLAUDE.md`, in short:
    - create the Firebase project;
    - commit `mobile/firebase/google-services.json`;
    - set `FCM_SERVICE_ACCOUNT` in Render;
-   - install APK 1.2.0.
+   - build the current candidate with `require_push`, install it on a test phone, and record foreground/background/closed-app delivery and account-switch results (see `RELEASE_CHECKS.md`).
 3. **Phone login for real users.** If Render still has `DEV_MODE=true` / `SMS_PROVIDER=console`, the phone code is shown on screen.
    The PIN protects existing accounts, but anyone can create new accounts with any number. Before the public launch, choose one:
    - MSG91 with a DLT-approved template, then set `DEV_MODE=false` and `SMS_PROVIDER=msg91`; or
@@ -496,6 +553,10 @@ Early versions (v1–v17) built the core. Their database steps match migrations 
 | v28 | Renamed to **NeighborDoor** everywhere users see it (website, app, emails, notifications, policy pages, docs). Technical names unchanged (see CLAUDE.md → Name). App 1.2.1 |
 | v29 | APK file and GitHub artifact named `neighbordoor-…` too |
 | v30 | Full feature & algorithm reference: `docs/SPEC.md` + `docs/spec/01…07` (incl. known-issues backlog); doc fixes |
+| Local after v29 | Exact-deal payment checks and captured-payment review records; payment no longer ends rides; durable food-order retry receipts and web/Android recovery. App 1.2.2+5. Not deployed. |
+| Local reliability phase | App 1.2.3+6: safe map/search/GPS async state, validated geo responses/cache, 0014 per-device/session notification leases/retries, atomic deal-event queueing, acknowledged registration/cleanup, strict PR/push/browser/APK gates and production signing preflight. Not pushed/deployed; final build/device/provider validation is recorded separately. |
+| Automatic-location phase | App 1.3.0+7: private session nearby location, foreground-only GPS, saved-home separation, manual override and stale-request fencing across web/Flutter/server; consistent nearby discovery and booking checks; migration0015 and location regression checks. Included with earlier fixes in pushed branch d7f68970, not merged/deployed; see AUTO_LOCATION_VALIDATION.md. |
+| Local updater phase | App 1.4.0+8: Update Now/Later, private GitHub release metadata/download proxy, streamed APK download, native package/version/hash/signer validation, explicit Android install permission and confirmation, and a gated production publication workflow. Not pushed/published/deployed; old public test signer migration and real-device sign-off remain. See APP_UPDATE_VALIDATION.md and APP_UPDATES.md. |
 
 ### 14. Troubleshooting
 
@@ -508,6 +569,6 @@ Early versions (v1–v17) built the core. Their database steps match migrations 
 | "Pay online" button doesn't appear | `RAZORPAY_KEY_*` not set, or the receiver hasn't finished **Get paid online** (status must be ready) |
 | Razorpay payout setup fails | Route is not enabled on the account, or the name doesn't match the PAN |
 | Render deploy fails at start with a config error | Read the log line. `config.go` explains every rule (for example both Razorpay keys or neither; `OTP_PEPPER` at least 16 characters). |
-| No pop-ups on Android | Account menu → Notifications says "Not available": the APK was built without `mobile/firebase/google-services.json`. Says "Blocked": allow notifications in phone Settings → Apps → NeighborDoor. On but nothing comes: `FCM_SERVICE_ACCOUNT` missing in Render, or the Render log shows `fcm:` errors (`SERVICE_DISABLED` → enable "Firebase Cloud Messaging API" in Google Cloud). |
+| No pop-ups on Android | Check the account notification status: unavailable client configuration, backend setup unavailable, blocked permission, retrying registration or stopping cleanup are distinct. On means registration was acknowledged, not that a phone received a message. Verify the Firebase project/service account and `push_deliveries`/provider error logs, then test a real phone. Configuration/provider failures must not be treated as an invalid device token. |
 | No pop-ups on the website | The browser blocked them (lock icon next to the address → Notifications → Allow), or it's iPhone Safari without "Add to Home Screen". |
 | App can't reach the server | Check `/healthz` in a browser. The APK uses the Render URL baked in at build time (`API_BASE`). |

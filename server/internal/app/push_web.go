@@ -15,7 +15,6 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -206,7 +205,7 @@ func (a *App) sendWebPush(ctx context.Context, d pushDevice, n pushNote) (gone b
 	if err != nil {
 		return false, err
 	}
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
 	res.Body.Close()
 	switch {
 	case res.StatusCode >= 200 && res.StatusCode < 300:
@@ -214,7 +213,7 @@ func (a *App) sendWebPush(ctx context.Context, d pushDevice, n pushNote) (gone b
 	case res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone:
 		return true, nil
 	default:
-		return false, errors.New("web push: " + res.Status + " " + strings.TrimSpace(string(raw[:min(len(raw), 200)])))
+		return false, providerFailure("web push", res)
 	}
 }
 

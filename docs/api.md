@@ -7,6 +7,39 @@ All endpoints are under `/v1`, take and return JSON, and answer errors as
 `Authorization: Bearer <token>` (the token is returned by `/auth/verify`).
 **CSRF:** every non-GET request must send `X-Requested-With: neighbor`; cross-site origins are refused.
 
+## Android app updates (public)
+
+These routes work before login and do not read sessions or the database.
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/app-update` | `{available:false}` when disabled or no published release exists; otherwise `{available:true, release:{...}}` below. |
+| GET | `/app-update/apk/{releaseID}/{assetID}` | The vetted current release APK, streamed as `application/vnd.android.package-archive` with a fixed safe filename. Only the exact path from metadata works. |
+
+`release` contains `schema_version:1`, `package_name:"com.aitainment.neighbor"`, positive integer
+`version_code`, `version_name`, positive integer `min_sdk`, lowercase 64-character `apk_sha256` and
+`certificate_sha256`, `apk_size` (1–250 MiB), `notes` (up to 2,000 Unicode code points), and a same-origin
+`download_path`, for example `/v1/app-update/apk/101/201`. The client compares installed version code
+and SDK, then verifies APK size, SHA-256, package identity, version, and installed signing certificate
+before asking Android to install. The API never returns the GitHub token or temporary asset URL.
+
+Set `ANDROID_RELEASE_REPO=owner/repository` together with server-only
+`ANDROID_RELEASE_TOKEN` with read-only Contents access. The latest published stable GitHub release
+must contain uploaded assets named exactly `neighbordoor.apk` and `android-update.json`. The latter
+contains the nine manifest fields above (without `download_path`); no extra or duplicate fields.
+Drafts, prereleases, mismatched sizes and malformed metadata fail closed. Authentication or upstream
+errors return friendly `503 update_unavailable`. A latest-release `404` returns `available:false`
+only after an authenticated releases-list probe confirms Contents access; hidden/inaccessible private
+repositories return `503` instead of incorrectly claiming there is no update.
+
+Successful metadata is cached for two minutes; disabled/no-release/error results for 30 seconds.
+Concurrent checks share one refresh, and failed refreshes never use stale metadata. Download URLs
+for an older release return `404 update_changed` after the next refresh. Downloads restart from the
+beginning on retry (no range support), have a ten-minute deadline, and allow at most four concurrent
+streams per server instance (`503 update_busy` with `Retry-After:30` when full). Per-IP budgets are
+20 checks initially / 30 per minute and 3 downloads initially / 2 per minute, plus the normal API limit.
+No provider credentials, GitHub account, app login or paid distribution service is needed on the phone.
+
 ## Login
 
 | Method | Path | Body | Notes |
@@ -27,9 +60,59 @@ All endpoints are under `/v1`, take and return JSON, and answer errors as
 |---|---|---|
 | GET | `/me` | |
 | PATCH | `/me` | `{nick, area, lat, lng, upi}`; location stored rounded to ~100 m |
+| PUT | `/me/nearby` | Session-only nearby area; required `{context, revision, mode}` and optional coordinates as below |
 | POST | `/me/dues` | `{amount}`: "I've paid my commission"; can't exceed what is owed |
 | GET | `/feed` | Everything the person may see: nearby open posts (3 km), their own posts and deals, people, config, earnings |
 | GET | `/ws` | WebSocket. Server sends `{type:"changed", post}` and `{type:"message", post, hid, msg}` |
+
+### Saved profile and current nearby area
+
+`me.area/lat/lng` remain the saved profile location. Private `/me` and `/feed` responses also include
+`me.nearby = {context, mode, revision, area, lat, lng, source, updatedAt}`. `source` is `gps`, `manual`,
+or `saved`; `updatedAt` is epoch milliseconds or null. `context` is an opaque session marker, not an
+authentication credential. Never publish nearby fields in people/profile/history responses.
+
+`PUT /me/nearby` returns the complete updated `me`. Capture `context` and `revision` **before** GPS or
+reverse geocoding starts; a response from an old login or earlier manual choice must not be retried with
+new credentials/revision. A mismatch returns `409 location_changed`: reload state and collect a fresh
+sample. Writes also require normal authentication and CSRF protection and are rate limited.
+
+- `{context, revision, mode:"auto"}` or `mode:"manual"` clears the session point and uses the saved area.
+- `{context, revision, mode:"manual", lat, lng, area}` selects a nearby point without editing the home profile.
+- `{context, revision, mode:"auto", lat, lng, area, observedAt, accuracyMeters}` accepts a GPS sample only
+  when the session is already automatic. Coordinates must be finite/in range; the sample must be at most
+  120 seconds old, no more than 30 seconds in the future, newer than the previous sample, and have positive
+  accuracy of at most 500 metres. Rejected samples cannot enable automatic mode or override manual mode.
+
+Accepted changes increment the revision. Session points are rounded to three decimal places (about
+100 metres). Automatic points expire after 30 minutes, falling back to the saved profile; manual points
+persist for the login. New logins start in automatic mode with the saved fallback. Migration
+`0015_session_nearby_location.sql` stores this state on sessions; it does not replace `users.loc`.
+
+Nearby feed queries, new-post defaults, food/marketplace eligibility, ride start points and nearby
+realtime fanout use the same effective point. Existing posts, orders, confirmed drop addresses and ride
+bookings retain their snapshots. Food-order idempotent replay precedes new-location validation.
+Changing an existing saved profile location also switches that login to manual saved-area mode; editing
+only nick/UPI preserves the nearby mode. Initial profile setup leaves automatic mode available.
+
+Web and Flutter watch location only while visible/foreground and permission is already granted.
+Permission requests require an explicit user action. They coalesce updates, reject poor/stale samples,
+refresh after meaningful movement and stop on pause/logout. Denied permission, disabled GPS or network
+failure must be displayed honestly; do not imply that a local GPS fix has reached the server before its
+acknowledgement. There is no background location service or new paid-provider requirement.
+
+## Place search and map coordinates
+
+These endpoints require login. Existing Photon-compatible provider configuration remains in `GEO_URL`; no paid provider is required by the automated tests.
+
+| Method | Path | Response / behavior |
+|---|---|---|
+| GET | `/geo/search?q=...&lat=...&lng=...` | `{items: [{n, t, lat, lng, ...}]}`. Optional coordinates bias the search. Query length is 2–80 Unicode characters after trimming; outside that range returns an empty list. At most eight valid India point results; distinct same-name locations retain their different coordinates. |
+| GET | `/geo/reverse?lat=...&lng=...` | `{n, t, label?, full?, city?, lat, lng}`. Coordinates are required and must be finite/in range. Returned coordinates match the requested pin rounded to five decimals, including on cache hits. An unmapped point may return empty name/address fields; clients must not retain a previous pin's label. |
+
+Search/reverse upstream failures or malformed/oversized provider JSON return **`502 geo_down`** with a friendly message. They are not cached as empty results. Valid empty search results cache for 30 seconds; non-empty search results for six hours. Reverse name results cache for 24 hours while each response preserves the caller's pin coordinates; empty reverse results do not cache. Cache keys include the provider URL, upstream requests time out after six seconds, and uncached calls remain rate-limited per user.
+
+Clients invalidate old search and reverse-lookup responses immediately after query/pin changes or closing the picker. The selected coordinates remain authoritative; a late label or GPS result must not move a newer selection. Map tile loading and the place-search provider are separate integrations; changing `GEO_URL` does not configure a tile provider.
 
 ## Posts
 
@@ -46,17 +129,56 @@ All endpoints are under `/v1`, take and return JSON, and answer errors as
 | POST | `/uploads` | raw image body (JPG/PNG/WebP, max 6 MB) | logged in |
 | GET | `/uploads/{id}` | | uploader, and the two people in the order the photo belongs to |
 
+## Ready-food orders
+
+`POST /posts/{id}/order` accepts `{items: [{i, qty}], mode: "pickup"|"delivery", drop, note, requestId}`.
+The server computes the total, reserves stock and returns `{ok: true, id, total}`.
+
+New clients send a random `requestId` of 16–128 characters (`A–Z`, `a–z`, `0–9`, `_`, `-`).
+Persist the exact request before sending. Retry the same buyer/listing/requestId and body after a
+timeout or lost response: it returns the original order and total, without taking more stock.
+This also works after the listing sells out or closes. Changing the body with that key returns
+409 `request_conflict`. A separate intended purchase needs a new key. The key remains optional
+for older clients, whose requests do not have this retry guarantee.
+
+## Payment lifecycle
+
+Cash, UPI and Razorpay payments on bike rides record payment but leave the ride `accepted`.
+Its seat remains reserved and chat remains available until the passenger sends
+`POST /posts/{id}/actions` with `{action: "done"}` after the trip. Other paid deals still complete
+on receiver confirmation or a verified online capture.
+
+`POST /posts/{id}/pay/online` returns `{orderId, amount, url}`. Checkout reuse requires the same
+post, payer, receiver, price and accepted-deal timestamp. Changing/reopening a deal invalidates
+its old checkout. A pending cash/UPI declaration returns 409 `payment_pending` until the receiver
+confirms or marks it not received. `/pay/{order}?k=...` and `POST /rzp/verify` also check that the
+checkout still belongs to the current deal before initiating capture (`checkout_changed` on conflict).
+
+Captured payments for obsolete or already-paid deals are saved in `rzp_payment_reviews`, without
+replacing the current payment ledger or completing the new deal. Verify returns 409 `payment_review`;
+the signed webhook acknowledges after recording the review. Further payment and undo/cancel actions
+are blocked while the review is unresolved. Support must reconcile these manually; see HANDOFF §8.
+Migration 0013 expires legacy unpaid checkout links because their accepted-deal identity was not saved.
+
 ## Notifications
+
+All three endpoints require the current authenticated session. A permission grant or local user preference alone is not successful registration.
 
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| GET | `/push/config` | | `{android, webKey}`: Android pushes are set up (FCM), and the Web Push (VAPID) public key for `pushManager.subscribe`. |
-| PUT | `/push/device` | `{kind: "fcm", token}` or `{kind: "web", token: endpoint, p256dh, auth}` | This phone/browser wants pop-ups for the logged-in person. Web endpoints must be a known push service (Google, Mozilla, Apple, Microsoft). Max 5 devices per person. |
-| DELETE | `/push/device` | `{token}` | Turn off on this device. Logging out removes the session's devices automatically. |
+| GET | `/push/config` | | `{android, webKey}`. `android` means backend FCM credentials are configured, not that the provider/phone delivery has been verified. `webKey` is the VAPID public key used by browser subscription. |
+| PUT | `/push/device` | `{kind: "fcm", token, replace?: true}` or `{kind: "web", token: endpoint, p256dh, auth}` | Returns `{on: true}` after registration commits for the still-active session. FCM tokens and Web Push endpoint/key shapes are validated. Web endpoints are restricted to supported push services. At most five devices per user; older registrations are removed. |
+| DELETE | `/push/device` | `{token}` or `{all: true}` | Idempotent removal, returning `{on: false}`. Both forms affect **only the authenticated user's current session**. `all: true` removes all registrations for that login, not another session/account. A missing token without `all: true` is `400`. Logout also removes session devices. |
 
-Notifications are sent for: every chat message (typed or automatic, through a database trigger), a new offer on
-your request, being chosen, cooking steps, and admin announcements. Only devices whose login session is still
-live get them. Tapping one opens `{type: "chat", post, with}`, `{type: "post", post}` or `{type: "news"}`.
+**FCM token refresh:** send `replace: true` when registering a refreshed FCM token. The server atomically registers it and retires other FCM registrations for the same session. Pending deliveries from those same-session tokens move to the new token while preserving attempt/backoff limits. Web registrations and other login sessions are not replaced. Omitting `replace` retains the existing additive registration behavior for older clients.
+
+**FCM unavailable:** when the backend has no configured FCM account, FCM registration returns **`503`**, error code **`push_unavailable`**, with a friendly setup message. It does not return `{on: true}` or save a device as if delivery were available. The client should distinguish setup unavailable from denied notification permission and transient registration failure, and retry rather than claiming notifications are On. Valid credential configuration does not itself prove OAuth/API access or delivery.
+
+Notifications cover chat messages (typed or automatic via the database trigger), new offers, being chosen, cooking steps and admin announcements. Non-chat deal events enqueue inside the business transaction. Migration `0014_push_delivery.sql` snapshots eligible device/session pairs when an outbox event is inserted, preventing a later login from inheriting earlier private queue entries.
+
+Delivery payload data includes `recipient` (the intended user's public ID), alongside `{type: "chat", post, with}`, `{type: "post", post}` or `{type: "news"}`. Clients check the recipient and current session before navigating/displaying foreground notices. Session-bound API calls must not allow an old registration/revocation response to mutate a new login's state.
+
+Delivery attempts are durable per device: two-minute leases, up to eight attempts, backoff/jitter and provider `Retry-After`, with a one-hour event-age limit. Successful devices are acknowledged independently, so one failing destination does not replay already-acknowledged destinations. FCM `UNREGISTERED` retires that token; configuration/authentication/transient errors retain it and retry within the limits. This is **at-least-once semantics with bounded retries**, not an exactly-once or guaranteed-delivery promise: provider acceptance followed by a lost acknowledgement can result in a duplicate retry, and already-accepted notifications cannot be recalled on logout. `{on: true}` is a registration acknowledgement, not a device-delivery receipt.
 
 ## Admin (role admin; PIN-unlocked when a PIN is set)
 

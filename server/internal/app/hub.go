@@ -62,7 +62,7 @@ func (a *App) publish(ctx context.Context, ev event) {
 }
 
 // interested returns the users to tell about a change to a post: the poster, helper, people who
-// offered or chatted, and (for open posts) users whose home area is within 3 km.
+// offered or chatted, and (for open posts) users whose current nearby area is within 3 km.
 func (a *App) interested(ctx context.Context, postID int64, includeNear bool) []int64 {
 	q := `
 		SELECT user_id FROM posts WHERE id = $1
@@ -71,7 +71,15 @@ func (a *App) interested(ctx context.Context, postID int64, includeNear bool) []
 		UNION SELECT DISTINCT helper_id FROM messages WHERE post_id = $1
 		UNION SELECT u.id FROM posts p JOIN users u ON u.public_id = p.extra->>'invite' WHERE p.id = $1 AND p.extra ? 'invite'`
 	if includeNear {
-		q += ` UNION (SELECT u.id FROM users u, posts p WHERE p.id = $1 AND u.loc IS NOT NULL AND ST_DWithin(u.loc, p.loc, 3000, false) LIMIT 1500)`
+		// Keep each spatial lookup indexable instead of wrapping its point in a
+		// CASE/COALESCE. Old/absent sessions fall back to the saved profile area.
+		q += ` UNION (SELECT s.user_id FROM sessions s, posts p WHERE p.id=$1
+			AND s.revoked_at IS NULL AND s.expires_at>now() AND s.nearby_loc IS NOT NULL
+			AND (s.nearby_mode='manual' OR s.nearby_observed_at>=now()-interval '30 minutes')
+			AND ST_DWithin(s.nearby_loc,p.loc,3000,false) LIMIT 750)
+			UNION (SELECT u.id FROM users u, posts p WHERE p.id=$1 AND u.loc IS NOT NULL AND ST_DWithin(u.loc,p.loc,3000,false)
+			AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id=u.id AND s.revoked_at IS NULL AND s.expires_at>now()
+			  AND s.nearby_loc IS NOT NULL AND (s.nearby_mode='manual' OR s.nearby_observed_at>=now()-interval '30 minutes')) LIMIT 750)`
 	}
 	rows, err := a.db.QueryContext(ctx, q, postID)
 	if err != nil {

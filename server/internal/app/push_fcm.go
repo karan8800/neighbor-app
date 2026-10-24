@@ -64,7 +64,7 @@ func (a *App) fcmAccessToken(ctx context.Context, fresh bool) (string, error) {
 	}
 	_ = json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&out)
 	if res.StatusCode != http.StatusOK || out.AccessToken == "" {
-		return "", fmt.Errorf("fcm auth: %d %s (check FCM_SERVICE_ACCOUNT)", res.StatusCode, out.Error)
+		return "", providerFailure("fcm auth (check FCM_SERVICE_ACCOUNT)", res)
 	}
 	if out.ExpiresIn <= 0 {
 		out.ExpiresIn = 3600
@@ -115,13 +115,30 @@ func (a *App) sendFCM(ctx context.Context, token string, n pushNote) (gone bool,
 			return false, nil
 		case res.StatusCode == http.StatusUnauthorized && attempt == 0:
 			continue // token expired early: get a new one and retry once
-		case res.StatusCode == http.StatusNotFound || bytes.Contains(raw, []byte("UNREGISTERED")):
+		case fcmUnregistered(raw):
 			return true, nil
-		case res.StatusCode == http.StatusBadRequest && bytes.Contains(raw, []byte("registration token")):
-			return true, nil // a token that was never valid
 		default:
-			return false, fmt.Errorf("fcm: %d %s", res.StatusCode, strings.TrimSpace(string(raw[:min(len(raw), 300)])))
+			return false, providerFailure("fcm", res)
 		}
 	}
 	return false, errors.New("fcm: unauthorized")
+}
+
+func fcmUnregistered(raw []byte) bool {
+	var response struct {
+		Error struct {
+			Details []struct {
+				Code string `json:"errorCode"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(raw, &response) != nil {
+		return false
+	}
+	for _, d := range response.Error.Details {
+		if d.Code == "UNREGISTERED" {
+			return true
+		}
+	}
+	return false
 }

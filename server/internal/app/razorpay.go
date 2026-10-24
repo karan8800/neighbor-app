@@ -33,7 +33,7 @@ import (
 //    transfer of (price - commission) to the payee's linked account. The commission stays with NeighborDoor.
 // 3. The payer pays on Razorpay's checkout (UPI, card, netbanking) on the /pay page. Razorpay's
 //    signed answer (checked here with the key secret) or the webhook (checked with the webhook
-//    secret) marks the payment confirmed and completes the order. Prices and amounts always come
+//    secret) marks the payment confirmed. Rides remain active until explicitly completed. Amounts come
 //    from the server, never from the phone.
 
 var (
@@ -279,11 +279,17 @@ func (a *App) payOnline(w http.ResponseWriter, r *http.Request) error {
 	if !a.rl.allow(fmt.Sprintf("payonline:%d", u.ID), 5, 6) {
 		return errRate
 	}
-	p, err := loadPost(ctx, a.db, chi.URLParam(r, "id"), false)
+	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if !p.inDeal() {
+	defer tx.Rollback()
+	// Serialize checkout creation with deal changes and other payment methods.
+	p, err := loadPost(ctx, tx, chi.URLParam(r, "id"), true)
+	if err != nil {
+		return err
+	}
+	if !p.inDeal() || !p.DealAt.Valid {
 		return conflict("nodeal", "Payment opens once the deal is confirmed.")
 	}
 	if u.ID != p.payerID() {
@@ -293,22 +299,35 @@ func (a *App) payOnline(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("There's nothing to pay for this one.")
 	}
 	var state string
-	if err := a.db.QueryRowContext(ctx, `SELECT state FROM payments WHERE post_id = $1`, p.ID).Scan(&state); err == nil && state == "confirmed" {
+	err = tx.QueryRowContext(ctx, `SELECT state FROM payments WHERE post_id = $1`, p.ID).Scan(&state)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if state == "confirmed" {
 		return conflict("paydone", "This payment is already confirmed.")
 	}
+	if state == "paid" {
+		return conflict("payment_pending", "You already marked this paid. Ask the receiver to confirm or mark it not received before paying online.")
+	}
+	if review, err := hasOnlinePaymentReview(ctx, tx, p.ID); err != nil {
+		return err
+	} else if review {
+		return errPaymentReview
+	}
 	var account, status string
-	if err := a.db.QueryRowContext(ctx, `SELECT rzp_account, rzp_status FROM users WHERE id = $1`, p.payeeID()).Scan(&account, &status); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT rzp_account, rzp_status FROM users WHERE id = $1`, p.payeeID()).Scan(&account, &status); err != nil {
 		return err
 	}
 	if !rzpReady(account, status) {
 		return conflict("payee_offline", "This neighbor hasn't set up online payments yet. Pay by UPI or cash.")
 	}
-	// reuse an unpaid order for the same price, so a second tap doesn't make a new one
+	// Reuse only this exact deal; an old Route order still transfers to its original receiver.
 	var orderID string
-	err = a.db.QueryRowContext(ctx, `SELECT order_id FROM rzp_orders WHERE post_id = $1 AND payer_id = $2 AND amount = $3 AND status = 'created' AND created_at > now() - interval '6 hours' ORDER BY created_at DESC LIMIT 1`,
-		p.ID, u.ID, p.Price).Scan(&orderID)
+	err = tx.QueryRowContext(ctx, `SELECT order_id FROM rzp_orders WHERE post_id = $1 AND payer_id = $2 AND amount = $3
+		AND payee_id = $4 AND deal_at = $5 AND status = 'created' AND created_at > now() - interval '6 hours' ORDER BY created_at DESC LIMIT 1`,
+		p.ID, u.ID, p.Price, p.payeeID(), p.DealAt.Time).Scan(&orderID)
 	if errors.Is(err, sql.ErrNoRows) {
-		cfg, cerr := a.configFresh(ctx)
+		cfg, cerr := readConfig(ctx, tx)
 		if cerr != nil {
 			return cerr
 		}
@@ -336,11 +355,14 @@ func (a *App) payOnline(w http.ResponseWriter, r *http.Request) error {
 		if !rzpID.MatchString(orderID) {
 			return errf(http.StatusBadGateway, "rzp_failed", "Razorpay had a problem. Try again in a moment.")
 		}
-		if _, err := a.db.ExecContext(ctx, `INSERT INTO rzp_orders (order_id, post_id, payer_id, payee_id, amount, commission, transfer) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			orderID, p.ID, u.ID, p.payeeID(), p.Price, commission, transfer); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO rzp_orders (order_id, post_id, payer_id, payee_id, amount, commission, transfer, deal_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			orderID, p.ID, u.ID, p.payeeID(), p.Price, commission, transfer, p.DealAt.Time); err != nil {
 			return err
 		}
 	} else if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	exp := time.Now().Add(payLinkTTL).Unix()
@@ -396,8 +418,28 @@ func (a *App) payPage(w http.ResponseWriter, r *http.Request) {
 		page("Not found", `<h1>Payment not found</h1><p>Go back to NeighborDoor and try again.</p>`, http.StatusNotFound)
 		return
 	}
+	if status == "review" {
+		page("Payment needs review", `<h1>Payment needs review</h1><p>Money was captured for an earlier or already-paid deal. Please contact NeighborDoor support with your payment ID. Do not pay again until this is resolved.</p><a class="btn" href="/contact">Contact support</a>`, http.StatusConflict)
+		return
+	}
 	if status == "paid" {
 		page("Paid", `<h1>✅ Already paid</h1><p>This order is paid. You can go back to the NeighborDoor app.</p><a class="btn" href="/">Open NeighborDoor</a>`, http.StatusOK)
+		return
+	}
+	// A signed link authenticates the payer, but cannot make an obsolete deal payable.
+	tx, p, order, err := a.lockOnlineOrder(r.Context(), orderID)
+	if err != nil {
+		page("Unavailable", `<h1>Payment unavailable</h1><p>Go back to NeighborDoor and try again.</p>`, http.StatusServiceUnavailable)
+		return
+	}
+	reason, err := onlineOrderReason(r.Context(), tx, p, order)
+	_ = tx.Rollback()
+	if err != nil {
+		page("Unavailable", `<h1>Payment unavailable</h1><p>Go back to NeighborDoor and try again.</p>`, http.StatusServiceUnavailable)
+		return
+	}
+	if reason != "" {
+		page("Checkout changed", `<h1>This checkout is no longer available</h1><p>The deal or its payment has changed. Go back to NeighborDoor and check the current payment status.</p>`, http.StatusConflict)
 		return
 	}
 	opts, _ := json.Marshal(map[string]any{
@@ -463,7 +505,9 @@ func (a *App) verifyOnline(w http.ResponseWriter, r *http.Request) error {
 	if subtle.ConstantTimeCompare([]byte(hex.EncodeToString(m.Sum(nil))), []byte(strings.ToLower(in.Signature))) != 1 {
 		return badRequest("We couldn't confirm this payment. If money was taken, it will show in the app in a few minutes.")
 	}
-	ctx := r.Context()
+	// Once a signed callback reaches us, finish recording any capture even if the browser closes.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
+	defer cancel()
 	// double-check with Razorpay, and capture if it was only authorized
 	pay, err := a.rzp(ctx, http.MethodGet, "/v1/payments/"+url.PathEscape(in.PaymentID), nil, "")
 	if err != nil {
@@ -472,25 +516,47 @@ func (a *App) verifyOnline(w http.ResponseWriter, r *http.Request) error {
 	if jstr(pay, "order_id") != in.OrderID {
 		return badRequest("That payment belongs to another order.")
 	}
-	var amount int64
-	if err := a.db.QueryRowContext(ctx, `SELECT amount FROM rzp_orders WHERE order_id = $1`, in.OrderID).Scan(&amount); err != nil {
-		return errNotFound
+	tx, p, order, err := a.lockOnlineOrder(ctx, in.OrderID)
+	if err != nil {
+		return err
 	}
-	if jnum(pay, "amount") != amount*100 {
+	defer tx.Rollback()
+	if jnum(pay, "amount") != int64(order.Amount)*100 {
 		return badRequest("The amount paid doesn't match the order.")
 	}
 	switch jstr(pay, "status") {
 	case "captured":
 	case "authorized":
-		if _, err := a.rzp(ctx, http.MethodPost, "/v1/payments/"+url.PathEscape(in.PaymentID)+"/capture", map[string]any{"amount": amount * 100, "currency": "INR"}, ""); err != nil {
+		// Keep the post locked through capture, so reopen, helper changes and cash confirmation
+		// cannot race between the validity check and committing this payment.
+		reason, err := onlineOrderReason(ctx, tx, p, order)
+		if err != nil {
 			return err
+		}
+		if reason != "" {
+			return errCheckoutChanged
+		}
+		captured, err := a.rzp(ctx, http.MethodPost, "/v1/payments/"+url.PathEscape(in.PaymentID)+"/capture", map[string]any{"amount": order.Amount * 100, "currency": "INR"}, "")
+		if err != nil {
+			return err
+		}
+		if jstr(captured, "status") != "captured" || jstr(captured, "order_id") != in.OrderID || jnum(captured, "amount") != int64(order.Amount)*100 {
+			return errf(http.StatusBadGateway, "capture_pending", "We couldn't confirm the capture yet. Please check the payment status before paying again.")
 		}
 	default:
 		return badRequest("The payment didn't go through. Nothing was charged.")
 	}
-	if err := a.finishOnline(context.WithoutCancel(ctx), in.OrderID, in.PaymentID); err != nil {
+	review, err := recordOnlinePayment(ctx, tx, p, order, in.PaymentID)
+	if err != nil {
 		return err
 	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if review {
+		return errPaymentReview
+	}
+	a.changed(context.WithoutCancel(ctx), p.ID, p.PublicID, false)
 	return ok(w, map[string]any{"ok": true})
 }
 
@@ -527,8 +593,19 @@ func (a *App) rzpWebhook(w http.ResponseWriter, r *http.Request) error {
 	p := ev.Payload.Payment.Entity
 	if (ev.Event == "payment.captured" || ev.Event == "order.paid") && p.Status == "captured" && rzpID.MatchString(p.OrderID) && rzpID.MatchString(p.ID) {
 		var amount int64
-		if err := a.db.QueryRowContext(r.Context(), `SELECT amount FROM rzp_orders WHERE order_id = $1`, p.OrderID).Scan(&amount); err == nil && p.Amount == amount*100 {
-			if err := a.finishOnline(context.WithoutCancel(r.Context()), p.OrderID, p.ID); err != nil {
+		err := a.db.QueryRowContext(r.Context(), `SELECT amount FROM rzp_orders WHERE order_id = $1`, p.OrderID).Scan(&amount)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err // ask Razorpay to retry database failures
+		}
+		if err == nil && p.Amount == amount*100 {
+			pay, err := a.rzp(r.Context(), http.MethodGet, "/v1/payments/"+url.PathEscape(p.ID), nil, "")
+			if err != nil {
+				return err
+			}
+			if jstr(pay, "status") != "captured" || jstr(pay, "order_id") != p.OrderID || jnum(pay, "amount") != p.Amount {
+				return badRequest("The payment details could not be confirmed.")
+			}
+			if err := a.finishOnline(context.WithoutCancel(r.Context()), p.OrderID, p.ID); err != nil && !errors.Is(err, errPaymentReview) {
 				return err
 			}
 		}
@@ -536,29 +613,98 @@ func (a *App) rzpWebhook(w http.ResponseWriter, r *http.Request) error {
 	return ok(w, map[string]any{"ok": true})
 }
 
-// finishOnline records a captured payment once: the payment is confirmed and the order completed.
-func (a *App) finishOnline(ctx context.Context, orderID, paymentID string) error {
+var (
+	errCheckoutChanged = conflict("checkout_changed", "This checkout is no longer available because the deal or payment changed. Go back to NeighborDoor and check the payment status.")
+	errPaymentReview   = conflict("payment_review", "Money was captured for an earlier or already-paid deal. Contact NeighborDoor support with your payment ID. Do not pay again until this is resolved.")
+)
+
+type onlineOrder struct {
+	ID, Status, PaymentID string
+	PostID, Payer, Payee  int64
+	Amount                int
+	DealAt                sql.NullTime
+}
+
+func hasOnlinePaymentReview(ctx context.Context, tx *sql.Tx, postID int64) (bool, error) {
+	var pending bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM rzp_payment_reviews WHERE post_id = $1 AND resolved_at IS NULL)`, postID).Scan(&pending)
+	return pending, err
+}
+
+// All deal mutations lock posts first. Never lock an rzp_orders row before its post.
+func (a *App) lockOnlineOrder(ctx context.Context, orderID string) (*sql.Tx, *postRow, *onlineOrder, error) {
 	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, nil, nil, err
 	}
-	defer tx.Rollback()
-	var postID, payer, payee int64
-	var amount int
-	var status string
-	if err := tx.QueryRowContext(ctx, `SELECT post_id, payer_id, payee_id, amount, status FROM rzp_orders WHERE order_id = $1 FOR UPDATE`, orderID).
-		Scan(&postID, &payer, &payee, &amount, &status); err != nil {
-		return errNotFound
+	fail := func(err error) (*sql.Tx, *postRow, *onlineOrder, error) {
+		_ = tx.Rollback()
+		if errors.Is(err, sql.ErrNoRows) {
+			err = errNotFound
+		}
+		return nil, nil, nil, err
 	}
-	if status == "paid" {
-		return tx.Commit() // already done (verify and webhook can both arrive)
+	o := &onlineOrder{ID: orderID}
+	if err := tx.QueryRowContext(ctx, `SELECT post_id FROM rzp_orders WHERE order_id = $1`, orderID).Scan(&o.PostID); err != nil {
+		return fail(err)
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE rzp_orders SET status = 'paid', payment_id = $2, paid_at = now() WHERE order_id = $1`, orderID, paymentID); err != nil {
-		return err
-	}
-	p, err := loadPostByID(ctx, tx, postID)
+	p, err := loadPostByID(ctx, tx, o.PostID)
 	if err != nil {
-		return err
+		return fail(err)
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT payer_id, payee_id, amount, status, payment_id, deal_at FROM rzp_orders WHERE order_id = $1 FOR UPDATE`, orderID).
+		Scan(&o.Payer, &o.Payee, &o.Amount, &o.Status, &o.PaymentID, &o.DealAt); err != nil {
+		return fail(err)
+	}
+	return tx, p, o, nil
+}
+
+// Empty means this exact checkout can still settle the current deal. The caller holds its post lock.
+func onlineOrderReason(ctx context.Context, tx *sql.Tx, p *postRow, o *onlineOrder) (string, error) {
+	if o.Status != "created" {
+		return "checkout_" + o.Status, nil
+	}
+	if !o.DealAt.Valid {
+		return "legacy_checkout", nil
+	}
+	if !p.inDeal() || !p.DealAt.Valid || !p.DealAt.Time.Equal(o.DealAt.Time) || p.payerID() != o.Payer || p.payeeID() != o.Payee || p.Price != o.Amount {
+		return "deal_changed", nil
+	}
+	var state string
+	err := tx.QueryRowContext(ctx, `SELECT state FROM payments WHERE post_id = $1`, p.ID).Scan(&state)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	if state == "confirmed" || state == "paid" {
+		return "payment_" + state, nil
+	}
+	if review, err := hasOnlinePaymentReview(ctx, tx, p.ID); err != nil {
+		return "", err
+	} else if review {
+		return "pending_review", nil
+	}
+	return "", nil
+}
+
+// The caller must commit even when review=true: captured funds must never disappear on rollback.
+func recordOnlinePayment(ctx context.Context, tx *sql.Tx, p *postRow, o *onlineOrder, paymentID string) (bool, error) {
+	if o.Status == "paid" && o.PaymentID == paymentID {
+		return false, nil // verify/webhook replay
+	}
+	reason, err := onlineOrderReason(ctx, tx, p, o)
+	if err != nil {
+		return false, err
+	}
+	if reason != "" {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO rzp_payment_reviews (payment_id, order_id, post_id, post_public_id, payer_id, payee_id, amount, reason)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (payment_id) DO NOTHING`, paymentID, o.ID, p.ID, p.PublicID, o.Payer, o.Payee, o.Amount, reason); err != nil {
+			return false, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE rzp_orders SET status = 'review', payment_id = $2, paid_at = COALESCE(paid_at, now()) WHERE order_id = $1 AND status = 'created'`, o.ID, paymentID); err != nil {
+			return false, err
+		}
+		slog.Warn("online payment needs reconciliation", "order", o.ID, "payment", paymentID, "reason", reason)
+		return true, nil
 	}
 	ref := strings.TrimPrefix(paymentID, "pay_")
 	if len(ref) > 30 {
@@ -568,26 +714,49 @@ func (a *App) finishOnline(ctx context.Context, orderID, paymentID string) error
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO payments (post_id, payer_id, payee_id, method, state, amount, ref, fee, paid_at, confirmed_at, fee_paid_at, fee_ref)
 		VALUES ($1, $2, $3, 'razorpay', 'confirmed', $4, $5, 0, now(), now(), now(), 'route')
-		ON CONFLICT (post_id) DO UPDATE SET method = 'razorpay', state = 'confirmed', amount = $4, ref = $5, fee = 0,
+		ON CONFLICT (post_id) DO UPDATE SET payer_id = $2, payee_id = $3, method = 'razorpay', state = 'confirmed', amount = $4, ref = $5, fee = 0,
 		  paid_at = now(), confirmed_at = now(), fee_paid_at = now(), fee_ref = 'route', updated_at = now()`,
-		postID, payer, payee, amount, ref); err != nil {
-		return err
+		p.ID, o.Payer, o.Payee, o.Amount, ref); err != nil {
+		return false, err
 	}
-	if p.Status == "accepted" {
-		if _, err := tx.ExecContext(ctx, `UPDATE posts SET status = 'done', done_at = now(), updated_at = now() WHERE id = $1`, postID); err != nil {
-			return err
+	if _, err := tx.ExecContext(ctx, `UPDATE rzp_orders SET status = 'paid', payment_id = $2, paid_at = now() WHERE order_id = $1`, o.ID, paymentID); err != nil {
+		return false, err
+	}
+	if p.Status == "accepted" && p.Kind != "bike" {
+		if _, err := tx.ExecContext(ctx, `UPDATE posts SET status = 'done', done_at = now(), updated_at = now() WHERE id = $1`, p.ID); err != nil {
+			return false, err
 		}
 	}
 	if p.HelperID.Valid {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO messages (post_id, helper_id, sender_id, body) VALUES ($1, $2, $3, $4)`,
-			postID, p.HelperID.Int64, payer, fmt.Sprintf("✅ Paid %s online with Razorpay. Order completed. Thank you!", rupees(amount))); err != nil {
-			return err
+		message := fmt.Sprintf("✅ Paid %s online with Razorpay. Order completed. Thank you!", rupees(o.Amount))
+		if p.Kind == "bike" {
+			message = fmt.Sprintf("✅ Paid %s online with Razorpay. Payment recorded. Mark the ride done after reaching the destination.", rupees(o.Amount))
 		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO messages (post_id, helper_id, sender_id, body) VALUES ($1, $2, $3, $4)`,
+			p.ID, p.HelperID.Int64, o.Payer, message); err != nil {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+// finishOnline records a captured payment once, preserving obsolete/duplicate captures for support.
+func (a *App) finishOnline(ctx context.Context, orderID, paymentID string) error {
+	tx, p, order, err := a.lockOnlineOrder(ctx, orderID)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	review, err := recordOnlinePayment(ctx, tx, p, order, paymentID)
+	if err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	slog.Info("online payment", "order", orderID, "payment", paymentID, "amount", amount)
-	a.changed(ctx, postID, p.PublicID, false)
+	if review {
+		return errPaymentReview
+	}
+	a.changed(ctx, p.ID, p.PublicID, false)
 	return nil
 }

@@ -93,13 +93,14 @@ func (a *App) createPost(w http.ResponseWriter, r *http.Request) error {
 	if !okKind {
 		return badRequest("Pick a section.")
 	}
-	if !u.Lat.Valid || u.Name == "" {
+	near := effectiveNearby(u)
+	if !near.Lat.Valid || !near.Lng.Valid || u.Name == "" {
 		return badRequest("Set your name and area first.")
 	}
 	if in.Price < 0 || in.Price > 100000 {
 		return badRequest("The price must be between ₹0 and ₹1,00,000.")
 	}
-	lat, lng, area := u.Lat.Float64, u.Lng.Float64, u.Area
+	lat, lng, area := near.Lat.Float64, near.Lng.Float64, near.Area
 	extra := map[string]any{}
 	title, details := clean(in.Title, 80), clean(in.Details, 300)
 	var drop map[string]any
@@ -370,28 +371,38 @@ func (a *App) postAction(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if in.Action == "choose" && p.Kind != "sell" { // the market sends its own chat message
+		var hid int64
+		var hidPub string
+		if err := tx.QueryRowContext(ctx, `SELECT id, public_id FROM users WHERE public_id = $1`, in.Helper).Scan(&hid, &hidPub); err != nil {
+			return err
+		}
+		if err := a.enqueuePushTx(ctx, tx, []int64{hid}, pushNote{
+			Kind: "deal", Title: "✅ You've been chosen!",
+			Body: fmt.Sprintf("%s picked you for “%s”. Open the chat to sort out the details.", pushName(u), p.Title),
+			Tag:  "deal-" + p.PublicID, Data: map[string]string{"type": "chat", "post": p.PublicID, "with": hidPub},
+		}); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
 	a.sendAuto(context.WithoutCancel(ctx), p, autos)
 	a.changed(context.WithoutCancel(ctx), p.ID, p.PublicID, near)
-	if in.Action == "choose" && p.Kind != "sell" { // the market sends its own chat message
-		var hid int64
-		var hidPub string
-		if a.db.QueryRowContext(ctx, `SELECT id, public_id FROM users WHERE public_id = $1`, in.Helper).Scan(&hid, &hidPub) == nil {
-			a.enqueuePush(context.WithoutCancel(ctx), []int64{hid}, pushNote{
-				Kind: "deal", Title: "✅ You've been chosen!",
-				Body: fmt.Sprintf("%s picked you for “%s”. Open the chat to sort out the details.", pushName(u), p.Title),
-				Tag:  "deal-" + p.PublicID, Data: map[string]string{"type": "chat", "post": p.PublicID, "with": hidPub},
-			})
-		}
-	}
 	return ok(w, nil)
 }
 
 func (a *App) blockIfPaid(ctx context.Context, tx *sql.Tx, postID int64) error {
+	if pending, err := hasOnlinePaymentReview(ctx, tx, postID); err != nil {
+		return err
+	} else if pending {
+		return errPaymentReview
+	}
 	var confirmed bool
-	_ = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM payments WHERE post_id = $1 AND state = 'confirmed')`, postID).Scan(&confirmed)
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM payments WHERE post_id = $1 AND state = 'confirmed')`, postID).Scan(&confirmed); err != nil {
+		return err
+	}
 	if confirmed {
 		return conflict("paid", "The payment is already confirmed, so this can't be undone.")
 	}
@@ -416,7 +427,12 @@ func (a *App) putOffer(w http.ResponseWriter, r *http.Request) error {
 	if !a.rl.allow(fmt.Sprintf("offer:%d", u.ID), 5, 20) {
 		return errRate
 	}
-	p, err := loadPost(ctx, a.db, chi.URLParam(r, "id"), false)
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	p, err := loadPost(ctx, tx, chi.URLParam(r, "id"), true)
 	if err != nil {
 		return err
 	}
@@ -438,11 +454,14 @@ func (a *App) putOffer(w http.ResponseWriter, r *http.Request) error {
 		if in.Price < 0 || in.Price > 100000 {
 			return badRequest("The price must be between ₹0 and ₹1,00,000.")
 		}
-		if !u.Lat.Valid || haversineKm(u.Lat.Float64, u.Lng.Float64, p.Lat, p.Lng) > RadiusMeters/1000.0+0.5 {
+		near := effectiveNearby(u)
+		if !near.Lat.Valid || !near.Lng.Valid || haversineKm(near.Lat.Float64, near.Lng.Float64, p.Lat, p.Lng) > RadiusMeters/1000.0+0.5 {
 			return badRequest("This item is too far from your area.")
 		}
 		price = in.Price
-		_ = a.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM offers WHERE post_id = $1 AND user_id = $2)`, p.ID, u.ID).Scan(&hadOffer)
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM offers WHERE post_id = $1 AND user_id = $2)`, p.ID, u.ID).Scan(&hadOffer); err != nil {
+			return err
+		}
 	}
 	if p.Kind == "food" {
 		if in.Price < 0 || in.Price > 100000 {
@@ -454,7 +473,7 @@ func (a *App) putOffer(w http.ResponseWriter, r *http.Request) error {
 		price, eta = in.Price, in.Eta
 	}
 	var fresh bool // a new offer, not a change to an earlier one
-	err = a.db.QueryRowContext(ctx, `
+	err = tx.QueryRowContext(ctx, `
 		INSERT INTO offers (post_id, user_id, price, eta_min, note) VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (post_id, user_id) DO UPDATE SET price = $3, eta_min = $4, note = $5, created_at = now()
 		RETURNING (xmax = 0)`,
@@ -463,9 +482,17 @@ func (a *App) putOffer(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if isRequest(p.Kind) { // someone said yes: give the poster time to confirm before the request expires
-		if _, err := a.db.ExecContext(ctx, `UPDATE posts SET expires_at = GREATEST(expires_at, now() + $2::interval) WHERE id = $1 AND status = 'open'`, p.ID, interval(offerGrace)); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE posts SET expires_at = GREATEST(expires_at, now() + $2::interval) WHERE id = $1 AND status = 'open'`, p.ID, interval(offerGrace)); err != nil {
 			return err
 		}
+	}
+	if fresh && p.Kind != "sell" {
+		if err := a.enqueuePushTx(ctx, tx, []int64{p.UserID}, offerPush(p, u, price, eta)); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
 	}
 	if p.Kind == "sell" { // the seller sees the request in chat too
 		body := fmt.Sprintf("🙋 I'd like to buy this for %s.", rupees(price))
@@ -478,9 +505,6 @@ func (a *App) putOffer(w http.ResponseWriter, r *http.Request) error {
 		a.sendAuto(context.WithoutCancel(ctx), p, []autoMsg{{hid: u.ID, from: u.ID, body: body}})
 	}
 	a.changed(context.WithoutCancel(ctx), p.ID, p.PublicID, false)
-	if fresh && p.Kind != "sell" { // market requests already arrive as a chat message
-		a.enqueuePush(context.WithoutCancel(ctx), []int64{p.UserID}, offerPush(p, u, price, eta))
-	}
 	return ok(w, nil)
 }
 
@@ -516,7 +540,18 @@ func (a *App) addTrack(w http.ResponseWriter, r *http.Request) error {
 	if u.Paused {
 		return errPaused
 	}
-	p, err := loadPost(ctx, a.db, chi.URLParam(r, "id"), false)
+	// Validate file ownership before taking a transaction connection.
+	if in.Photo != "" {
+		if _, err := a.ownFile(ctx, u.ID, in.Photo, "img"); err != nil {
+			return badRequest("That photo isn't valid.")
+		}
+	}
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	p, err := loadPost(ctx, tx, chi.URLParam(r, "id"), true)
 	if err != nil {
 		return err
 	}
@@ -528,7 +563,9 @@ func (a *App) addTrack(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("Pick a step.")
 	}
 	var cur sql.NullString
-	_ = a.db.QueryRowContext(ctx, `SELECT stage FROM track_updates WHERE post_id = $1 ORDER BY created_at DESC LIMIT 1`, p.ID).Scan(&cur)
+	if err := tx.QueryRowContext(ctx, `SELECT stage FROM track_updates WHERE post_id = $1 ORDER BY created_at DESC LIMIT 1`, p.ID).Scan(&cur); err != nil && err != sql.ErrNoRows {
+		return err
+	}
 	if cur.Valid && idx < stageIndex(cur.String) {
 		return conflict("stageback", "That step is already done. Pick the current step or a later one.")
 	}
@@ -536,26 +573,28 @@ func (a *App) addTrack(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("Pick a valid time.")
 	}
 	if in.Photo != "" {
-		if _, err := a.ownFile(ctx, u.ID, in.Photo, "img"); err != nil {
-			return badRequest("That photo isn't valid.")
-		}
-		if err := markUsed(ctx, a.db, u.ID, []string{in.Photo}, false); err != nil {
+		if err := markUsed(ctx, tx, u.ID, []string{in.Photo}, false); err != nil {
 			return err
 		}
 	}
-	if _, err := a.db.ExecContext(ctx, `INSERT INTO track_updates (post_id, stage, note, eta_min, photo) VALUES ($1, $2, $3, $4, $5)`,
+	if _, err := tx.ExecContext(ctx, `INSERT INTO track_updates (post_id, stage, note, eta_min, photo) VALUES ($1, $2, $3, $4, $5)`,
 		p.ID, in.Stage, clean(in.Note, 140), in.Eta, in.Photo); err != nil {
 		return err
 	}
-	a.changed(context.WithoutCancel(ctx), p.ID, p.PublicID, false)
 	body := clean(in.Note, 140)
 	if body == "" {
 		body = fmt.Sprintf("%s updated your order “%s”.", pushName(u), p.Title)
 	}
-	a.enqueuePush(context.WithoutCancel(ctx), []int64{p.UserID}, pushNote{
+	if err := a.enqueuePushTx(ctx, tx, []int64{p.UserID}, pushNote{
 		Kind: "deal", Title: "🍲 " + stageLabels[in.Stage], Body: body,
 		Tag: "track-" + p.PublicID, Data: map[string]string{"type": "post", "post": p.PublicID},
-	})
+	}); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	a.changed(context.WithoutCancel(ctx), p.ID, p.PublicID, false)
 	return ok(w, nil)
 }
 
@@ -583,6 +622,11 @@ func (a *App) pay(w http.ResponseWriter, r *http.Request) error {
 	}
 	if !p.inDeal() {
 		return conflict("nodeal", "Payment opens once the deal is confirmed.")
+	}
+	if pending, err := hasOnlinePaymentReview(ctx, tx, p.ID); err != nil {
+		return err
+	} else if pending {
+		return errPaymentReview
 	}
 	var state, method string
 	var amount int
@@ -614,12 +658,12 @@ func (a *App) pay(w http.ResponseWriter, r *http.Request) error {
 		if u.ID != p.payeeID() {
 			return errf(http.StatusForbidden, "notpayee", "Only the person receiving the money can confirm it.")
 		}
-		// The receiver confirming the money is the last step: it also completes the order for both sides.
+		// Confirm payment now; rides remain active until the passenger finishes the trip.
 		feeFor := func(m string, amt int) (int, error) {
 			if m != "upi" {
 				return 0, nil
 			}
-			cfg, cerr := a.configFresh(ctx)
+			cfg, cerr := readConfig(ctx, tx)
 			if cerr != nil {
 				return 0, cerr
 			}
@@ -658,12 +702,17 @@ func (a *App) pay(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if in.Role == "payee" && in.State == "confirmed" && p.Status == "accepted" {
-		if _, err := tx.ExecContext(ctx, `UPDATE posts SET status = 'done', done_at = now(), updated_at = now() WHERE id = $1`, p.ID); err != nil {
-			return err
+		message := fmt.Sprintf("✅ Payment of %s received. Order completed. Thank you!", rupees(p.Price))
+		if p.Kind == "bike" {
+			message = fmt.Sprintf("✅ Payment of %s received. The ride stays booked until the passenger taps Mark done after the trip.", rupees(p.Price))
+		} else {
+			if _, err := tx.ExecContext(ctx, `UPDATE posts SET status = 'done', done_at = now(), updated_at = now() WHERE id = $1`, p.ID); err != nil {
+				return err
+			}
 		}
-		// last line of the chat, from the person who received the money
+		// Confirm the money in chat without closing a ride's conversation early.
 		if _, err := tx.ExecContext(ctx, `INSERT INTO messages (post_id, helper_id, sender_id, body) VALUES ($1, $2, $3, $4)`,
-			p.ID, p.HelperID.Int64, u.ID, fmt.Sprintf("✅ Payment of %s received. Order completed. Thank you!", rupees(p.Price))); err != nil {
+			p.ID, p.HelperID.Int64, u.ID, message); err != nil {
 			return err
 		}
 	}

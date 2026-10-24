@@ -43,6 +43,7 @@ type user struct {
 	PinSet   bool
 	Email    string
 	Google   bool
+	Nearby   nearbyState
 }
 
 func (u *user) isAdmin() bool { return u != nil && u.Role == "admin" }
@@ -250,10 +251,12 @@ func (a *App) loadSession(next http.Handler) http.Handler {
 		var unlocked, revoked sql.NullTime
 		err := a.queryRow(r.Context(), `
 			SELECT u.id, u.public_id, COALESCE(u.phone, ''), u.name, u.area, ST_Y(u.loc::geometry), ST_X(u.loc::geometry), u.upi, u.role, u.paused, u.pin_hash <> '', s.admin_unlocked_until,
-			       COALESCE(u.email, ''), u.google_sub IS NOT NULL, s.revoked_at
+			       COALESCE(u.email, ''), u.google_sub IS NOT NULL, s.revoked_at,
+			       s.nearby_mode, s.nearby_revision, s.nearby_area, ST_Y(s.nearby_loc::geometry), ST_X(s.nearby_loc::geometry), s.nearby_observed_at, s.nearby_updated_at
 			FROM sessions s JOIN users u ON u.id = s.user_id
 			WHERE s.token_hash = $1 AND s.expires_at > now()`, th).
-			Scan(&u.ID, &u.PublicID, &u.Phone, &u.Name, &u.Area, &u.Lat, &u.Lng, &u.UPI, &u.Role, &u.Paused, &u.PinSet, &unlocked, &u.Email, &u.Google, &revoked)
+			Scan(&u.ID, &u.PublicID, &u.Phone, &u.Name, &u.Area, &u.Lat, &u.Lng, &u.UPI, &u.Role, &u.Paused, &u.PinSet, &unlocked, &u.Email, &u.Google, &revoked,
+				&u.Nearby.Mode, &u.Nearby.Revision, &u.Nearby.Area, &u.Nearby.Lat, &u.Nearby.Lng, &u.Nearby.ObservedAt, &u.Nearby.UpdatedAt)
 		if err != nil {
 			if !errors.Is(err, sql.ErrNoRows) {
 				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": map[string]string{"code": "unavailable", "message": "Please try again in a moment."}})
@@ -267,6 +270,7 @@ func (a *App) loadSession(next http.Handler) http.Handler {
 			return
 		}
 		s := &session{TokenHash: th, AdminUnlocked: unlocked.Valid && unlocked.Time.After(time.Now())}
+		u.Nearby.Context = sha("nearby:" + th)
 		ctx := context.WithValue(context.WithValue(r.Context(), keyUser, u), keySession, s)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
@@ -481,6 +485,7 @@ func meJSON(u *user) map[string]any {
 	if u.Lat.Valid && u.Lng.Valid {
 		m["lat"], m["lng"] = u.Lat.Float64, u.Lng.Float64
 	}
+	m["nearby"] = nearbyJSON(u)
 	return m
 }
 
@@ -519,11 +524,40 @@ func (a *App) updateMe(w http.ResponseWriter, r *http.Request) error {
 	if u.isAdmin() {
 		nick = adminName
 	}
-	_, err = a.db.ExecContext(r.Context(), `UPDATE users SET name = $2, area = $3, loc = ST_SetSRID(ST_MakePoint($5, $4), 4326)::geography, upi = $6, updated_at = now() WHERE id = $1`,
+	ctx, s := r.Context(), currentSession(r)
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Login locks the user before sessions; keep that order here too. Compare the
+	// current saved profile, not the middleware snapshot or automatic GPS point.
+	var oldName, oldArea string
+	var oldLat, oldLng sql.NullFloat64
+	if err = tx.QueryRowContext(ctx, `SELECT name, area, ST_Y(loc::geometry), ST_X(loc::geometry) FROM users WHERE id=$1 FOR UPDATE`, u.ID).Scan(&oldName, &oldArea, &oldLat, &oldLng); err != nil {
+		return err
+	}
+	n, err := lockNearby(ctx, tx, u, s)
+	if err != nil {
+		return err
+	}
+	if oldName != "" && oldLat.Valid && oldLng.Valid && (oldArea != area || oldLat.Float64 != lat || oldLng.Float64 != lng) {
+		if err = tx.QueryRowContext(ctx, `UPDATE sessions SET nearby_mode='manual', nearby_loc=NULL, nearby_area='', nearby_observed_at=NULL,
+			nearby_updated_at=now(), nearby_revision=nearby_revision+1 WHERE token_hash=$1
+			RETURNING nearby_mode, nearby_revision, nearby_area, ST_Y(nearby_loc::geometry), ST_X(nearby_loc::geometry), nearby_observed_at, nearby_updated_at`, s.TokenHash).
+			Scan(&n.Mode, &n.Revision, &n.Area, &n.Lat, &n.Lng, &n.ObservedAt, &n.UpdatedAt); err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE users SET name = $2, area = $3, loc = ST_SetSRID(ST_MakePoint($5, $4), 4326)::geography, upi = $6, updated_at = now() WHERE id = $1`,
 		u.ID, nick, area, lat, lng, upi)
 	if err != nil {
 		return err
 	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	u.Nearby = n
 	u.Name, u.Area, u.UPI = nick, area, upi
 	u.Lat, u.Lng = sql.NullFloat64{Float64: lat, Valid: true}, sql.NullFloat64{Float64: lng, Valid: true}
 	return ok(w, meJSON(u))

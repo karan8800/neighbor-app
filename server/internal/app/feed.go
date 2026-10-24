@@ -284,8 +284,15 @@ func (a *App) config(ctx context.Context) (appConfig, error) {
 }
 
 func (a *App) configFresh(ctx context.Context) (appConfig, error) {
+	return readConfig(ctx, a.db)
+}
+
+// Payment transactions must reuse their connection when reading commission settings.
+func readConfig(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) (appConfig, error) {
 	var c appConfig
-	err := a.db.QueryRowContext(ctx, `SELECT admin_name, notice, fee_pct, admin_upi FROM app_config WHERE id = 1`).Scan(&c.AdminName, &c.Notice, &c.FeePct, &c.AdminUPI)
+	err := q.QueryRowContext(ctx, `SELECT admin_name, notice, fee_pct, admin_upi FROM app_config WHERE id = 1`).Scan(&c.AdminName, &c.Notice, &c.FeePct, &c.AdminUPI)
 	return c, err
 }
 
@@ -328,9 +335,10 @@ func (a *App) adminPublicIDsFresh(ctx context.Context) ([]string, error) {
 // GET /v1/feed: everything one person needs, already filtered to what they may see.
 func (a *App) feed(w http.ResponseWriter, r *http.Request) error {
 	ctx, u := r.Context(), currentUser(r)
+	near := effectiveNearby(u)
 	var lat, lng any
-	if u.Lat.Valid && u.Lng.Valid {
-		lat, lng = u.Lat.Float64, u.Lng.Float64
+	if near.Lat.Valid && near.Lng.Valid {
+		lat, lng = near.Lat.Float64, near.Lng.Float64
 	}
 	rows, err := a.query(ctx, `
 		(SELECT p.id FROM posts p JOIN users o ON o.id = p.user_id

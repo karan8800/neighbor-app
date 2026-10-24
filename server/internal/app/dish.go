@@ -1,10 +1,14 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -23,9 +27,10 @@ type dishItemIn struct {
 }
 
 var (
-	dishAvail    = map[string]time.Duration{"1 hour": time.Hour, "2 hours": 2 * time.Hour, "4 hours": 4 * time.Hour, "Until tonight": 0}
-	dishVeg      = set("veg", "nonveg", "egg")
-	dishCookedAt = map[int]bool{0: true, 30: true, 60: true, 120: true, 180: true}
+	dishAvail     = map[string]time.Duration{"1 hour": time.Hour, "2 hours": 2 * time.Hour, "4 hours": 4 * time.Hour, "Until tonight": 0}
+	dishVeg       = set("veg", "nonveg", "egg")
+	dishCookedAt  = map[int]bool{0: true, 30: true, 60: true, 120: true, 180: true}
+	dishRequestID = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
 )
 
 const (
@@ -133,22 +138,29 @@ func (a *App) placeOrder(w http.ResponseWriter, r *http.Request) error {
 			I   int `json:"i"`
 			Qty int `json:"qty"`
 		} `json:"items"`
-		Mode string  `json:"mode"` // pickup | delivery
-		Drop *dropIn `json:"drop"`
-		Note string  `json:"note"`
+		Mode      string  `json:"mode"` // pickup | delivery
+		Drop      *dropIn `json:"drop"`
+		Note      string  `json:"note"`
+		RequestID string  `json:"requestId"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
 	ctx, u := r.Context(), currentUser(r)
-	if u.Paused {
-		return errPaused
-	}
-	if !u.Lat.Valid || u.Name == "" {
-		return badRequest("Set your name and area first.")
-	}
-	if !a.rl.allow(fmt.Sprintf("order:%d", u.ID), 4, 12) {
-		return errRate
+	requestID := in.RequestID
+	var requestHash [sha256.Size]byte
+	if requestID != "" {
+		if !dishRequestID.MatchString(requestID) {
+			return badRequest("The order request ID is invalid. Please reopen the order form.")
+		}
+		// Hash the parsed payload so JSON whitespace and field order do not matter.
+		// Keep all order details in the hash; a key must never place a different order.
+		in.RequestID = ""
+		body, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		requestHash = sha256.Sum256(body)
 	}
 	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -158,6 +170,39 @@ func (a *App) placeOrder(w http.ResponseWriter, r *http.Request) error {
 	d, err := loadPost(ctx, tx, chi.URLParam(r, "id"), true)
 	if err != nil {
 		return err
+	}
+	if requestID != "" {
+		// The listing lock serializes even simultaneous retries across API instances.
+		// Replay before mutable checks: the original order may have used the last
+		// portion, or the listing/account may have been closed or paused since then.
+		var previousHash []byte
+		var previousID string
+		var previousTotal int
+		err := tx.QueryRowContext(ctx, `SELECT request_hash, order_public_id, total
+			FROM food_order_requests WHERE buyer_id = $1 AND dish_id = $2 AND request_id = $3`,
+			u.ID, d.ID, requestID).Scan(&previousHash, &previousID, &previousTotal)
+		if err == nil {
+			if !bytes.Equal(previousHash, requestHash[:]) {
+				return conflict("request_conflict", "This order request was already used with different details. Please start a new order.")
+			}
+			if err := tx.Commit(); err != nil {
+				return err
+			}
+			return ok(w, map[string]any{"ok": true, "id": previousID, "total": previousTotal})
+		}
+		if err != sql.ErrNoRows {
+			return err
+		}
+	}
+	if u.Paused {
+		return errPaused
+	}
+	near := effectiveNearby(u)
+	if !near.Lat.Valid || !near.Lng.Valid || u.Name == "" {
+		return badRequest("Set your name and area first.")
+	}
+	if !a.rl.allow(fmt.Sprintf("order:%d", u.ID), 4, 12) {
+		return errRate
 	}
 	if d.Kind != "dish" || d.Hidden {
 		return errNotFound
@@ -176,7 +221,7 @@ func (a *App) placeOrder(w http.ResponseWriter, r *http.Request) error {
 	if sellerPaused {
 		return conflict("soldout", "This cook isn't taking orders right now.")
 	}
-	if haversineKm(u.Lat.Float64, u.Lng.Float64, d.Lat, d.Lng) > float64(RadiusMeters)/1000+0.5 {
+	if haversineKm(near.Lat.Float64, near.Lng.Float64, d.Lat, d.Lng) > float64(RadiusMeters)/1000+0.5 {
 		return badRequest("This kitchen is too far from your area.")
 	}
 	mode := in.Mode
@@ -217,7 +262,7 @@ func (a *App) placeOrder(w http.ResponseWriter, r *http.Request) error {
 	}
 	var drop map[string]any
 	if mode == "delivery" {
-		if drop, err = cleanDrop(in.Drop, u.Lat.Float64, u.Lng.Float64); err != nil {
+		if drop, err = cleanDrop(in.Drop, near.Lat.Float64, near.Lng.Float64); err != nil {
 			return err
 		}
 		if drop == nil {
@@ -243,7 +288,7 @@ func (a *App) placeOrder(w http.ResponseWriter, r *http.Request) error {
 	if err := tx.QueryRowContext(ctx, `
 		INSERT INTO posts (public_id, user_id, kind, status, loc, area, title, details, price, extra, helper_id, deal_at, drop_info, from_dish, expires_at)
 		VALUES ($1, $2, 'food', 'accepted', ST_SetSRID(ST_MakePoint($4, $3), 4326)::geography, $5, $6, $7, $8, $9, $10, now(), $11, $12, now() + interval '24 hours')
-		RETURNING id`, pub, u.ID, u.Lat.Float64, u.Lng.Float64, u.Area, title, clean(in.Note, 300), total, jsonb(orderExtra), d.UserID, jsonb(drop), d.ID).Scan(&oid); err != nil {
+		RETURNING id`, pub, u.ID, near.Lat.Float64, near.Lng.Float64, near.Area, title, clean(in.Note, 300), total, jsonb(orderExtra), d.UserID, jsonb(drop), d.ID).Scan(&oid); err != nil {
 		return err
 	}
 	how := "Pickup"
@@ -259,6 +304,12 @@ func (a *App) placeOrder(w http.ResponseWriter, r *http.Request) error {
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO messages (post_id, helper_id, sender_id, body) VALUES ($1, $2, $3, $4)`, oid, d.UserID, u.ID, clean(msg, MsgMaxLen)); err != nil {
 		return err
+	}
+	if requestID != "" {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO food_order_requests (buyer_id, dish_id, request_id, request_hash, order_public_id, total)
+			VALUES ($1, $2, $3, $4, $5, $6)`, u.ID, d.ID, requestID, requestHash[:], pub, total); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -288,8 +339,15 @@ func (a *App) cancelOrder(w http.ResponseWriter, r *http.Request) error {
 	if o.Status != "accepted" {
 		return conflict("state", "This order can't be cancelled now.")
 	}
+	if pending, err := hasOnlinePaymentReview(ctx, tx, o.ID); err != nil {
+		return err
+	} else if pending {
+		return errPaymentReview
+	}
 	var payState sql.NullString
-	_ = tx.QueryRowContext(ctx, `SELECT state FROM payments WHERE post_id = $1`, o.ID).Scan(&payState)
+	if err := tx.QueryRowContext(ctx, `SELECT state FROM payments WHERE post_id = $1`, o.ID).Scan(&payState); err != nil && err != sql.ErrNoRows {
+		return err
+	}
 	if payState.Valid && payState.String != "notreceived" {
 		return conflict("paid", "A payment is recorded on this order. Sort it out in chat first.")
 	}

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -59,6 +60,10 @@ type Config struct {
 	FCM         *FCMAccount
 	FCMAPI      string // https://fcm.googleapis.com (tests point it at a fake)
 	PushContact string // contact sent to browser push services (VAPID "sub")
+	// Android updates come from this private GitHub release repository. Its required token stays
+	// on the server and must have read-only Contents permission for this repository.
+	AndroidReleaseRepo  string
+	AndroidReleaseToken string
 }
 
 // FCMAccount is the part of a Google service-account key that FCM needs.
@@ -97,6 +102,11 @@ func Load() (Config, error) {
 		RazorpayAPI:           strings.TrimRight(env("RAZORPAY_API", "https://api.razorpay.com"), "/"),
 		FCMAPI:                strings.TrimRight(env("FCM_API", "https://fcm.googleapis.com"), "/"),
 		PushContact:           strings.TrimSpace(env("PUSH_CONTACT", "mailto:karanshrivastav359@gmail.com")),
+		AndroidReleaseRepo:    strings.TrimSpace(env("ANDROID_RELEASE_REPO", "")),
+		AndroidReleaseToken:   strings.TrimSpace(env("ANDROID_RELEASE_TOKEN", "")),
+	}
+	if err := validateAndroidRelease(c.AndroidReleaseRepo, c.AndroidReleaseToken); err != nil {
+		return c, err
 	}
 	fcmJSON := strings.TrimSpace(env("FCM_SERVICE_ACCOUNT", ""))
 	if f := strings.TrimSpace(env("FCM_SERVICE_ACCOUNT_FILE", "")); fcmJSON == "" && f != "" {
@@ -159,6 +169,27 @@ func Load() (Config, error) {
 		return c, errors.New("SMS_PROVIDER=console is only allowed with DEV_MODE=true")
 	}
 	return c, nil
+}
+
+var androidReleaseRepoPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+
+func validateAndroidRelease(repo, token string) error {
+	if repo == "" {
+		if token != "" {
+			return errors.New("ANDROID_RELEASE_REPO is required when ANDROID_RELEASE_TOKEN is set")
+		}
+		return nil
+	}
+	if !androidReleaseRepoPattern.MatchString(repo) {
+		return errors.New("ANDROID_RELEASE_REPO must be a GitHub owner/repository, not a URL")
+	}
+	if token == "" {
+		return errors.New("ANDROID_RELEASE_TOKEN is required when ANDROID_RELEASE_REPO is set")
+	}
+	if strings.ContainsAny(token, "\r\n\t ") {
+		return errors.New("ANDROID_RELEASE_TOKEN must not contain whitespace")
+	}
+	return nil
 }
 
 // ParseFCMAccount reads a Google service-account JSON key (as downloaded from Firebase).
