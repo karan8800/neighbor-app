@@ -33,6 +33,7 @@ func (c *geoCache) get(k string) (any, bool) {
 	defer c.mu.Unlock()
 	e, ok := c.m[k]
 	if !ok || time.Now().After(e.exp) {
+		delete(c.m, k)
 		return nil, false
 	}
 	return e.val, true
@@ -71,6 +72,7 @@ type photonProps struct {
 type photonResp struct {
 	Features []struct {
 		Geometry struct {
+			Type        string    `json:"type"`
 			Coordinates []float64 `json:"coordinates"` // lon, lat
 		} `json:"geometry"`
 		Properties photonProps `json:"properties"`
@@ -159,8 +161,11 @@ func (a *App) photon(ctx context.Context, path string, q url.Values) (*photonRes
 	if res.StatusCode != http.StatusOK {
 		return nil, errf(http.StatusBadGateway, "geo_down", "Place search isn't working right now. Try again soon.")
 	}
+	// Reject truncated, oversized and trailing data, rather than caching it as "no places".
+	const maxResponse = 2 << 20
+	body, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
 	var out photonResp
-	if err := json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(&out); err != nil {
+	if err != nil || len(body) > maxResponse || json.Unmarshal(body, &out) != nil || out.Features == nil {
 		return nil, errf(http.StatusBadGateway, "geo_down", "Place search sent something unexpected. Try again.")
 	}
 	return &out, nil
@@ -179,9 +184,11 @@ func (a *App) geoReverse(w http.ResponseWriter, r *http.Request) error {
 	if !okp {
 		return badRequest("Location is missing.")
 	}
-	key := fmt.Sprintf("r:%.4f,%.4f", lat, lng) // about 10 m
+	key := a.cfg.GeoURL + fmt.Sprintf("|r:%.4f,%.4f", lat, lng) // share names within about 10 m, never pin coordinates
 	if v, hit := geoMem.get(key); hit {
-		return ok(w, v)
+		place := v.(geoPlace)
+		place.Lat, place.Lng = math.Round(lat*1e5)/1e5, math.Round(lng*1e5)/1e5
+		return ok(w, place)
 	}
 	if !a.rl.allow(fmt.Sprintf("geo:%d", u.ID), 20, 40) {
 		return errRate
@@ -191,11 +198,21 @@ func (a *App) geoReverse(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var place geoPlace
-	if len(res.Features) > 0 {
-		place = toPlace(res.Features[0].Properties, lat, lng)
+	for _, f := range res.Features {
+		if len(f.Geometry.Coordinates) != 2 || (f.Geometry.Type != "" && f.Geometry.Type != "Point") ||
+			!okLatLng(f.Geometry.Coordinates[1], f.Geometry.Coordinates[0]) {
+			continue
+		}
+		place = toPlace(f.Properties, lat, lng)
+		if place.N != "" || place.Label != "" {
+			break
+		}
 	}
 	place.Lat, place.Lng = math.Round(lat*1e5)/1e5, math.Round(lng*1e5)/1e5
-	geoMem.put(key, place, 7*24*time.Hour)
+	// An unmapped spot or temporary empty response must remain retryable.
+	if place.N != "" || place.Label != "" {
+		geoMem.put(key, place, 24*time.Hour)
+	}
 	return ok(w, place)
 }
 
@@ -207,7 +224,7 @@ func (a *App) geoSearch(w http.ResponseWriter, r *http.Request) error {
 		return ok(w, map[string]any{"items": []geoPlace{}})
 	}
 	lat, lng, near := latLngParams(r)
-	key := "s:" + strings.ToLower(q)
+	key := a.cfg.GeoURL + "|s:" + strings.ToLower(q)
 	params := url.Values{"q": {q}, "limit": {"15"}}
 	if near {
 		key += fmt.Sprintf("|%.1f,%.1f", lat, lng) // about 10 km
@@ -227,14 +244,16 @@ func (a *App) geoSearch(w http.ResponseWriter, r *http.Request) error {
 	items := []geoPlace{}
 	seen := map[string]bool{}
 	for _, f := range res.Features {
-		if len(f.Geometry.Coordinates) < 2 || !strings.EqualFold(f.Properties.CountryCode, "IN") {
+		if len(f.Geometry.Coordinates) != 2 || (f.Geometry.Type != "" && f.Geometry.Type != "Point") ||
+			!okLatLng(f.Geometry.Coordinates[1], f.Geometry.Coordinates[0]) || !strings.EqualFold(f.Properties.CountryCode, "IN") {
 			continue
 		}
 		pl := toPlace(f.Properties, f.Geometry.Coordinates[1], f.Geometry.Coordinates[0])
 		if !okLatLng(pl.Lat, pl.Lng) || pl.N == "" {
 			continue
 		}
-		k := strings.ToLower(pl.N + "|" + pl.T)
+		// Two branches with the same name in the same city are still different destinations.
+		k := strings.ToLower(pl.N+"|"+pl.T) + fmt.Sprintf("|%.5f,%.5f", pl.Lat, pl.Lng)
 		if seen[k] {
 			continue
 		}
@@ -246,7 +265,11 @@ func (a *App) geoSearch(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	out := map[string]any{"items": items}
-	geoMem.put(key, out, 6*time.Hour)
+	ttl := 6 * time.Hour
+	if len(items) == 0 {
+		ttl = 30 * time.Second
+	}
+	geoMem.put(key, out, ttl)
 	return ok(w, out)
 }
 

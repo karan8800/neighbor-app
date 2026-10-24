@@ -10,7 +10,9 @@ import 'models.dart';
 double kmBetween(double lat1, double lng1, double lat2, double lng2) {
   const t = math.pi / 180;
   final dLa = (lat2 - lat1) * t, dLo = (lng2 - lng1) * t;
-  final h = math.pow(math.sin(dLa / 2), 2) + math.cos(lat1 * t) * math.cos(lat2 * t) * math.pow(math.sin(dLo / 2), 2);
+  final h =
+      math.pow(math.sin(dLa / 2), 2) +
+      math.cos(lat1 * t) * math.cos(lat2 * t) * math.pow(math.sin(dLo / 2), 2);
   return 12742 * math.asin(math.min(1, math.sqrt(h)));
 }
 
@@ -35,8 +37,8 @@ class GpsFix {
   String get accuracyText => accuracy <= 0
       ? ''
       : accuracy < 1000
-          ? 'accurate to about $accuracy m'
-          : 'approximate, about ${(accuracy / 1000).toStringAsFixed(1)} km';
+      ? 'accurate to about $accuracy m'
+      : 'approximate, about ${(accuracy / 1000).toStringAsFixed(1)} km';
 }
 
 class GpsException implements Exception {
@@ -47,71 +49,178 @@ class GpsException implements Exception {
   String toString() => message;
 }
 
+bool validGeoPoint(double lat, double lng) =>
+    lat.isFinite &&
+    lng.isFinite &&
+    lat.abs() <= 90 &&
+    lng.abs() <= 180 &&
+    (lat != 0 || lng != 0);
+
+/// Last-known positions are a short outage fallback, never a substitute for today's location.
+GpsFix? recentGpsFix(Position? position, DateTime now) {
+  if (position == null ||
+      !validGeoPoint(position.latitude, position.longitude) ||
+      !position.accuracy.isFinite ||
+      position.accuracy < 0) {
+    return null;
+  }
+  final age = now.difference(position.timestamp);
+  if (age.isNegative || age > const Duration(minutes: 2)) return null;
+  return GpsFix(
+    position.latitude,
+    position.longitude,
+    position.accuracy.round(),
+  );
+}
+
 /// Asks for location permission (once) and reads the current position.
 Future<GpsFix> currentLocation() async {
-  if (!await Geolocator.isLocationServiceEnabled()) {
-    throw GpsException('Turn on Location (GPS) on your phone and try again.', openSettings: true);
-  }
-  var perm = await Geolocator.checkPermission();
-  if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
-  if (perm == LocationPermission.denied) throw GpsException('Allow location so neighbors near you can be found.');
-  if (perm == LocationPermission.deniedForever) {
-    throw GpsException('Location is blocked for NeighborDoor. Open Settings → Permissions → Location and allow it.', openSettings: true);
-  }
   try {
-    final p = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)),
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      throw GpsException(
+        'Turn on Location (GPS) on your phone and try again.',
+        openSettings: true,
+      );
+    }
+    var perm = await Geolocator.checkPermission();
+    if (perm == LocationPermission.denied) {
+      perm = await Geolocator.requestPermission();
+    }
+    if (perm == LocationPermission.denied) {
+      throw GpsException('Allow location so neighbors near you can be found.');
+    }
+    if (perm == LocationPermission.deniedForever) {
+      throw GpsException(
+        'Location is blocked for NeighborDoor. Open Settings → Permissions → Location and allow it.',
+        openSettings: true,
+      );
+    }
+    try {
+      final p = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 20),
+        ),
+      );
+      final fix = recentGpsFix(p, DateTime.now());
+      if (fix != null) return fix;
+    } on Object {
+      // Try only a recent, valid fix below. Platform errors from that fallback are also recoverable.
+    }
+    try {
+      final last = recentGpsFix(
+        await Geolocator.getLastKnownPosition(),
+        DateTime.now(),
+      );
+      if (last != null) return last;
+    } on Object {
+      // Some devices cannot read the location cache while GPS is disabled.
+    }
+    throw GpsException(
+      'Finding your location took too long. Move near a window or turn on GPS, then try again.',
     );
-    return GpsFix(p.latitude, p.longitude, p.accuracy.round());
+  } on GpsException {
+    rethrow;
   } on Object {
-    final last = await Geolocator.getLastKnownPosition();
-    if (last != null) return GpsFix(last.latitude, last.longitude, last.accuracy.round());
-    throw GpsException('Finding your location took too long. Move near a window or turn on GPS, then try again.');
+    throw GpsException(
+      'Could not read your location. Check Location permissions and try again.',
+      openSettings: true,
+    );
   }
 }
 
 /// Place names for all of India come from the server (OpenStreetMap data).
 class Geo {
   Geo._();
-  static final Map<String, Place?> _rev = {};
+  static final _client = GeoClient(
+    (path, query) => Api.instance.get(path, query),
+  );
+  static Future<Place?> reverse(double lat, double lng) =>
+      _client.reverse(lat, lng);
+  static Future<List<Place>> search(
+    String q, {
+    double? nearLat,
+    double? nearLng,
+  }) => _client.search(q, nearLat: nearLat, nearLng: nearLng);
+}
 
-  static Place _place(Map<String, dynamic> m, {double? lat, double? lng}) => Place(
-        name: asStr(m['n'], 80),
-        sub: asStr(m['t'], 120),
-        label: asStr(m['label'], 60),
-        full: asStr(m['full'], 160),
-        lat: asLat(m['lat']) ?? lat ?? 0,
-        lng: asLng(m['lng']) ?? lng ?? 0,
-      );
+/// Small bounded address cache; the selected coordinates always belong to the caller.
+class GeoClient {
+  GeoClient(this._get, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
+  final Future<Map<String, dynamic>> Function(
+    String path,
+    Map<String, String> query,
+  )
+  _get;
+  final DateTime Function() _clock;
+  final Map<String, ({Place place, DateTime expires})> _rev = {};
+
+  static Place _place(Map<String, dynamic> m, double lat, double lng) => Place(
+    name: asStr(m['n'], 80),
+    sub: asStr(m['t'], 120),
+    label: asStr(m['label'], 60),
+    full: asStr(m['full'], 160),
+    lat: lat,
+    lng: lng,
+  );
+
+  static Place _at(Place place, double lat, double lng) => Place(
+    name: place.name,
+    sub: place.sub,
+    label: place.label,
+    full: place.full,
+    lat: lat,
+    lng: lng,
+  );
 
   /// The name of the place at a point, or null when it can't be found right now.
-  static Future<Place?> reverse(double lat, double lng) async {
+  Future<Place?> reverse(double lat, double lng) async {
+    if (!validGeoPoint(lat, lng)) return null;
     final k = '${lat.toStringAsFixed(4)},${lng.toStringAsFixed(4)}';
-    if (_rev.containsKey(k)) return _rev[k];
+    final cached = _rev[k];
+    if (cached != null && _clock().isBefore(cached.expires)) {
+      return _at(cached.place, lat, lng);
+    }
+    _rev.remove(k);
     try {
-      final r = await Api.instance.get('/geo/reverse', {'lat': '$lat', 'lng': '$lng'});
-      final p = _place(r, lat: lat, lng: lng);
+      final r = await _get('/geo/reverse', {'lat': '$lat', 'lng': '$lng'});
+      final p = _place(r, lat, lng);
       if (p.label.isEmpty && p.name.isEmpty) return null;
-      _rev[k] = p;
+      if (_rev.length >= 256) _rev.remove(_rev.keys.first);
+      _rev[k] = (place: p, expires: _clock().add(const Duration(hours: 24)));
       return p;
     } on ApiException {
       return null;
     }
   }
 
-  /// Places matching a name, nearest first when [near] is given.
-  static Future<List<Place>> search(String q, {double? nearLat, double? nearLng}) async {
+  /// Places matching a name, biased toward the supplied nearby point.
+  Future<List<Place>> search(
+    String q, {
+    double? nearLat,
+    double? nearLng,
+  }) async {
     final t = q.trim();
     if (t.length < 2) return const [];
-    final r = await Api.instance.get('/geo/search', {
+    final near =
+        nearLat != null && nearLng != null && validGeoPoint(nearLat, nearLng);
+    final r = await _get('/geo/search', {
       'q': t,
-      if (nearLat != null && nearLng != null) 'lat': '$nearLat',
-      if (nearLat != null && nearLng != null) 'lng': '$nearLng',
+      if (near) 'lat': '$nearLat',
+      if (near) 'lng': '$nearLng',
     });
     return asList(r['items'])
         .map(asMap)
-        .where((m) => asLat(m['lat']) != null && asLng(m['lng']) != null && asStr(m['n']).isNotEmpty)
-        .map((m) => _place(m))
+        .where(
+          (m) =>
+              asLat(m['lat']) != null &&
+              asLng(m['lng']) != null &&
+              validGeoPoint(asLat(m['lat'])!, asLng(m['lng'])!) &&
+              asStr(m['n']).isNotEmpty,
+        )
+        .take(8)
+        .map((m) => _place(m, asLat(m['lat'])!, asLng(m['lng'])!))
         .toList();
   }
 }

@@ -122,6 +122,7 @@ func (a *App) Routes() http.Handler {
 			r.Use(a.requireUser)
 			r.Get("/me", h(a.getMe))
 			r.Patch("/me", h(a.updateMe))
+			r.Put("/me/nearby", h(a.updateNearby))
 			r.Put("/me/pin", h(a.changePin))
 			r.Get("/me/payout", h(a.getPayout))
 			r.Put("/me/payout", h(a.setPayout))

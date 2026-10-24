@@ -22,7 +22,7 @@ class _HelpSheet extends StatelessWidget {
     final faq = [
       (
         'How do I pay?',
-        'After the neighbor accepts, pay by UPI (open your UPI app) or in cash. Then tap "I\'ve paid". The person who receives the money taps "Payment received" and the order is completed.'
+        'After the neighbor accepts, pay by UPI (open your UPI app) or in cash. Then tap "I\'ve paid". The person who receives the money taps "Payment received". Food, rental and marketplace orders are then completed. Rides stay booked after payment; the passenger taps "Mark done" after the trip.'
       ),
       (
         'What is the app fee?',

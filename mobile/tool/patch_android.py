@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Applies NeighborDoor's Android settings to the files `flutter create` made. Safe to run again."""
 import os, re, shutil, sys
+from pathlib import Path
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 app = os.path.join(root, "android", "app")
@@ -13,20 +14,37 @@ def need(cond, what):
     if not cond:
         sys.exit(f"patch_android: couldn't apply '{what}'. The Flutter template changed; update tool/patch_android.py.")
 
-# ---- build.gradle.kts: minimum Android 7 (API 24), fixed signing key for every build
+# ---- build.gradle.kts: minimum Android 7 (API 24), explicit signing mode
+# Update this block on every run, including already-generated projects.
 g = read(gradle)
-if "signingConfigs.getByName(\"neighbor\")" not in g:
+if 'signingConfigs.getByName("neighbor")' not in g:
     g, n = re.subn(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = maxOf(24, flutter.minSdkVersion)", g)
     need(n == 1, "minSdk")
-    signing = '''    signingConfigs {
-        // Upload key for the Play Store when the CI provides one; otherwise the test key in mobile/android-keys.
+    g, n = re.subn(r"    buildTypes \{\n", '    signingConfigs {\n    }\n\n    buildTypes {\n        debug {\n            signingConfig = signingConfigs.getByName("neighbor")\n        }\n', g, count=1)
+    need(n == 1, "signingConfigs")
+    g, n = re.subn(r'signingConfig = signingConfigs\.getByName\("debug"\)',
+                   'signingConfig = signingConfigs.getByName("neighbor")\n'
+                   '            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")', g)
+    need(n == 1, "release signing")
+signing = '''    signingConfigs {
+        // CI test APKs use the bundled public key. Production mode never falls back to it.
         create("neighbor") {
-            val upload = System.getenv("NEIGHBOR_UPLOAD_KEYSTORE")
-            if (upload != null && file(upload).exists()) {
-                storeFile = file(upload)
-                storePassword = System.getenv("NEIGHBOR_UPLOAD_STORE_PASSWORD")
-                keyAlias = System.getenv("NEIGHBOR_UPLOAD_KEY_ALIAS")
-                keyPassword = System.getenv("NEIGHBOR_UPLOAD_KEY_PASSWORD")
+            val upload = System.getenv("NEIGHBOR_UPLOAD_KEYSTORE")?.trim()
+            val production = System.getenv("NEIGHBOR_BUILD_MODE") == "production"
+            if (production && upload.isNullOrEmpty()) {
+                throw GradleException("Production signing requires NEIGHBOR_UPLOAD_KEYSTORE")
+            }
+            if (!upload.isNullOrEmpty()) {
+                val uploadFile = file(upload)
+                if (!uploadFile.isFile) {
+                    throw GradleException("Configured upload keystore does not exist; refusing test-key fallback")
+                }
+                fun signingEnv(name: String): String = System.getenv(name)?.takeIf { it.isNotBlank() }
+                    ?: throw GradleException("Missing signing setting: $name")
+                storeFile = uploadFile
+                storePassword = signingEnv("NEIGHBOR_UPLOAD_STORE_PASSWORD")
+                keyAlias = signingEnv("NEIGHBOR_UPLOAD_KEY_ALIAS")
+                keyPassword = signingEnv("NEIGHBOR_UPLOAD_KEY_PASSWORD")
             } else {
                 storeFile = file("../../android-keys/neighbor-test.p12")
                 storePassword = "neighbor-test-key"
@@ -37,18 +55,12 @@ if "signingConfigs.getByName(\"neighbor\")" not in g:
         }
     }
 
-    buildTypes {
-        debug {
-            signingConfig = signingConfigs.getByName("neighbor")
-        }
 '''
-    g, n = re.subn(r"    buildTypes \{\n", signing, g, count=1)
-    need(n == 1, "signingConfigs")
-    g, n = re.subn(r'signingConfig = signingConfigs\.getByName\("debug"\)',
-                   'signingConfig = signingConfigs.getByName("neighbor")\n'
-                   '            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")', g)
-    need(n == 1, "release signing")
-    write(gradle, g)
+start = g.find("    signingConfigs {")
+end = g.find("    buildTypes {", start)
+need(start >= 0 and end > start, "replace signing configuration")
+g = g[:start] + signing + g[end:]
+write(gradle, g)
 
 # ---- AndroidManifest.xml: name, icon, permissions, no cloud backup of the login, links the app opens
 m = read(manifest)
@@ -139,6 +151,12 @@ class MainActivity : FlutterActivity() {{
 # Firebase settings (mobile/firebase/google-services.json, downloaded from the Firebase console).
 # Without the file the app builds and works as before, just without notifications.
 services = os.path.join(root, "firebase", "google-services.json")
+sys.path.insert(0, os.path.join(root, "..", "tools"))
+from check_release import CheckFailed, validate_firebase
+try:
+    validate_firebase(Path(services), required=False)
+except CheckFailed as error:
+    sys.exit(f"patch_android: {error}")
 if os.path.isfile(services):
     shutil.copyfile(services, os.path.join(app, "google-services.json"))
     settings = os.path.join(root, "android", "settings.gradle.kts")
@@ -155,6 +173,14 @@ if os.path.isfile(services):
         write(gradle, g)
     print("patch_android: Firebase notifications on")
 else:
+    # Do not keep using an old Firebase project after its source config was removed.
+    generated_services = os.path.join(app, "google-services.json")
+    if os.path.isfile(generated_services):
+        os.remove(generated_services)
+    for plugin_file in (os.path.join(root, "android", "settings.gradle.kts"), gradle):
+        content = read(plugin_file)
+        content = re.sub(r'^.*id\("com\.google\.gms\.google-services"\).*(?:\n|$)', '', content, flags=re.M)
+        write(plugin_file, content)
     print("patch_android: no mobile/firebase/google-services.json, building without notifications")
 
 # ---- R8 rules for the release build

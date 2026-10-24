@@ -1,62 +1,128 @@
-# Builds the NeighborDoor Android app on every push that changes mobile/.
-# Download the APK from the run's "Artifacts" section (Actions tab → latest run).
-name: NeighborDoor Android app
+# Called by Quality checks for every change. Manual production mode builds an
+# artifact only; it does not publish to the Play Store or deploy the backend.
+name: NeighborDoor Android checks
 
 on:
-  push:
-    branches: [main, master]
-    paths: ['mobile/**', '.github/workflows/android.yml']
+  workflow_call:
   workflow_dispatch:
+    inputs:
+      production:
+        description: Build with a private upload key (requires signing secrets and NEIGHBOR_API_BASE repository variable)
+        type: boolean
+        default: false
+      require_push:
+        description: Require valid Android Firebase configuration in this build
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   apk:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
-    defaults:
-      run:
-        working-directory: mobile
+    env:
+      NEIGHBOR_BUILD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.production && 'production' || 'test' }}
+      NEIGHBOR_API_BASE: ${{ vars.NEIGHBOR_API_BASE || 'https://neighbor-app.onrender.com' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.44.0'
           channel: stable
           cache: true
 
-      - name: Flutter version
-        run: flutter --version
-
-      - name: Prepare the Android project
-        run: bash tool/prepare_android.sh
-
-      - name: Get packages
-        run: flutter pub get
-
-      - name: Check the code
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
-
-      - name: Run tests
-        run: flutter test
-
-      - name: Build APK
-        run: flutter build apk --release --dart-define=API_BASE=https://neighbor-app.onrender.com
-
-      - name: Name the APK
+      - name: Prepare private signing key for explicitly requested production build
+        if: env.NEIGHBOR_BUILD_MODE == 'production'
+        env:
+          UPLOAD_KEY_BASE64: ${{ secrets.NEIGHBOR_UPLOAD_KEYSTORE_BASE64 }}
+          PRODUCTION_API_BASE: ${{ vars.NEIGHBOR_API_BASE }}
+        shell: bash
         run: |
-          VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
-          cp build/app/outputs/flutter-apk/app-release.apk "neighbordoor-${VERSION}-build${{ github.run_number }}.apk"
+          set -euo pipefail
+          test -n "$UPLOAD_KEY_BASE64" || { echo 'Missing NEIGHBOR_UPLOAD_KEYSTORE_BASE64 secret.'; exit 1; }
+          test -n "$PRODUCTION_API_BASE" || { echo 'Set the NEIGHBOR_API_BASE repository variable explicitly for a production build.'; exit 1; }
+          umask 077
+          printf '%s' "$UPLOAD_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/neighbor-upload-keystore"
+          echo "NEIGHBOR_UPLOAD_KEYSTORE=$RUNNER_TEMP/neighbor-upload-keystore" >> "$GITHUB_ENV"
+
+      - name: Validate Android build configuration
+        env:
+          NEIGHBOR_UPLOAD_STORE_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_STORE_PASSWORD }}
+          NEIGHBOR_UPLOAD_KEY_ALIAS: ${{ secrets.NEIGHBOR_UPLOAD_KEY_ALIAS }}
+          NEIGHBOR_UPLOAD_KEY_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_KEY_PASSWORD }}
+          REQUIRE_PUSH: ${{ github.event_name == 'workflow_dispatch' && inputs.require_push && 'true' || 'false' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(android --mode "$NEIGHBOR_BUILD_MODE" --api-base "$NEIGHBOR_API_BASE")
+          if [ "$REQUIRE_PUSH" = true ]; then args+=(--require-push); fi
+          python3 tools/check_release.py "${args[@]}"
+
+      - name: Prepare Android project and resolve locked packages
+        working-directory: mobile
+        run: |
+          bash tool/prepare_android.sh
+          flutter pub get --enforce-lockfile
+
+      - name: Analyze (all warnings and infos are fatal)
+        working-directory: mobile
+        run: flutter analyze --fatal-infos --fatal-warnings
+
+      - name: Flutter regression tests
+        working-directory: mobile
+        run: flutter test --concurrency=1 --reporter expanded
+
+      - name: Build release-mode APK
+        working-directory: mobile
+        env:
+          NEIGHBOR_UPLOAD_STORE_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_STORE_PASSWORD }}
+          NEIGHBOR_UPLOAD_KEY_ALIAS: ${{ secrets.NEIGHBOR_UPLOAD_KEY_ALIAS }}
+          NEIGHBOR_UPLOAD_KEY_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_KEY_PASSWORD }}
+        run: flutter build apk --release --no-pub --dart-define=API_BASE="$NEIGHBOR_API_BASE"
+
+      - name: Record artifact checksum and build purpose
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd build/app/outputs/flutter-apk
+          sha256sum app-release.apk > SHA256SUMS.txt
+          printf 'Build mode: %s\nCommit: %s\nFlutter: 3.44.0\n' "$NEIGHBOR_BUILD_MODE" "$GITHUB_SHA" > BUILD_INFO.txt
+          if [ "$NEIGHBOR_BUILD_MODE" = test ]; then
+            echo 'TEST ONLY: signed with the public bundled test key. Do not distribute as a production release.' >> BUILD_INFO.txt
+          else
+            echo 'Private upload key selected. Physical-device, provider and release sign-offs are still required.' >> BUILD_INFO.txt
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
-          name: neighbordoor-android-apk
-          path: mobile/neighbordoor-*.apk
-          retention-days: 30
+          name: neighbordoor-android-${{ env.NEIGHBOR_BUILD_MODE == 'test' && 'TEST-ONLY' || 'production-candidate' }}-${{ github.run_number }}
+          path: |
+            mobile/build/app/outputs/flutter-apk/app-release.apk
+            mobile/build/app/outputs/flutter-apk/SHA256SUMS.txt
+            mobile/build/app/outputs/flutter-apk/BUILD_INFO.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Remove temporary upload key
+        if: always()
+        shell: bash
+        run: rm -f -- "$RUNNER_TEMP/neighbor-upload-keystore"

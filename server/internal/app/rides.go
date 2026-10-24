@@ -111,12 +111,13 @@ type ptIn struct {
 
 // startPoint: the given point if it's near your area, else your area.
 func startPoint(u *user, p *ptIn) (geoPt, string, error) {
-	if !u.Lat.Valid || !u.Lng.Valid {
+	near := effectiveNearby(u)
+	if !near.Lat.Valid || !near.Lng.Valid {
 		return geoPt{}, "", badRequest("Set your area first.")
 	}
-	home := geoPt{u.Lat.Float64, u.Lng.Float64}
+	home := geoPt{near.Lat.Float64, near.Lng.Float64}
 	if p == nil || p.Lat == nil || p.Lng == nil {
-		return home, firstOf(u.Area, "Your area"), nil
+		return home, firstOf(near.Area, "Your area"), nil
 	}
 	g := geoPt{*p.Lat, *p.Lng}
 	if !okLatLng(g.Lat, g.Lng) || kmBetween(home, g) > homeRadiusKm {
@@ -859,8 +860,15 @@ func (a *App) cancelRide(w http.ResponseWriter, r *http.Request) error {
 	if p.Status != "open" && p.Status != "accepted" {
 		return conflict("state", "This ride can't be cancelled now.")
 	}
+	if pending, err := hasOnlinePaymentReview(ctx, tx, p.ID); err != nil {
+		return err
+	} else if pending {
+		return errPaymentReview
+	}
 	var payState sql.NullString
-	_ = tx.QueryRowContext(ctx, `SELECT state FROM payments WHERE post_id = $1`, p.ID).Scan(&payState)
+	if err := tx.QueryRowContext(ctx, `SELECT state FROM payments WHERE post_id = $1`, p.ID).Scan(&payState); err != nil && err != sql.ErrNoRows {
+		return err
+	}
 	if payState.Valid && payState.String != "notreceived" {
 		return conflict("paid", "A payment is recorded on this ride. Sort it out in chat first.")
 	}

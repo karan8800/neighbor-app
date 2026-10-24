@@ -24,6 +24,7 @@ class PayPanel extends StatelessWidget {
     final s = context.store;
     final c = context.c;
     final p = post;
+    final ride = p.kind == 'bike';
     if (!p.inDeal || p.price <= 0) return const SizedBox.shrink();
     final payer = p.payer, payee = p.payee, me = s.me.id, pay = p.pay, w = s.canWrite;
     if (me == null || (me != payer && me != payee)) return const SizedBox.shrink();
@@ -57,10 +58,14 @@ class PayPanel extends StatelessWidget {
         Row(children: [
           Icon(Icons.check_circle_rounded, color: c.ok),
           const SizedBox(width: 8),
-          Text('Order completed', style: context.tt.titleMedium),
+          Expanded(child: Text(ride ? (p.status == 'done' ? 'Ride completed' : 'Payment received') : 'Order completed', style: context.tt.titleMedium)),
         ]),
         gap8,
         Text('${inr(pay!.amount)} paid by $how, received by ${me == payee ? 'you' : s.nameOf(payee)}'),
+        if (ride && p.status != 'done') ...[
+          gap8,
+          const Hint('The ride stays booked until the passenger taps Mark done after the trip.'),
+        ],
         if (fee != null) ...[
           gap12,
           Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: c.sunk, borderRadius: BorderRadius.circular(12)), child: fee),
@@ -68,7 +73,7 @@ class PayPanel extends StatelessWidget {
       ]);
     }
 
-    // The person receiving the money finishes everything with one tap.
+    // Receiving payment does not finish a ride or release its seat.
     if (me == payee) {
       if (pay?.state == 'paid') {
         return _Box(children: [
@@ -79,7 +84,7 @@ class PayPanel extends StatelessWidget {
             TextSpan(text: '${pay.ref.isNotEmpty ? ' (ref ${pay.ref})' : ''}. ${pay.method == 'upi' ? 'Check your UPI app' : 'Check the cash'}, then tap below.'),
           ])),
           gap12,
-          AsyncButton(label: '✓ Payment received · Complete order', onPressed: w ? () => _payeeConfirm(context, p, pay.method) : null),
+          AsyncButton(label: ride ? '✓ Payment received' : '✓ Payment received · Complete order', onPressed: w ? () => _payeeConfirm(context, p, pay.method) : null),
           gap8,
           AsyncButton(label: "I didn't get it", outlined: true, small: true, onPressed: w ? () => _payeeNotReceived(context, p) : null),
         ]);
@@ -89,7 +94,7 @@ class PayPanel extends StatelessWidget {
         head,
         if (pay?.state == 'notreceived') ...[gap8, Text('You marked the last payment as not received.', style: TextStyle(color: c.warn, fontWeight: FontWeight.w700))],
         gap8,
-        Text('${s.nameOf(payer)} will pay you ${inr(p.price)}. When the money reaches you, tap one button and the order is complete for both of you.'
+        Text('${s.nameOf(payer)} will pay you ${inr(p.price)}. ${ride ? 'When the money reaches you, confirm it below. The ride stays booked until the passenger taps Mark done after the trip.' : 'When the money reaches you, tap one button and the order is complete for both of you.'}'
             '${myUpi.isNotEmpty ? '' : ' Add your UPI ID to your profile so they can pay online.'}'),
         gap12,
         if (myUpi.isEmpty) ...[
@@ -102,7 +107,7 @@ class PayPanel extends StatelessWidget {
         ],
         if (s.config.online) ...[
           if (s.people[me]?.payOnline == true)
-            const Hint('They can also pay online in the app; then the order completes by itself.', icon: Icons.verified_outlined)
+            Hint(ride ? 'They can also pay online in the app; payment is confirmed automatically. The ride stays booked until the passenger taps Mark done after the trip.' : 'They can also pay online in the app; then the order completes by itself.', icon: Icons.verified_outlined)
           else
             TextButton.icon(
               onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PayoutScreen())),
@@ -111,9 +116,9 @@ class PayPanel extends StatelessWidget {
             ),
           gap8,
         ],
-        AsyncButton(label: '✓ Got ${inr(p.price)} on UPI · Complete order', onPressed: w ? () => _payeeConfirm(context, p, 'upi') : null),
+        AsyncButton(label: '✓ Got ${inr(p.price)} on UPI${ride ? '' : ' · Complete order'}', onPressed: w ? () => _payeeConfirm(context, p, 'upi') : null),
         gap8,
-        AsyncButton(label: '✓ Got ${inr(p.price)} in cash · Complete order', outlined: true, onPressed: w ? () => _payeeConfirm(context, p, 'cash') : null),
+        AsyncButton(label: '✓ Got ${inr(p.price)} in cash${ride ? '' : ' · Complete order'}', outlined: true, onPressed: w ? () => _payeeConfirm(context, p, 'cash') : null),
       ]);
     }
 
@@ -122,7 +127,7 @@ class PayPanel extends StatelessWidget {
         head,
         gap8,
         Text('✓ You paid ${inr(pay!.amount)} by $how${pay.ref.isNotEmpty ? ' (ref ${pay.ref})' : ''}. '
-            'Waiting for ${s.nameOf(payee)} to confirm. The order completes as soon as they do.'),
+            'Waiting for ${s.nameOf(payee)} to confirm. ${ride ? 'The ride stays booked until you tap Mark done after the trip.' : 'The order completes as soon as they do.'}'),
       ]);
     }
     return _Box(children: [
@@ -141,7 +146,7 @@ class PayPanel extends StatelessWidget {
           onPressed: w ? () => payOnline(context, p) : null,
         ),
         gap8,
-        const Hint('Secured by Razorpay. The order completes as soon as you pay.'),
+        Hint(ride ? 'Secured by Razorpay. Your ride stays booked after payment. Tap Mark done after the trip.' : 'Secured by Razorpay. The order completes as soon as you pay.'),
         gap12,
       ],
       Row(children: [
@@ -220,7 +225,7 @@ Future<void> _payerCash(BuildContext context, Post p) =>
 Future<void> _payeeConfirm(BuildContext context, Post p, String method) {
   final feeLikely = (p.pay?.fee ?? 0) > 0 || (method == 'upi' && AppStore.instance.config.feeNow > 0);
   return _pay(context, p, {'role': 'payee', 'state': 'confirmed', 'method': method},
-      '✅ Order completed. ${inr(p.price)} received.${feeLikely ? ' Please pay the app fee from the order card.' : ''}');
+      '${p.kind == 'bike' ? '${inr(p.price)} received. The ride stays booked until the passenger taps Mark done after the trip.' : '✅ Order completed. ${inr(p.price)} received.'}${feeLikely ? ' Please pay the app fee from the order card.' : ''}');
 }
 
 Future<void> _payeeNotReceived(BuildContext context, Post p) =>

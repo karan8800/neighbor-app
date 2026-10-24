@@ -658,8 +658,8 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .lf-wrap{position:relative;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:var(--sunk)}
 .lf-map{height:min(52vh,360px);width:100%}
 .lf-pin{position:absolute;left:50%;top:50%;width:30px;height:42px;transform:translate(-50%,-100%);pointer-events:none;z-index:500;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
-.lf-me{position:absolute;right:10px;bottom:24px;z-index:500;width:42px;height:42px;border-radius:50%;border:0;background:var(--surface);color:var(--accent);box-shadow:0 2px 8px rgba(0,0,0,.25);display:grid;place-items:center}
-.lf-msg{position:absolute;inset:auto 10px 10px 10px;z-index:500;background:var(--surface);border-radius:10px;padding:8px 10px;font-size:.85rem}
+.lf-me{position:absolute;right:10px;bottom:24px;z-index:501;width:42px;height:42px;border-radius:50%;border:0;background:var(--surface);color:var(--accent);box-shadow:0 2px 8px rgba(0,0,0,.25);display:grid;place-items:center}
+.lf-msg{position:absolute;inset:auto 10px 10px 10px;z-index:500;background:var(--surface);border-radius:10px;padding:8px 56px 8px 10px;font-size:.85rem;pointer-events:none}
 .lf-addr{padding:10px 12px;border-radius:12px;background:var(--sunk);display:flex;flex-direction:column;gap:2px}
 .lf-addr span{font-size:.85rem;color:var(--muted)}
 .lf-dot span{display:block;width:16px;height:16px;border-radius:50%;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
@@ -887,7 +887,7 @@ const VEG = { veg: "Veg", egg: "Egg", nonveg: "Non-veg" };
 const kc = k => `var(--${k})`;
 
 // Place names and search for all of India come from the server (/v1/geo/*, OpenStreetMap data).
-const normQ = s => String(s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+const normQ = s => String(s || "").toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}\p{M} ]+/gu, " ").replace(/\s+/g, " ").trim();
 const GEO_REV = new Map();
 async function geoReverse(lat, lng) {
   if (!okLat(lat) || !okLng(lng)) return null;
@@ -896,7 +896,7 @@ async function geoReverse(lat, lng) {
   try {
     const r = await http("GET", `/geo/reverse?lat=${lat}&lng=${lng}`);
     const v = r && typeof r === "object" ? { n: str(r.n, 80), t: str(r.t, 120), label: str(r.label, 60), full: str(r.full, 160), city: str(r.city, 60) } : null;
-    if (v && (v.label || v.n)) { GEO_REV.set(k, v); return v; }
+    if (v && (v.label || v.n)) { if (GEO_REV.size >= 200) GEO_REV.delete(GEO_REV.keys().next().value); GEO_REV.set(k, v); return v; }
   } catch (e) { console.warn("[neighbor] reverse", e); }
   return null;
 }
@@ -912,14 +912,14 @@ const recentPlaces = () => { const r = LS.get(RECENT_KEY, []); return Array.isAr
 function rememberPlace(pl) { const r = recentPlaces().filter(x => x.n !== pl.n); r.unshift({ n: str(pl.n, 60), t: str(pl.t || "Recent", 30), lat: pl.lat, lng: pl.lng }); LS.set(RECENT_KEY, r.slice(0, 5)); }
 
 // Type-ahead combobox: suggestions as you type, recent places, and "choose on map"
-function attachCombo(input, { near, onPick, extras = () => [], showRecent = true }) {
+function attachCombo(input, { near, onPick, extras = () => [], showRecent = true, rememberSelection = true }) {
   const wrap = input.parentElement, list = document.createElement("ul");
   const lid = input.id + "-list";
   list.id = lid; list.setAttribute("role", "listbox"); list.hidden = true; wrap.appendChild(list);
   input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list"); input.setAttribute("aria-expanded", "false"); input.setAttribute("aria-controls", lid); input.autocomplete = "off";
   let items = [], active = -1;
-  const close = () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); active = -1; };
   let found = [], searching = false, seq = 0, timer = null;
+  const close = () => { ++seq; clearTimeout(timer); found = []; searching = false; list.hidden = true; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); active = -1; };
   const paint = () => {
     const q = input.value, here = near();
     const rec = !normQ(q) && showRecent ? recentPlaces().map(r => ({ ...r, recent: true, d: here ? km(here.lat, here.lng, r.lat, r.lng) : 0 })) : [];
@@ -933,17 +933,19 @@ function attachCombo(input, { near, onPick, extras = () => [], showRecent = true
   };
   const render = () => {
     const q = input.value;
+    const my = ++seq;
     clearTimeout(timer);
+    found = []; active = -1; input.removeAttribute("aria-activedescendant");
     if (normQ(q).length < 2) { found = []; searching = false; return paint(); }
     searching = true; paint();
-    const my = ++seq;
     timer = setTimeout(async () => {
-      try { const r = await geoSearch(q, near()); if (my !== seq) return; found = r; }
-      catch (e) { if (my !== seq) return; found = []; toast(e.serverMessage || "Place search isn't working right now."); }
+      if (my !== seq || !input.isConnected) return;
+      try { const r = await geoSearch(q, near()); if (my !== seq || !input.isConnected) return; found = r; }
+      catch (e) { if (my !== seq || !input.isConnected) return; found = []; toast(e.serverMessage || "Place search isn't working right now."); }
       searching = false; if (document.activeElement === input || !list.hidden) paint();
     }, 300);
   };
-  const choose = i => { const it = items[i]; if (!it) return; close(); if (!it.action) rememberPlace(it); onPick(it); };
+  const choose = i => { const it = items[i]; if (!it) return; close(); if (!it.action && rememberSelection) rememberPlace(it); onPick(it); };
   input.addEventListener("focus", () => (normQ(input.value) ? render() : paint()));
   input.addEventListener("input", () => { active = -1; render(); });
   input.addEventListener("keydown", e => {
@@ -1201,6 +1203,7 @@ const clock = ms => { try { return new Date(ms).toLocaleTimeString("en-IN", { ho
 const savedMe = cleanPerson(LS.get("me", {})) || {};
 const S = {
   me: { id:null, nick: savedMe.nick || "", area: savedMe.area || "", lat: savedMe.lat ?? null, lng: savedMe.lng ?? null, upi: savedMe.upi || "", duesPaid: savedMe.duesPaid || 0 },
+  savedProfile: { area: savedMe.area || "", lat: savedMe.lat ?? null, lng: savedMe.lng ?? null }, nearby: null,
   posts: new Map(), people: new Map(),
   view: (/^#(home|bike|food|rent|sell|chats|about|careers)$/.exec(location.hash) || [])[1] || "home", // admin opens after the owner check
   mode: "loading", canWrite: true, chat: null, conn: "ok",
@@ -1224,6 +1227,7 @@ const PALETTE = ["#1D7A4B","#0A7387","#C2452A","#5650C4","#946507","#A23B72","#2
 function avColor(id) { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PALETTE[h % PALETTE.length]; }
 const av = id => `<span class="av" style="background:${avColor(id)}">${esc((nameOf(id)[0] || "N").toUpperCase())}</span>`;
 const haveLoc = () => okLat(S.me.lat) && okLng(S.me.lng);
+const haveSavedLoc = () => okLat(S.savedProfile.lat) && okLng(S.savedProfile.lng);
 const distTo = p => haveLoc() ? km(S.me.lat, S.me.lng, p.lat, p.lng) : 99;
 const nowS = () => Date.now() + (S.skew || 0); // server clock, so expiry matches the server
 const expired = p => p.expiresAt ? nowS() > p.expiresAt : Date.now() - p.at > KINDS[p.kind].ttl * 3600e3;
@@ -1240,8 +1244,8 @@ const doneAt = p => (p.pay?.state === "confirmed" && p.pay.at) || p.dealAt || p.
 const recentDone = p => p.status === "done" && Date.now() - doneAt(p) < 2 * 3600e3;
 function visibleOthers(kind) {
   return [...S.posts.values()].filter(p =>
-    (!kind || p.kind === kind) && !p.hidden && !p.seg && p.by !== S.me.id && !isBlocked(p.by) && distTo(p) <= RADIUS &&
-    ((p.status === "open" && !expired(p)) || (p.helper === S.me.id && p.kind !== "sell" && (p.status === "accepted" || recentDone(p))))
+    (!kind || p.kind === kind) && !p.hidden && !p.seg && p.by !== S.me.id && !isBlocked(p.by) &&
+    ((p.status === "open" && !expired(p) && distTo(p) <= RADIUS) || (p.helper === S.me.id && p.kind !== "sell" && (p.status === "accepted" || recentDone(p))))
   ).sort((a, b) => b.at - a.at);
 }
 function myPosts(kind) {
@@ -1329,12 +1333,48 @@ async function http(method, path, body, raw) {
 }
 const changed = p => p.then(r => { scheduleFeed(); if (S.view === "admin") scheduleAdmin(); return r; });
 
+// Only the server's saved profile is persisted. Nearby coordinates belong to this login.
+let authGeneration = 0;
+function acceptMe(me) {
+  if (!me || !okId(me.id)) return false;
+  const n = me.nearby;
+  if (S.me.id && S.me.id !== me.id) return false;
+  if (S.nearby && n && (n.context !== S.nearby.context || n.revision < S.nearby.revision)) return false;
+  S.savedProfile = { area: str(me.area, 60), lat: okLat(me.lat) ? me.lat : null, lng: okLng(me.lng) ? me.lng : null };
+  S.nearby = n && typeof n.context === "string" && Number.isSafeInteger(n.revision) && n.revision >= 0 ? { ...n } : null;
+  const effective = S.nearby && okLat(n.lat) && okLng(n.lng) ? n : S.savedProfile;
+  Object.assign(S.me, { id: me.id, nick: str(me.nick, 30), area: str(effective.area, 60), lat: effective.lat,
+    lng: effective.lng, upi: okUpi(me.upi) ? me.upi : "", phone: str(me.phone, 20), email: str(me.email, 120), google: me.google === true, pinSet: me.pinSet === true });
+  LS.set("me", { nick: S.me.nick, ...S.savedProfile, upi: S.me.upi });
+  return true;
+}
+let accountRestarting = false;
+function feedSessionChanged(me) {
+  return !!S.me.id && !!me && okId(me.id) && (me.id !== S.me.id ||
+    !!S.nearby?.context && !!me.nearby?.context && me.nearby.context !== S.nearby.context);
+}
+function restartForSharedSession() {
+  if (accountRestarting) return;
+  accountRestarting = true; authGeneration++; S.mode = "loading";
+  nearbyController.stop(); resetPushSession();
+  wsStop = true; if (ws) { try { ws.close(); } catch {} ws = null; }
+  clearTimeout(feedTimer); feedAgain = false;
+  S.me.id = null; S.nearby = null; S.chat = null; S.isAdmin = false;
+  S.posts.clear(); S.people.clear(); S.boards.clear(); S.drops.clear();
+  closeSheet(); $("#view").innerHTML = "";
+  // Another tab changed the shared login cookie. Restart local state without
+  // logging out that new login or accepting private data into the old account.
+  location.reload();
+}
 let feedTimer = null, feedBusy = false, feedAgain = false;
 async function loadFeed() {
+  if (accountRestarting) return;
   if (feedBusy) { feedAgain = true; return; }
+  const generation = authGeneration;
   feedBusy = true;
-  try { applyFeed(await http("GET", "/feed")); }
+  try { const feed = await http("GET", "/feed"); if (generation === authGeneration) applyFeed(feed); }
   catch (e) {
+    if (generation !== authGeneration) return;
     if (e.code === "signed_out_elsewhere") showLogin(SIGNED_OUT_MSG);
     else if (e.code === "unauthorized") showLogin();
     else { S.conn = "lost"; renderShell(); }
@@ -1345,12 +1385,12 @@ async function loadFeed() {
 }
 const scheduleFeed = () => { clearTimeout(feedTimer); feedTimer = setTimeout(loadFeed, 250); };
 function applyFeed(f) {
+  if (accountRestarting) return;
+  if (feedSessionChanged(f.me)) { restartForSharedSession(); return; }
+  if (!acceptMe(f.me)) { scheduleFeed(); return; }
   S.conn = "ok";
   if (Number.isFinite(f.serverTime) && f.serverTime > 0) S.skew = Math.max(-864e5, Math.min(864e5, f.serverTime - Date.now()));
   const me = f.me || {};
-  Object.assign(S.me, { id: okId(me.id) ? me.id : null, nick: str(me.nick, 30), area: str(me.area, 60), lat: okLat(me.lat) ? me.lat : null,
-    lng: okLng(me.lng) ? me.lng : null, upi: okUpi(me.upi) ? me.upi : "", phone: str(me.phone, 20), email: str(me.email, 120), google: me.google === true, pinSet: me.pinSet === true });
-  LS.set("me", { nick: S.me.nick, area: S.me.area, lat: S.me.lat, lng: S.me.lng, upi: S.me.upi });
   S.isAdmin = me.isAdmin === true; S.paused = me.paused === true; S.baseCanWrite = true;
   const c = f.config || {}, admins = Array.isArray(f.admins) ? f.admins.filter(okId) : [];
   S.cfg = cleanCfg({ adminName: c.adminName, notice: c.notice, fee: c.fee, adminUpi: c.adminUpi, admins, adminId: admins[0] });
@@ -1382,7 +1422,7 @@ function applyFeed(f) {
   else refresh();
   if (S.view === "bike" && bikeTab === "seg") loadRides();
   if (!canDismiss() && !$(".scrim")) openLocSheet(true);
-  else fixAreaName();
+  void nearbyController.sync();
 }
 
 // WebSocket: the server says "something changed for you"; the page refetches. Messages arrive inline.
@@ -1660,6 +1700,83 @@ function todayHTML() {
 const emptyHTML = (t, s) => `<div class="empty"><b>${t}</b>${s}</div>`;
 const opts = (list, sel) => list.map(o => `<option ${o === sel ? "selected" : ""}>${esc(o)}</option>`).join("");
 
+// ---------- pending food orders ----------
+const ORDER_PENDING_TEXT = "Your order is waiting for confirmation. Retry to check the same order before placing another.";
+// Save before POST, retain after an uncertain response, and replay the exact saved body.
+// Unlike preferences, a failed storage operation must stop the purchase.
+function createOrderJournal(getStorage, random, getLocks) {
+  const prefix = user => `neighbor:food-order:${encodeURIComponent(user)}:`;
+  const key = (user, pid) => prefix(user) + encodeURIComponent(pid);
+  const storageError = () => Object.assign(fail("order_storage"), { serverMessage: "Couldn't safely save your order on this device. Allow browser storage and update your browser, then try again." });
+  // All tabs share this origin's lock. Never keep it while waiting for the network.
+  async function locked(user, pid, action) {
+    try {
+      const locks = getLocks();
+      if (typeof locks?.request !== "function") throw new Error("Order synchronization unavailable");
+      return await locks.request(key(user, pid), action);
+    } catch { throw storageError(); }
+  }
+  function read(user, pid) {
+    try {
+      const raw = getStorage().getItem(key(user, pid));
+      if (raw === null) return null;
+      const entry = JSON.parse(raw), b = entry?.body;
+      if (entry.version !== 1 || entry.pid !== pid || !b || !/^[A-Za-z0-9_-]{16,128}$/.test(b.requestId) || !Array.isArray(b.items) || !b.items.length || !["pickup", "delivery"].includes(b.mode) || !entry.summary) throw new Error("Invalid saved order");
+      return entry;
+    } catch { throw storageError(); }
+  }
+  function clear(user, pid, requestId) {
+    return locked(user, pid, () => {
+      if (read(user, pid)?.body.requestId === requestId) getStorage().removeItem(key(user, pid));
+    });
+  }
+  return {
+    read,
+    list(user) {
+      if (!user) return [];
+      try {
+        const store = getStorage(), entries = [];
+        for (let i = 0; i < store.length; i++) {
+          const k = store.key(i);
+          if (k?.startsWith(prefix(user))) { const entry = read(user, decodeURIComponent(k.slice(prefix(user).length))); if (entry) entries.push(entry); }
+        }
+        return entries;
+      } catch { throw storageError(); }
+    },
+    async save(user, pid, body, summary) {
+      if (!user || !pid) throw fail("unauthorized");
+      let draft;
+      try { draft = JSON.parse(JSON.stringify({ body, summary })); } catch { throw storageError(); }
+      return locked(user, pid, () => {
+        const pending = read(user, pid);
+        if (pending) return pending;
+        const requestId = [...random.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, "0")).join("");
+        const entry = { version: 1, pid, body: { ...draft.body, requestId }, summary: draft.summary };
+        getStorage().setItem(key(user, pid), JSON.stringify(entry));
+        return read(user, pid);
+      });
+    },
+    async send(user, pid, post, requestId) {
+      const pending = await locked(user, pid, () => read(user, pid));
+      if (!pending || (requestId && pending.body.requestId !== requestId)) throw Object.assign(fail("order_missing"), { serverMessage: "This order is already confirmed. Check Your orders before ordering again." });
+      let response;
+      try { response = await post(pending.body); }
+      catch (e) {
+        // The server checks recorded requests before availability/account guards.
+        // Authentication, permission, rate, key-conflict and server failures remain uncertain.
+        if ([400, 404, 409, 410, 422].includes(e?.status) && e.code !== "request_conflict") await clear(user, pid, pending.body.requestId);
+        throw e;
+      }
+      if (typeof response?.id !== "string" || !/^[A-Za-z0-9_\-.~:@+]{1,200}$/.test(response.id) || !Number.isInteger(response.total) || response.total <= 0) {
+        throw Object.assign(fail("unavailable"), { serverMessage: ORDER_PENDING_TEXT });
+      }
+      await clear(user, pid, pending.body.requestId);
+      return response;
+    }
+  };
+}
+const orderJournal = createOrderJournal(() => localStorage, crypto, () => navigator.locks);
+
 // ---------- Food page: Ready nearby (home food) · Sell your food · Ask someone to cook ----------
 let foodTab = "ready", foodTabPicked = false;
 function pickFoodTab(t) { foodTab = ["ready", "sell", "ask"].includes(t) ? t : "ready"; foodTabPicked = true; }
@@ -1680,6 +1797,7 @@ function foodHTML() {
   <section class="sec" style="--k:var(--food)"><span class="ic">${ic("food")}</span><div><h1>Food Friend</h1><p>Home food from neighbors: buy what's cooked nearby, sell yours, or ask someone to cook.</p></div></section>
   <div class="seg" role="tablist" aria-label="Food">${tab("ready", `🍲 Ready nearby <span class="num" id="dishCnt"></span>`)}${tab("sell", "👩‍🍳 Sell your food")}${tab("ask", "🙋 Ask someone to cook")}</div>
   <div data-pane="ready" ${foodTab === "ready" ? "" : "hidden"}>
+    <div id="pendingDishOrders"></div>
     <div id="myDishOrders"></div>
     <h2>Cooked near you today</h2><div class="dish-grid" id="dishList"></div>
   </div>
@@ -1726,6 +1844,9 @@ function myDishCard(p) {
 }
 function refreshFood() {
   if (!$("#dishList")) return;
+  try {
+    $("#pendingDishOrders").innerHTML = orderJournal.list(S.me.id).map(p => `<article class="card" style="padding:16px"><b>${esc(p.summary.title)}</b><p>${ORDER_PENDING_TEXT}</p><button class="btn full" data-act="dish" data-pid="${esc(p.pid)}">Retry order confirmation</button></article>`).join("");
+  } catch (e) { $("#pendingDishOrders").innerHTML = `<p class="warn-t">${esc(e.serverMessage)}</p>`; }
   const loading = S.mode === "loading";
   const dishes = visibleOthers("dish").sort((a, b) => (dishLeft(b) > 0) - (dishLeft(a) > 0) || b.cookedAt - a.cookedAt);
   const avail = dishes.filter(p => dishLeft(p) > 0).length;
@@ -1747,6 +1868,9 @@ function setFoodTab(t) {
   document.querySelectorAll("[data-pane]").forEach(el => { el.hidden = el.dataset.pane !== foodTab; });
 }
 function dishSheet(pid) {
+  let pending;
+  try { pending = orderJournal.read(S.me.id, pid); } catch (e) { return toast(e.serverMessage); }
+  if (pending) return pendingOrderSheet(pid, pending);
   const p = S.posts.get(pid);
   if (!p || p.kind !== "dish") return toast(MESSAGES.gone);
   if (p.by === S.me.id) { setFoodTab("sell"); return toast("This is your listing. Manage it under Sell your food."); }
@@ -1788,14 +1912,50 @@ function dishSheet(pid) {
     if (!items.length) return toast("Pick at least one plate");
     let drop = null;
     if (mode === "delivery") { drop = readDrop("#o_lm", "#oPin"); if (drop === false) return; if (!drop) { $("#o_lm").focus(); return toast("Add a landmark or your location for delivery"); } }
+    if (!S.canWrite) return toast("You can only view this page right now.");
+    const user = S.me.id;
     busy($("#oBtn"), async () => {
-      const r = await safe(() => changed(http("POST", `/posts/${encodeURIComponent(p.id)}/order`, { items, mode, drop, note: str($("#o_note").value, 200) })), "order");
-      if (r === undefined) return;
-      closeSheet(); setFoodTab("ready");
-      toast(`Order placed: ₹${r.total}. ${nameOf(p.by)} can see it now. Chat and payment are on your order card.`);
+      try {
+        const pending = await orderJournal.save(user, p.id, { items, mode, drop, note: str($("#o_note").value, 200) }, {
+          title: p.title, cook: nameOf(p.by), items: items.map(x => `${x.qty} × ${p.items[x.i].name}`).join(", "), total: total()
+        });
+        if (S.me.id !== user || !f.isConnected) return;
+        pendingOrderSheet(p.id, pending, true);
+        refreshFood();
+      } catch (err) { if (S.me.id === user && f.isConnected) toast(err.serverMessage || "Couldn't save this order. Please try again."); }
     });
   });
   draw();
+}
+function pendingOrderSheet(pid, pending, sendNow = false) {
+  const user = S.me.id, b = pending.body, summary = pending.summary;
+  showSheet(`<div class="sh-head" style="--k:var(--food)"><div class="mid"><h3>${esc(summary.title)}</h3><p>${esc(summary.cook)}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" id="pendingOrderForm" style="--k:var(--food)">
+      <p>${ORDER_PENDING_TEXT}</p><p><b>${esc(summary.items)}</b><br>${esc(b.mode === "delivery" ? "Delivery" : "Pickup")} · ${inr(summary.total)}</p>
+      ${b.drop?.landmark ? `<p>Delivery landmark: ${esc(b.drop.landmark)}</p>` : ""}${b.drop?.lat != null ? '<p class="muted">Your saved delivery location will be used.</p>' : ""}
+      ${b.note ? `<p>Note for the cook: ${esc(b.note)}</p>` : ""}
+      <button class="btn full k" id="retryOrderBtn">Retry order confirmation</button>
+    </div>`);
+  const form = $("#pendingOrderForm"), button = $("#retryOrderBtn");
+  const submit = () => busy(button, async () => {
+    const r = await safe(() => orderJournal.send(user, pid, body => {
+      if (S.me.id !== user) throw Object.assign(fail("order_account_changed"), { serverMessage: "Open this order from the account that placed it." });
+      return http("POST", `/posts/${encodeURIComponent(pid)}/order`, body);
+    }, pending.body.requestId), "order");
+    if (S.me.id !== user) return;
+    if (r !== undefined) {
+      // The saved request is cleared before refresh; a refresh failure must never retry a purchase.
+      scheduleFeed(); refreshFood();
+      if (form.isConnected) { closeSheet(); setFoodTab("ready"); }
+      toast(`Order placed: ₹${r.total}. ${summary.cook} can see it now. Chat and payment are on your order card.`);
+    } else {
+      refreshFood();
+      try { if (form.isConnected && S.me.id === user && !orderJournal.read(user, pid)) dishSheet(pid); }
+      catch (e) { toast(e.serverMessage); }
+    }
+  });
+  button.addEventListener("click", submit);
+  if (sendNow) submit();
 }
 let dishPhotos = [];
 function bindDishForm() {
@@ -1926,7 +2086,9 @@ function intField(sel, lo, hi, label) {
 }
 
 function parsePin(v) {
-  const m = String(v || "").split(",").map(x => Number(x.trim()));
+  const parts = String(v || "").split(",").map(x => x.trim());
+  if (parts.length !== 2 || parts.some(x => !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(x))) return null;
+  const m = parts.map(Number);
   return m.length === 2 && okLat(m[0]) && okLng(m[1]) ? { lat: m[0], lng: m[1] } : null;
 }
 // ---------- real map (OpenStreetMap via Leaflet, loaded only when a map opens) ----------
@@ -1954,7 +2116,8 @@ const dotIcon = (L, color, label = "") => L.divIcon({ className: "lf-dot", html:
 function pinPicker(opt, done, cancel) {
   const start = opt.start && okLat(opt.start.lat) && okLng(opt.start.lng) ? opt.start : haveLoc() ? { lat: S.me.lat, lng: S.me.lng } : { lat: 22.6, lng: 79.0 };
   const zoom0 = opt.start ? (opt.zoomIn === false ? 15 : 17) : haveLoc() ? 16 : 5;
-  let confirmed = false, map = null, pin = { lat: start.lat, lng: start.lng }, place = null, revSeq = 0, nameTouched = false;
+  let confirmed = false, disposed = false, map = null, pin = { lat: start.lat, lng: start.lng }, place = null, revSeq = 0, selectionSeq = 0, nameTouched = !!str(opt.name, 60), lookupTimer = null, combo = null;
+  let selected = !!(opt.start && okLat(opt.start.lat) && okLng(opt.start.lng)) || haveLoc();
   showSheet(`<div class="sh-head"><span class="ic-sm" style="--k:var(--bike)">${ic("pin")}</span><div class="mid"><h3>${esc(opt.title || "Pick a location")}</h3><p>Move the map so the pin sits on the exact spot.</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body">
       <div class="combo"><input id="ppSearch" maxlength="60" placeholder="Search a place, street or landmark" aria-label="Search a place on the map"></div>
@@ -1966,16 +2129,19 @@ function pinPicker(opt, done, cancel) {
       ${opt.needName ? `<label class="field"><span>PLACE NAME</span><input id="ppName" maxlength="60" value="${esc(opt.name || "")}" placeholder="e.g. Crown Mall main gate"></label>` : ""}
       <details class="ref"><summary>Paste coordinates instead</summary><label class="field" style="margin-top:8px"><span>LAT, LNG</span><input id="ppPaste" inputmode="decimal" placeholder="28.42312, 77.33811 (long-press a spot in Google Maps to copy)"></label></details>
       <button class="btn full" type="button" id="ppDone">Use this location</button>
-    </div>`, () => { try { map?.remove(); } catch {} if (!confirmed) cancel?.(); });
-  const addrEl = $("#ppAddr"), nameEl = $("#ppName");
+    </div>`, () => { disposed = true; ++revSeq; ++selectionSeq; clearTimeout(lookupTimer); combo?.close(); try { map?.remove(); } catch {} if (!confirmed) cancel?.(); });
+  const addrEl = $("#ppAddr"), nameEl = $("#ppName"), mapEl = $("#ppMap"), searchEl = $("#ppSearch"), doneEl = $("#ppDone"), messageEl = $("#ppMsg");
+  const clearPlace = () => { ++revSeq; clearTimeout(lookupTimer); place = null; if (nameEl && !nameTouched) nameEl.value = ""; };
   if (nameEl) nameEl.addEventListener("input", () => { nameTouched = true; });
   const lookup = () => {
+    if (disposed) return;
+    clearPlace();
     const my = ++revSeq, at = { ...pin };
     addrEl.innerHTML = `<b>Finding the address…</b>`;
-    setTimeout(async () => {
-      if (my !== revSeq) return;
+    lookupTimer = setTimeout(async () => {
+      if (disposed || my !== revSeq) return;
       const r = await geoReverse(at.lat, at.lng);
-      if (my !== revSeq) return;
+      if (disposed || my !== revSeq) return;
       place = r;
       const d = haveLoc() ? km(S.me.lat, S.me.lng, at.lat, at.lng) : null;
       addrEl.innerHTML = r ? `<b>${esc(r.n || r.label)}</b><span>${esc(r.full || r.t || "")}${d !== null ? ` · ${fmtKm(d)} from you` : ""}</span>`
@@ -1983,29 +2149,41 @@ function pinPicker(opt, done, cancel) {
       if (nameEl && !nameTouched && r) nameEl.value = (r.n && r.n !== r.label ? r.n : r.label || "").slice(0, 60);
     }, 350);
   };
-  const moveTo = (lat, lng, z) => { pin = { lat, lng }; if (map) map.setView([lat, lng], z || Math.max(map.getZoom(), 17)); else lookup(); };
+  const moveTo = (lat, lng, z) => {
+    if (disposed || !okLat(lat) || !okLng(lng)) return;
+    ++selectionSeq; selected = true; pin = { lat, lng }; lookup();
+    if (map) map.setView([lat, lng], z || Math.max(map.getZoom(), 17));
+  };
   loadLeaflet().then(L => {
-    if (!$("#ppMap")) return;
-    map = L.map("ppMap", { zoomControl: true, attributionControl: true }).setView([start.lat, start.lng], zoom0);
+    if (disposed || !mapEl.isConnected) return;
+    map = L.map(mapEl, { zoomControl: true, attributionControl: true }).setView([pin.lat, pin.lng], selected ? zoom0 : 5);
     osmTiles(L).addTo(map);
     if (haveLoc()) {
       L.circle([S.me.lat, S.me.lng], { radius: RADIUS * 1000, color: "#1D7A4B", weight: 1.5, dashArray: "4 6", fill: false, interactive: false }).addTo(map);
       L.marker([S.me.lat, S.me.lng], { icon: dotIcon(L, "#1D7A4B"), interactive: false, keyboard: false }).addTo(map);
     }
-    map.on("moveend", () => { const c = map.getCenter(); pin = { lat: Math.round(c.lat * 1e5) / 1e5, lng: Math.round(c.lng * 1e5) / 1e5 }; lookup(); });
-    setTimeout(() => { try { map.invalidateSize(); } catch {} }, 250);
+    map.on("movestart", () => { ++selectionSeq; clearPlace(); doneEl.disabled = true; });
+    map.on("moveend", () => {
+      if (disposed) return;
+      const c = map.getCenter();
+      if (okLat(c.lat) && okLng(c.lng)) { pin = { lat: Math.round(c.lat * 1e5) / 1e5, lng: Math.round(c.lng * 1e5) / 1e5 }; selected = true; lookup(); }
+      doneEl.disabled = false;
+    });
+    setTimeout(() => { if (!disposed) { try { map.invalidateSize(); } catch {} } }, 250);
     lookup();
   }).catch(() => {
-    const m = $("#ppMsg"); if (m) { m.hidden = false; m.textContent = "The map couldn't load on this connection. Use the location button, search above, or paste coordinates below."; }
+    if (disposed) return;
+    messageEl.hidden = false; messageEl.textContent = "The map couldn't load on this connection. Use the location button, search above, or paste coordinates below.";
     lookup();
   });
   $("#ppMe").addEventListener("click", e => busy(e.currentTarget, async () => {
-    try { const g = await getGPS(); moveTo(g.lat, g.lng, 18); } catch (err) { toast(err.message); }
+    const my = ++selectionSeq;
+    try { const g = await getGPS(); if (!disposed && my === selectionSeq) moveTo(g.lat, g.lng, 18); } catch (err) { if (!disposed && my === selectionSeq) toast(err.message); }
   }));
-  attachCombo($("#ppSearch"), { near: () => pin, showRecent: true, onPick: it => {
+  combo = attachCombo(searchEl, { near: () => pin, showRecent: true, onPick: it => {
     nameTouched = false; moveTo(it.lat, it.lng, 17);
     if (nameEl) { nameEl.value = it.n; nameTouched = true; }
-    $("#ppSearch").value = ""; toast("Move the map to put the pin on the exact gate or building");
+    searchEl.value = ""; toast("Move the map to put the pin on the exact gate or building");
   } });
   $("#ppPaste").addEventListener("change", e => {
     const q = parsePin(e.target.value);
@@ -2013,6 +2191,7 @@ function pinPicker(opt, done, cancel) {
     moveTo(Math.round(q.lat * 1e5) / 1e5, Math.round(q.lng * 1e5) / 1e5, 18);
   });
   $("#ppDone").addEventListener("click", () => {
+    if (disposed || !selected) return toast("Choose a location on the map, search, or paste coordinates first.");
     const max = opt.maxKm || 60;
     if (haveLoc()) {
       const d = km(S.me.lat, S.me.lng, pin.lat, pin.lng);
@@ -2031,9 +2210,9 @@ function readDrop(lmSel, pinSel) {
   const landmark = str($(lmSel).value, 140), raw = $(pinSel).value.trim();
   let lat = null, lng = null;
   if (raw) {
-    const m = raw.split(",").map(x => Number(x.trim()));
-    if (m.length !== 2 || !okLat(m[0]) || !okLng(m[1])) { $(pinSel).focus(); toast("Use this format: 12.93521, 77.62448"); return false; }
-    [lat, lng] = [Math.round(m[0] * 1e5) / 1e5, Math.round(m[1] * 1e5) / 1e5];
+    const parsed = parsePin(raw);
+    if (!parsed) { $(pinSel).focus(); toast("Use this format: 12.93521, 77.62448"); return false; }
+    [lat, lng] = [Math.round(parsed.lat * 1e5) / 1e5, Math.round(parsed.lng * 1e5) / 1e5];
     if (haveLoc() && km(S.me.lat, S.me.lng, lat, lng) > 10) { $(pinSel).focus(); toast("That location is more than 10 km from your area. Please check it."); return false; }
   }
   return cleanDrop({ landmark, lat, lng });
@@ -3119,28 +3298,29 @@ function payHTML(p) {
   if (me !== payer && me !== payee) return "";
   const head = `<div class="pay-h"><span>Payment</span><b class="num">${inr(p.price)}</b></div>`;
   const how = pay?.method === "upi" ? "UPI" : pay?.method === "razorpay" ? "online (Razorpay)" : "cash";
+  const ride = p.kind === "bike", rideHint = "The ride stays booked until the passenger taps Mark done after the trip.";
   if (pay?.state === "confirmed") {
     const fee = me !== payee || !pay.fee ? "" : pay.feePaid
       ? `<div class="fee-box"><p class="done-t">✓ App fee ₹${pay.fee} paid to ${esc(S.cfg.adminName)}. Thank you!</p></div>`
       : `<div class="fee-box"><div class="fee-row"><span>App fee (${Math.round(pay.fee / Math.max(1, pay.amount) * 1000) / 10}% of ₹${pay.amount})</span><span class="num">₹${pay.fee}</span></div>
           <p class="muted">You promised this to the app for the order. It goes to ${esc(S.cfg.adminName)} (Admin).</p>
           <button class="btn big" data-act="fee-pay" data-pid="${pid}" ${w}>Pay app fee ₹${pay.fee}</button></div>`;
-    return `<div class="pay"><div class="order-done"><span>✅</span>Order completed</div><p class="done-t">${inr(pay.amount)} paid by ${how}, received by ${esc(me === payee ? "you" : nameOf(payee))}</p>${fee}</div>`;
+    return `<div class="pay"><div class="order-done"><span>✅</span>${ride ? (p.status === "done" ? "Ride completed" : "Payment received") : "Order completed"}</div><p class="done-t">${inr(pay.amount)} paid by ${how}, received by ${esc(me === payee ? "you" : nameOf(payee))}</p>${ride && p.status === "accepted" ? `<p class="muted">${rideHint}</p>` : ""}${fee}</div>`;
   }
-  // The person receiving the money finishes everything with one tap.
+  // Payment confirms the money; a ride stays active until the passenger finishes it.
   if (me === payee) {
     if (pay?.state === "paid") return `<div class="pay">${head}<p><b>${esc(nameOf(payer))} says they paid ₹${pay.amount} by ${how}</b>${pay.ref ? ` (ref ${esc(pay.ref)})` : ""}. ${pay.method === "upi" ? "Check your UPI app" : "Check the cash"}, then tap below.</p>
-      <div class="acts col"><button class="btn big" data-act="pay-confirm" data-pid="${pid}" ${w}>✓ Payment received · Complete order</button><button class="btn sm ghost" data-act="pay-notrecv" data-pid="${pid}" ${w}>I didn't get it</button></div></div>`;
+      ${ride ? `<p class="muted">${rideHint}</p>` : ""}<div class="acts col"><button class="btn big" data-act="pay-confirm" data-pid="${pid}" ${w}>✓ Payment received${ride ? "" : " · Complete order"}</button><button class="btn sm ghost" data-act="pay-notrecv" data-pid="${pid}" ${w}>I didn't get it</button></div></div>`;
     const warn = pay?.state === "notreceived" ? `<p class="warn-t">You marked the last payment as not received.</p>` : "";
-    const onl = S.cfg.online ? (S.people.get(me)?.payOnline ? `<p class="muted">They can also pay online in the app; then the order completes by itself.</p>` : `<p class="muted">Want to be paid online (UPI, card) through the app? <button class="linkish" data-act="payout">Set up Get paid online</button></p>`) : "";
-    return `<div class="pay">${head}${warn}<p>${esc(nameOf(payer))} will pay you ₹${p.price}. When the money reaches you, tap one button and the order is complete for both of you.${upiOf(me) ? "" : " Add your UPI ID to your profile so they can pay online."}</p>${onl}
-      <div class="acts col">${upiOf(me) ? "" : `<button class="btn sm ghost" data-act="loc">Add UPI ID</button>`}<button class="btn big" data-act="pay-gotupi" data-pid="${pid}" ${w}>✓ Got ₹${p.price} on UPI · Complete order</button><button class="btn big ghost" data-act="pay-gotcash" data-pid="${pid}" ${w}>✓ Got ₹${p.price} in cash · Complete order</button></div></div>`;
+    const onl = S.cfg.online ? (S.people.get(me)?.payOnline ? `<p class="muted">${ride ? "They can also pay online in the app." : "They can also pay online in the app; then the order completes by itself."}</p>` : `<p class="muted">Want to be paid online (UPI, card) through the app? <button class="linkish" data-act="payout">Set up Get paid online</button></p>`) : "";
+    return `<div class="pay">${head}${warn}<p>${esc(nameOf(payer))} will pay you ₹${p.price}. ${ride ? "Confirm below when the money reaches you." : "When the money reaches you, tap one button and the order is complete for both of you."}${upiOf(me) ? "" : " Add your UPI ID to your profile so they can pay online."}</p>${ride ? `<p class="muted">${rideHint}</p>` : ""}${onl}
+      <div class="acts col">${upiOf(me) ? "" : `<button class="btn sm ghost" data-act="loc">Add UPI ID</button>`}<button class="btn big" data-act="pay-gotupi" data-pid="${pid}" ${w}>✓ Got ₹${p.price} on UPI${ride ? "" : " · Complete order"}</button><button class="btn big ghost" data-act="pay-gotcash" data-pid="${pid}" ${w}>✓ Got ₹${p.price} in cash${ride ? "" : " · Complete order"}</button></div></div>`;
   }
-  if (pay?.state === "paid") return `<div class="pay">${head}<p>✓ You paid ₹${pay.amount} by ${how}${pay.ref ? ` (ref ${esc(pay.ref)})` : ""}. Waiting for ${esc(nameOf(payee))} to confirm. The order completes as soon as they do.</p></div>`;
+  if (pay?.state === "paid") return `<div class="pay">${head}<p>✓ You paid ₹${pay.amount} by ${how}${pay.ref ? ` (ref ${esc(pay.ref)})` : ""}. Waiting for ${esc(nameOf(payee))} to confirm. ${ride ? rideHint : "The order completes as soon as they do."}</p></div>`;
   const warn = pay?.state === "notreceived" ? `<p class="warn-t">${esc(nameOf(payee))} hasn't received your last payment. Please check and try again.</p>` : "";
   const online = S.cfg.online && S.people.get(payee)?.payOnline
-    ? `<button class="btn big" data-act="pay-online" data-pid="${pid}" ${w}>💳 Pay ${inr(p.price)} online · UPI, card, netbanking</button><p class="muted" style="font-size:.82rem;margin:4px 0 8px">Secured by Razorpay. The order completes as soon as you pay.</p>` : "";
-  return `<div class="pay">${head}${warn}<p>Pay ${esc(nameOf(payee))} for the ${esc(forWhat(p))}.</p>${online}
+    ? `<button class="btn big" data-act="pay-online" data-pid="${pid}" ${w}>💳 Pay ${inr(p.price)} online · UPI, card, netbanking</button><p class="muted" style="font-size:.82rem;margin:4px 0 8px">Secured by Razorpay. ${ride ? "Your payment is confirmed after you pay." : "The order completes as soon as you pay."}</p>` : "";
+  return `<div class="pay">${head}${warn}<p>Pay ${esc(nameOf(payee))} for the ${esc(forWhat(p))}.</p>${ride ? `<p class="muted">${rideHint}</p>` : ""}${online}
     <div class="acts"><button class="btn sm${online ? " ghost" : ""}" data-act="pay-upi" data-pid="${pid}" ${w}>${online ? "Pay by UPI app" : "Pay online (UPI)"}</button><button class="btn sm ghost" data-act="pay-cash" data-pid="${pid}" ${w}>I paid in cash</button></div></div>`;
 }
 function renderQR(el, text) {
@@ -3257,7 +3437,7 @@ function accountSheet() {
       <button data-act="help"><span>❓</span><span class="mid">Help & contact<small>Questions, problems, write to us</small></span></button>
       <button data-go="about"><span>🏡</span><span class="mid">About NeighborDoor<small>What we do, how it works, our vision</small></span></button>
       <button data-go="careers"><span>🚀</span><span class="mid">Careers<small>Work with us</small></span></button>
-      <button data-act="loc"><span>✏️</span><span class="mid">Edit profile<small>Name, location, UPI ID</small></span></button>
+      <button data-act="profile"><span>✏️</span><span class="mid">Edit profile<small>Name, saved area, UPI ID</small></span></button>
       ${!S.me.google && AUTH.cfg?.googleClientId ? `<button data-act="link-google"><span>🔐</span><span class="mid">Add Google login<small>Log in with one tap next time</small></span></button>` : ""}
       ${S.cfg.online ? `<button data-act="payout"><span>💳</span><span class="mid">Get paid online<small>Buyers pay in the app; money comes to your bank or UPI</small></span></button>` : ""}
       <button data-act="push"><span>🔔</span><span class="mid">Notifications<small>${pushState() === "on" ? "On: pop-ups for messages and offers" : "Get a pop-up for new messages"}</small></span></button>
@@ -3350,7 +3530,7 @@ function helpSheet() {
       <p class="muted" style="font-size:.85rem">Tell us your phone number and the order number (from Order history) so we can help faster.</p>
       <h4>Common questions</h4>
       <div class="faq">
-        <details><summary>How do I pay?</summary><p>After the neighbor accepts, pay by UPI (scan the QR or open your UPI app) or in cash. Then tap "I've paid". The person who receives the money taps "Payment received" and the order is completed.</p></details>
+        <details><summary>How do I pay?</summary><p>After the neighbor accepts, pay by UPI (scan the QR or open your UPI app) or in cash. Then tap "I've paid". The person who receives the money taps "Payment received" and the order is completed. For rides, payment keeps the booking active. The passenger taps Mark done after the trip.</p></details>
         <details><summary>What is the app fee?</summary><p>When you earn money on NeighborDoor through an online (UPI) payment, ${S.cfg.adminUpi ? feeNow() + "%" : "a small part"} of it is the app fee. Pay it from the order card or from Order history. Cash orders have no app fee.</p></details>
         <details><summary>Why can't I chat anymore?</summary><p>Chat closes when the order is completed, or when the request went to someone else. Your old messages stay readable.</p></details>
         <details><summary>Is my location shared?</summary><p>Only your area, rounded to about 100 m. Your exact delivery spot is shared only with the person you choose, after you accept them.</p></details>
@@ -4216,18 +4396,18 @@ function showSheet(html, onClose) {
   onSheetClose = onClose || null;
 }
 function closeSheet() { const f = onSheetClose; onSheetClose = null; $("#sheetRoot").innerHTML = ""; try { f?.(); } catch (e) { console.error(e); } }
-const canDismiss = () => S.mode === "live" && haveLoc() && !!S.me.nick;
+const canDismiss = () => S.mode === "live" && haveSavedLoc() && !!S.me.nick;
 
 // A readable area name ("Sector 15, Faridabad") never a raw "Pin 28.42, 77.33".
 const areaFallback = "My location";
-const needsAreaName = a => !a || /^Pin /.test(a) || a === areaFallback;
 function openLocSheet(first = false) {
-  // chosen = where the person is; set by GPS, by search, or kept from before
-  let chosen = haveLoc() && !needsAreaName(S.me.area) ? { area: S.me.area, lat: S.me.lat, lng: S.me.lng, how: "saved" } : null;
+  // Editing a profile always starts from the saved home, never temporary nearby GPS.
+  const saved = { ...S.savedProfile }, generation = authGeneration;
+  let chosen = haveSavedLoc() ? { ...saved, how: "saved" } : null, selection = 0, closed = false;
   showSheet(`<div class="sh-head"><div class="mid"><h3>${first ? "Hello, Neighbor!" : "Your profile"}</h3><p>${first ? `You'll only see people within ${RADIUS} km` : `Logged in as ${esc(S.me.phone || S.me.email || "")}`}</p></div>${first ? "" : '<button class="x" data-act="close-sheet" aria-label="Close">×</button>'}</div>
     <form class="sh-body" id="locForm" novalidate>
       <label class="field"><span>${S.isAdmin ? "YOUR NAME (ADMIN, CHANGE IT IN THE ADMIN PANEL)" : "YOUR NAME (NEIGHBORS SEE THIS)"}</span><input id="l_nick" required maxlength="30" autocomplete="given-name" value="${esc(S.isAdmin ? S.cfg.adminName : S.me.nick)}" placeholder="e.g. Aman" ${S.isAdmin ? "readonly" : ""}></label>
-      <div class="field"><span>WHERE ARE YOU</span><button type="button" class="gps-btn" id="l_gps">${ic("pin")} Use my current location</button></div>
+      <div class="field"><span>SAVED AREA</span><button type="button" class="gps-btn" id="l_gps">${ic("pin")} Use my current location</button></div>
       <div class="field"><span id="l_areaLbl">OR SEARCH YOUR AREA</span><div class="combo"><input id="l_area" maxlength="60" aria-labelledby="l_areaLbl" placeholder="Type your area, sector or colony"></div></div>
       <div class="gps-st" id="l_gpsSt"></div>
       <p class="muted" style="font-size:.85rem">Your location is rounded to about 100 m, so neighbors never see your exact home.</p>
@@ -4235,7 +4415,7 @@ function openLocSheet(first = false) {
       <p class="muted" style="font-size:.82rem">Neighbors who use this page can see your UPI ID so they can pay you. Never share bank passwords, PINs or OTPs. No one from NeighborDoor will ask for them.</p>
       <button class="btn full" type="submit">${first ? "Get started" : "Save"}</button>
       ${first ? "" : `<button type="button" class="btn full ghost" data-act="logout">Log out (switch account)</button>`}
-    </form>`);
+    </form>`, () => { closed = true; selection++; });
   const st = $("#l_gpsSt");
   const show = (extra = "") => { st.innerHTML = chosen ? `<span>📍 <b>${esc(chosen.area)}</b>${extra}</span>` : ""; };
   show(chosen ? " (saved)" : "");
@@ -4245,49 +4425,297 @@ function openLocSheet(first = false) {
     show(extra);
   };
   $("#l_gps").addEventListener("click", e => busy(e.currentTarget, async () => {
+    const own = ++selection;
     try {
       st.innerHTML = `<span>Finding you…</span>`;
       const g = await getGPS();
       const place = await geoReverse(g.lat, g.lng);
+      if (closed || own !== selection || generation !== authGeneration) return;
       await set(g.lat, g.lng, place?.label, "gps", g.acc ? ` · ${accText(g.acc)}` : "");
       $("#l_area").value = "";
-      if (!place) toast("Location found. We couldn't get the area name right now; it will be added automatically.");
-    } catch (err) { show(); toast(err.message); }
+      if (!place) toast("Location found. You can search an area name if needed.");
+    } catch (err) { if (!closed && own === selection) { show(); toast(err.message); } }
   }));
-  attachCombo($("#l_area"), { near: () => chosen || (haveLoc() ? { lat: S.me.lat, lng: S.me.lng } : null), showRecent: false,
-    onPick: it => { set(it.lat, it.lng, it.label || [it.n, (it.t || "").split(", ")[0]].filter(Boolean).join(", "), "search"); $("#l_area").value = it.n; } });
+  attachCombo($("#l_area"), { near: () => chosen || (haveSavedLoc() ? saved : null), showRecent: false,
+    onPick: it => { selection++; set(it.lat, it.lng, it.label || [it.n, (it.t || "").split(", ")[0]].filter(Boolean).join(", "), "search"); $("#l_area").value = it.n; } });
   $("#locForm").addEventListener("submit", async e => {
     e.preventDefault();
     const nick = str($("#l_nick").value, 30); if (!nick) { $("#l_nick").focus(); return toast("Enter your name"); }
     if (reservedName(nick)) { $("#l_nick").focus(); return toast("That name is reserved for the admin. Please use your own name."); }
-    if (!chosen && haveLoc()) chosen = { area: S.me.area || areaFallback, lat: S.me.lat, lng: S.me.lng };
+    if (!chosen && haveSavedLoc()) chosen = { ...saved, area: saved.area || areaFallback };
     if (!chosen) { $("#l_gps").focus(); return toast("Tap \"Use my current location\" or search your area"); }
     const upi = $("#l_upi").value.trim();
     if (upi && !okUpi(upi)) { $("#l_upi").focus(); return toast(MESSAGES.badupi); }
-    const before = { ...S.me };
-    Object.assign(S.me, { nick, area: str(chosen.area, 60), lat: chosen.lat, lng: chosen.lng, upi });
-    if (await saveMe() === undefined) { Object.assign(S.me, before); return; }
+    if (await saveMe({ nick, area: str(chosen.area, 60), lat: chosen.lat, lng: chosen.lng, upi }) === undefined || closed || generation !== authGeneration) return;
     closeSheet(); renderView();
   });
 }
-// Older profiles saved "Pin 28.423, 77.338" (or no name when the lookup failed): name them once.
-let areaFixTried = false;
-async function fixAreaName() {
-  if (areaFixTried || !haveLoc() || !needsAreaName(S.me.area) || !S.me.nick) return;
-  areaFixTried = true;
-  const place = await geoReverse(S.me.lat, S.me.lng);
-  if (!place?.label) return;
-  const before = S.me.area; S.me.area = str(place.label, 60);
-  if (await saveMe() === undefined) S.me.area = before; else renderShell();
-}
-function saveMe() {
-  const { nick, area, lat, lng, upi } = S.me;
-  return safe(() => api.savePerson({ nick, area, lat, lng, upi: upi || "" }), "person");
+async function saveMe(draft) {
+  const generation = authGeneration;
+  const result = await safe(() => api.savePerson(draft || { nick: S.me.nick, ...S.savedProfile, upi: S.me.upi }), "person");
+  if (result !== undefined && generation === authGeneration) { acceptMe(result); await nearbyController.sync(); renderShell(); }
+  return result;
 }
 async function logout() {
+  authGeneration++; S.mode = "auth"; nearbyController.stop(); resetPushSession();
   try { await http("POST", "/auth/logout", {}); } catch {}
   try { localStorage.removeItem("neighbor:me"); } catch {}
   location.reload();
+}
+
+// Foreground-only location policy. Dependencies keep lifecycle/race tests on real code.
+function createNearbyController(d) {
+  let epoch = 0, identity = "", active = false, watcher = null, watchRevision = -1;
+  let periodic = null, retry = null, attempts = 0, uploadRetryPending = false, knownRevision = -1, lastPoint = null, lastWrite = 0;
+  let running = false, queue = [], acquiring = null;
+  const key = s => s.identity && s.context ? `${s.identity}:${s.context}` : "";
+  const revision = s => Math.max(s.revision, knownRevision);
+  const ticket = () => { const s = d.snapshot(); return { epoch, identity: s.identity, context: s.context, revision: revision(s) }; };
+  const sameSession = t => { const s = d.snapshot(); return !!s.identity && s.identity === t.identity && s.context === t.context; };
+  const valid = (t, automatic = true) => { const s = d.snapshot(); return sameSession(t) && epoch === t.epoch && s.visible && (!automatic || s.mode === "auto") && revision(s) === t.revision; };
+  const status = state => d.changed(state);
+  function cancelTimer(which) { if (which !== null) d.cancel(which); }
+  function stop() {
+    epoch++; active = false; acquiring = null; uploadRetryPending = false;
+    d.cancelPending?.();
+    if (watcher !== null) d.unwatch(watcher);
+    watcher = null; watchRevision = -1;
+    cancelTimer(periodic); cancelTimer(retry); periodic = null; retry = null;
+    for (const task of queue) task.resolve(false);
+    queue = [];
+  }
+  function observeResponse(me, t, apply) {
+    if (!sameSession(t) || me?.id !== t.identity || me?.nearby?.context !== t.context) return false;
+    knownRevision = Math.max(knownRevision, me.nearby.revision);
+    if (apply) d.accept(me);
+    return true;
+  }
+  function scheduleRetry() {
+    if (!active || retry !== null || attempts >= 3) return;
+    const own = epoch;
+    retry = d.schedule(() => { retry = null; if (own === epoch) void check(false); }, [15000, 30000, 60000][attempts++]);
+  }
+  function acceptable(p) {
+    return p && Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 && Number.isFinite(p.lng) && Math.abs(p.lng) <= 180 &&
+      Number.isFinite(p.accuracyMeters) && p.accuracyMeters > 0 && p.accuracyMeters <= 500 &&
+      Number.isFinite(p.observedAt) && p.observedAt >= d.now() - 120000 && p.observedAt <= d.now() + 30000;
+  }
+  function enqueue(task) {
+    return new Promise(resolve => {
+      task.resolve = resolve;
+      if (task.kind === "gps") {
+        const older = queue.findIndex(t => t.kind === "gps");
+        if (older >= 0) queue.splice(older, 1)[0].resolve(false);
+      }
+      queue.push(task); void drain();
+    });
+  }
+  async function drain() {
+    if (running) return;
+    running = true;
+    try {
+      while (queue.length) {
+        const task = queue.shift();
+        try { task.resolve(await run(task)); }
+        catch {
+          if (sameSession(task.ticket) && task.ticket.epoch === epoch) { status("retrying"); scheduleRetry(); }
+          task.resolve(false);
+        }
+      }
+    } finally { running = false; }
+  }
+  async function run(task) {
+    let t = task.ticket;
+    if (task.kind === "manual") {
+      if (!sameSession(t) || t.epoch !== epoch || !d.snapshot().visible) return false;
+      t = ticket(); // serialized after any earlier server acknowledgement
+    } else if (!valid(t) || !acceptable(task.point)) return false;
+    let body = { context: t.context, revision: t.revision, ...task.body };
+    if (task.kind === "gps") {
+      const p = task.point, elapsed = d.now() - lastWrite;
+      if (!task.force && lastPoint && (elapsed < 60000 || (elapsed < 300000 && d.distance(lastPoint, p) < Math.max(250, p.accuracyMeters + (lastPoint.accuracyMeters || 0))))) { status("current"); return false; }
+      let area = "Current area";
+      try { const place = await d.reverse(p.lat, p.lng); if (place?.label) area = String(place.label).slice(0, 60); } catch {}
+      if (!valid(t) || !acceptable(p)) return false;
+      body = { context: t.context, revision: t.revision, mode: "auto", lat: p.lat, lng: p.lng, area, observedAt: p.observedAt, accuracyMeters: p.accuracyMeters };
+    }
+    try {
+      const me = await d.send(body);
+      const apply = valid(t, task.kind === "gps");
+      if (!observeResponse(me, t, apply) || !apply) return false;
+      attempts = 0; uploadRetryPending = false; cancelTimer(retry); retry = null;
+      if (task.kind === "gps") { lastPoint = task.point; lastWrite = d.now(); status("current"); }
+      else { lastPoint = null; lastWrite = 0; status(body.mode === "manual" ? "manual" : "checking"); }
+      await sync();
+      return true;
+    } catch (err) {
+      if (!valid(t, task.kind === "gps")) return false;
+      if (err?.code === "location_changed") {
+        const me = await d.refresh();
+        if (!sameSession(t) || t.epoch !== epoch) return false;
+        observeResponse(me, t, true);
+        // Never replay a previous GPS point under a newer server revision.
+        if (task.kind === "manual") {
+          // The previous GPS write may have committed even if its reply was lost.
+          // Retry this explicit choice once, only within the same login/intent.
+          if (!task.retried) return run({ ...task, ticket: ticket(), retried: true });
+          status("changed"); await sync(); return false;
+        }
+      }
+      uploadRetryPending = true; status("retrying"); scheduleRetry(); return false;
+    }
+  }
+  async function check(explicit) {
+    const t = ticket(), s = d.snapshot();
+    if (!s.identity || !s.visible || s.mode !== "auto") return false;
+    if (acquiring && !explicit) return false;
+    if (!explicit) {
+      const permission = await d.permission();
+      if (!valid(t)) return false;
+      if (permission !== "granted") { status(permission === "denied" ? "denied" : "permission"); return false; }
+    }
+    const marker = {}; acquiring = marker; status("checking");
+    try {
+      const point = await d.position();
+      if (!valid(t)) return false;
+      if (!acceptable(point)) { status("inaccurate"); scheduleRetry(); return false; }
+      return await enqueue({ kind: "gps", ticket: t, point, force: explicit });
+    } catch (err) {
+      if (valid(t)) { status(err?.code === 1 ? "denied" : "unavailable"); if (err?.code !== 1) scheduleRetry(); }
+      return false;
+    } finally { if (acquiring === marker) acquiring = null; }
+  }
+  function startWatch() {
+    const t = ticket();
+    if (watcher !== null && watchRevision === t.revision) return;
+    if (watcher !== null) d.unwatch(watcher);
+    watchRevision = t.revision;
+    watcher = d.watch(point => { if (!uploadRetryPending && !acquiring && valid(t) && acceptable(point)) void enqueue({ kind: "gps", ticket: t, point }); }, err => {
+      if (valid(t)) { status(err?.code === 1 ? "denied" : "unavailable"); if (err?.code !== 1) scheduleRetry(); }
+    });
+  }
+  async function sync() {
+    const s = d.snapshot(), next = key(s);
+    if (next !== identity) { stop(); identity = next; knownRevision = -1; lastPoint = null; lastWrite = 0; attempts = 0; }
+    if (!next || !s.visible || s.mode !== "auto") {
+      const suspendedWork = (!next || !s.visible) && (running || acquiring || queue.length);
+      if (active || watcher !== null || suspendedWork) stop();
+      status(!next ? "off" : s.mode === "manual" ? "manual" : "paused"); return;
+    }
+    knownRevision = Math.max(knownRevision, s.revision);
+    if (!lastPoint && s.source === "gps" && s.updatedAt) { lastPoint = { lat: s.lat, lng: s.lng, accuracyMeters: 0 }; lastWrite = s.updatedAt; }
+    const t = ticket(), starting = !active;
+    active = true;
+    const permission = await d.permission();
+    if (!valid(t)) return;
+    if (permission !== "granted") {
+      if (watcher !== null) d.unwatch(watcher); watcher = null; watchRevision = -1;
+      status(permission === "denied" ? "denied" : "permission");
+    } else { startWatch(); if (starting) void check(false); }
+    if (periodic === null) periodic = d.schedule(() => { periodic = null; if (active) { attempts = 0; uploadRetryPending = false; void check(false); void sync(); } }, 120000);
+  }
+  async function manual(point, mode = "manual") {
+    stop(); attempts = 0;
+    const t = ticket(); status("saving");
+    return enqueue({ kind: "manual", ticket: t, body: { mode, ...(point ? { area: point.area, lat: point.lat, lng: point.lng } : {}) } });
+  }
+  async function useCurrent() {
+    if (d.snapshot().mode !== "auto" && !await manual(null, "auto")) return false;
+    return check(true);
+  }
+  return { sync, manual, useCurrent, setMode: mode => manual(null, mode), stop };
+}
+// Each nearby request owns a deadline through response-body consumption. Abort
+// also rejects our wait, so an unresponsive transport cannot hold the work queue.
+function createNearbyRequests(d) {
+  const pending = new Set();
+  const unavailable = () => Object.assign(new Error("Location update unavailable"), { code: "unavailable" });
+  async function request(method, path, body) {
+    const controller = new AbortController();
+    let abort;
+    const stopped = new Promise((_, reject) => { abort = () => { controller.abort(); reject(unavailable()); }; });
+    pending.add(abort);
+    const deadline = d.schedule(abort, 15000);
+    const options = { method, credentials: "same-origin", signal: controller.signal,
+      headers: { "X-Requested-With": "neighbor" } };
+    if (body !== undefined) { options.body = JSON.stringify(body); options.headers["Content-Type"] = "application/json"; }
+    try {
+      return await Promise.race([stopped, (async () => {
+        const response = await d.fetch("/v1" + path, options);
+        const data = await response.json();
+        if (controller.signal.aborted) throw unavailable();
+        if (response.ok) return data || {};
+        const code = data?.error?.code || (response.status === 401 ? "unauthorized" : response.status >= 500 ? "unavailable" : "unknown");
+        throw Object.assign(new Error(code), { code, status: response.status,
+          serverMessage: typeof data?.error?.message === "string" ? data.error.message.trim().slice(0, 200) : "" });
+      })()]);
+    } catch (err) { throw err?.code ? err : unavailable(); }
+    finally { pending.delete(abort); d.cancel(deadline); }
+  }
+  return { request, cancel() { for (const abort of pending) abort(); } };
+}
+// ---------- nearby browser adapter ----------
+let nearbyState = "off";
+const nearbyPosition = p => ({ lat: p.coords.latitude, lng: p.coords.longitude, accuracyMeters: p.coords.accuracy, observedAt: p.timestamp });
+const nearbyGPSOptions = { enableHighAccuracy: false, maximumAge: 30000, timeout: 20000 };
+const nearbyRequests = createNearbyRequests({ fetch: (url, options) => fetch(url, options),
+  schedule: (fn, ms) => setTimeout(fn, ms), cancel: id => clearTimeout(id) });
+const nearbyController = createNearbyController({
+  snapshot: () => ({ ...S.nearby, identity: S.mode === "live" ? S.me.id : "", visible: !document.hidden }),
+  now: () => Date.now(), distance: (a, b) => km(a.lat, a.lng, b.lat, b.lng) * 1000,
+  permission: async () => {
+    if (!window.isSecureContext || !navigator.geolocation) return "unsupported";
+    try { return (await navigator.permissions.query({ name: "geolocation" })).state; } catch { return "unknown"; }
+  },
+  position: () => new Promise((resolve, reject) => {
+    if (!navigator.geolocation || !window.isSecureContext) return reject(new Error("Location unavailable"));
+    navigator.geolocation.getCurrentPosition(p => resolve(nearbyPosition(p)), reject, nearbyGPSOptions);
+  }),
+  watch: (success, error) => navigator.geolocation.watchPosition(p => success(nearbyPosition(p)), error, nearbyGPSOptions),
+  unwatch: id => navigator.geolocation?.clearWatch(id), schedule: (fn, ms) => setTimeout(fn, ms), cancel: id => clearTimeout(id),
+  reverse: async (lat, lng) => {
+    const place = await nearbyRequests.request("GET", `/geo/reverse?lat=${lat}&lng=${lng}`);
+    return place && typeof place === "object" ? { label: str(place.label || place.n, 60) } : null;
+  },
+  send: body => nearbyRequests.request("PUT", "/me/nearby", body), refresh: () => nearbyRequests.request("GET", "/me"),
+  cancelPending: nearbyRequests.cancel,
+  accept: me => { if (acceptMe(me)) { renderShell(); refresh(); scheduleFeed(); } },
+  changed: state => { nearbyState = state; renderNearbyStatus(); }
+});
+function nearbyStatusText() {
+  if (S.nearby?.mode === "manual") return "Using your selected area. It stays here until you change it.";
+  const current = S.nearby?.source === "gps";
+  const fallback = current ? "Using your last known nearby area." : "Using your saved area.";
+  if (nearbyState === "checking") return `${fallback} Checking your current location…`;
+  if (nearbyState === "current") return "Nearby area updated. Location is checked only while you use this page.";
+  if (nearbyState === "denied") return `${fallback} Location permission is blocked. Allow it in your browser or choose an area.`;
+  if (nearbyState === "permission") return `${fallback} Tap Use my current location to allow location access.`;
+  if (nearbyState === "inaccurate") return `${fallback} Waiting for a more accurate location.`;
+  if (nearbyState === "retrying" || nearbyState === "unavailable") return `${fallback} Current location could not update. We will retry while this page is open.`;
+  if (nearbyState === "saving") return "Saving your nearby area…";
+  if (nearbyState === "changed") return "Your location setting changed. Choose your area again.";
+  return fallback;
+}
+function renderNearbyStatus() {
+  const status = $("#nearbyStatus"); if (status) status.textContent = nearbyStatusText();
+  const toggle = $("#nearbyAuto"); if (toggle) toggle.checked = S.nearby?.mode === "auto";
+  const title = $("#nearbySelected"); if (title) title.textContent = S.me.area || "Area not set";
+  const header = $("#locBtn"); if (header) header.title = nearbyStatusText();
+}
+function nearbySheet() {
+  if (S.mode !== "live" || !haveSavedLoc()) return openLocSheet(true);
+  showSheet(`<div class="sh-head"><div class="mid"><h3>Nearby area</h3><p id="nearbySelected">${esc(S.me.area)}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body"><label class="field"><span><input type="checkbox" id="nearbyAuto" ${S.nearby?.mode === "auto" ? "checked" : ""}> Update nearby area automatically</span></label>
+    <p class="muted" id="nearbyStatus" role="status">${esc(nearbyStatusText())}</p>
+    <button class="gps-btn" id="nearbyCurrent" type="button">${ic("pin")} Use my current location</button>
+    <button class="btn full ghost" id="nearbySaved" type="button">Use saved area</button>
+    <div class="field"><label for="nearbySearch">OR SEARCH AN AREA</label><div class="combo"><input id="nearbySearch" maxlength="60" placeholder="Type an area, sector or colony"></div></div>
+    <p class="muted" style="font-size:.85rem">Your saved profile, existing orders and ride pickup points stay unchanged. Location updates stop when this page is hidden.</p></div>`);
+  $("#nearbyAuto").addEventListener("change", e => busy(e.currentTarget, async () => { await nearbyController.setMode(e.target.checked ? "auto" : "manual"); renderNearbyStatus(); }));
+  $("#nearbyCurrent").addEventListener("click", e => busy(e.currentTarget, () => nearbyController.useCurrent()));
+  $("#nearbySaved").addEventListener("click", e => busy(e.currentTarget, () => nearbyController.manual(null)));
+  attachCombo($("#nearbySearch"), { near: () => haveLoc() ? S.me : null, showRecent: false, rememberSelection: false,
+    onPick: it => { void nearbyController.manual({ area: (it.label || it.n || "Selected area").slice(0, 60), lat: it.lat, lng: it.lng }); } });
 }
 
 // ---------- notifications (Web Push) ----------
@@ -4296,36 +4724,106 @@ async function logout() {
 // them only to this login (logging out or logging in elsewhere stops them).
 const PUSH = {
   ok: "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && window.isSecureContext,
-  reg: null, key: "", pending: null
+  reg: null, pending: null, state: "off", epoch: 0
 };
 const b64uBytes = s => { const raw = atob((s + "===".slice((s.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(raw, c => c.charCodeAt(0)); };
 const pushWanted = () => LS.get("push", "") === "on";
-function pushState() { // unsupported | blocked | on | off
+// Serial reconciliation keeps a late registration from undoing an off/account change.
+function createPushCoordinator(d) {
+  let revision = 0, processed = 0, running = null, registered = "", retry = null, attempts = 0, state = "off";
+  const update = next => { state = next; d.changed(next); };
+  const clearRetry = () => { if (retry !== null) d.cancel(retry); retry = null; };
+  async function drain() {
+    while (processed !== revision) {
+      const rev = revision, identity = d.identity(), wanted = d.wanted();
+      processed = rev;
+      const current = () => rev === revision && identity === d.identity() && wanted === d.wanted();
+      try {
+        if (!d.supported()) { update('unsupported'); continue; }
+        if (!wanted) {
+          registered = '';
+          if (d.cleanupNeeded()) { update('stopping'); await d.unregister(current); }
+          if (current()) { attempts = 0; update('off'); }
+          continue;
+        }
+        if (!identity) { registered = ''; update('off'); continue; }
+        if (d.permission() !== 'granted') { registered = ''; update(d.permission() === 'denied' ? 'blocked' : 'off'); continue; }
+        if (registered === identity) { update('on'); continue; }
+        update('starting');
+        const ok = await d.register(current);
+        if (!current()) continue;
+        if (!ok) throw new Error('Registration incomplete');
+        registered = identity; attempts = 0; update('on');
+      } catch {
+        if (!current()) continue;
+        registered = ''; update(wanted ? 'retrying' : 'stopping');
+        const delay = Math.min(120000, 2000 * 2 ** Math.min(attempts++, 6));
+        clearRetry(); retry = d.schedule(() => { retry = null; void sync(); }, delay);
+      }
+    }
+    return state;
+  }
+  function sync(force = false) {
+    ++revision; clearRetry(); if (force) registered = '';
+    if (!running) running = drain().finally(() => { running = null; });
+    return running.then(() => processed !== revision ? sync() : state);
+  }
+  return { sync, get state() { return state; }, reset() { ++revision; registered = ''; clearRetry(); update('off'); } };
+}
+function pushState() { // unsupported | blocked | starting | retrying | stopping | on | off
   if (!PUSH.ok) return "unsupported";
   if (Notification.permission === "denied") return "blocked";
-  return Notification.permission === "granted" && pushWanted() ? "on" : "off";
+  if (!pushWanted()) return PUSH.state === "stopping" ? "stopping" : "off";
+  return Notification.permission === "granted" ? (PUSH.state === "on" ? "on" : PUSH.state === "starting" ? "starting" : "retrying") : "off";
 }
 async function pushReg() {
   if (!PUSH.ok) return null;
   if (!PUSH.reg) PUSH.reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+  if (!PUSH.reg.active) {
+    let timeout;
+    try {
+      PUSH.reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, reject) => { timeout = setTimeout(() => reject(fail("unavailable")), 15000); })]);
+    } finally { clearTimeout(timeout); }
+  }
   return PUSH.reg;
 }
-async function pushSubscribe() {
+async function pushSubscribe(current = () => true) {
   const reg = await pushReg(); if (!reg) throw fail("unsupported");
-  if (!PUSH.key) { const c = await http("GET", "/push/config"); PUSH.key = str(c?.webKey, 200); }
-  if (!PUSH.key) throw fail("unavailable");
-  const want = b64uBytes(PUSH.key);
+  if (!current()) return false;
+  const c = await http("GET", "/push/config"), key = str(c?.webKey, 200);
+  if (!current()) return false;
+  if (!key) throw fail("unavailable");
+  const want = b64uBytes(key);
   let sub = await reg.pushManager.getSubscription();
+  if (!current()) return false;
   const had = sub?.options?.applicationServerKey ? new Uint8Array(sub.options.applicationServerKey) : null;
   if (sub && had && (had.length !== want.length || had.some((v, i) => v !== want[i]))) { await sub.unsubscribe(); sub = null; } // made for another server key
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want });
+  if (!current()) return false;
   const j = sub.toJSON();
-  await http("PUT", "/push/device", { kind: "web", token: j.endpoint, p256dh: j.keys?.p256dh || "", auth: j.keys?.auth || "" });
+  const response = await http("PUT", "/push/device", { kind: "web", token: j.endpoint, p256dh: j.keys?.p256dh || "", auth: j.keys?.auth || "" });
+  return response?.on === true;
 }
-// after every login: tell the server this browser wants notifications for this account
-async function pushSync() {
-  if (pushState() !== "on" || S.mode !== "live") return;
-  try { await pushSubscribe(); } catch {}
+const pushCoordinator = createPushCoordinator({
+  identity: () => S.mode === "live" && S.me.id ? `${S.me.id}:${PUSH.epoch}` : "",
+  wanted: pushWanted, supported: () => PUSH.ok, permission: () => Notification.permission,
+  cleanupNeeded: () => LS.get("pushCleanup", false) === true,
+  register: pushSubscribe,
+  unregister: async current => {
+    const sub = await (await pushReg())?.pushManager.getSubscription();
+    if (!current()) return;
+    // Local unsubscribe stops delivery even if server cleanup is temporarily unavailable.
+    if (sub && !await sub.unsubscribe()) throw fail("unavailable");
+    if (S.mode === "live" && current()) { try { await http("DELETE", "/push/device", { all: true }); } catch {} }
+    if (current()) LS.set("pushCleanup", false);
+  },
+  changed: state => { PUSH.state = state; renderPushUI(); },
+  schedule: (fn, ms) => setTimeout(fn, ms), cancel: id => clearTimeout(id)
+});
+function resetPushSession() { ++PUSH.epoch; PUSH.pending = null; pushCoordinator.reset(); }
+// Retry on a timer, login and network/foreground recovery; never report On before ACK.
+function pushSync(force = false) {
+  return pushCoordinator.sync(force);
 }
 async function pushTurnOn(btn) {
   if (!PUSH.ok) return toast(PUSH_NO);
@@ -4333,19 +4831,17 @@ async function pushTurnOn(btn) {
     const perm = await Notification.requestPermission();
     if (perm !== "granted") { renderPushUI(); return toast(perm === "denied" ? PUSH_BLOCKED : "Notifications are still off."); }
     LS.set("push", "on");
-    try { await pushSubscribe(); toast("Notifications are on 🔔"); }
-    catch (e) { LS.set("push", "off"); toast(e?.serverMessage || "Couldn't turn on notifications. Try again."); }
+    await pushSync(true);
+    toast(pushState() === "on" ? "Notifications are on 🔔" : "Notifications are waiting for a connection. We'll retry automatically.");
     renderPushUI();
   });
 }
 async function pushTurnOff(btn) {
   return busy(btn, async () => {
     LS.set("push", "off");
-    try {
-      const sub = await (await pushReg())?.pushManager.getSubscription();
-      if (sub) { try { await http("DELETE", "/push/device", { token: sub.endpoint }); } catch {} await sub.unsubscribe(); }
-    } catch {}
-    toast("Notifications are off"); renderPushUI();
+    LS.set("pushCleanup", true);
+    await pushSync();
+    toast(pushState() === "off" ? "Notifications are off" : "Turning notifications off. We'll retry when connected."); renderPushUI();
   });
 }
 const PUSH_NO = "This browser can't show notifications. Use Chrome, or install the NeighborDoor app.";
@@ -4353,11 +4849,14 @@ const PUSH_BLOCKED = "Notifications are blocked for this site. Tap the lock icon
 function pushSheet() {
   const st = pushState();
   const msg = { on: "On. You get a pop-up for new messages, offers on your requests, deal updates and announcements.",
+    starting: "Connecting notifications on this browser…", retrying: "Waiting for a connection. We'll retry automatically.",
+    stopping: "Turning notifications off. We'll retry when connected.",
     off: "Get a pop-up when someone messages you, makes an offer, or your order moves, even when NeighborDoor is closed.",
     blocked: PUSH_BLOCKED, unsupported: PUSH_NO }[st];
   showSheet(`<div class="sh-head"><span class="ic-sm" style="--k:var(--accent)">🔔</span><div class="mid"><h3>Notifications</h3><p>On this browser</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body" id="pushSheetMark"><p style="margin:0">${esc(msg)}</p>
-      ${st === "on" ? `<button class="btn full ghost" data-act="push-off">Turn off</button>` : st === "off" ? `<button class="btn full" data-act="push-on">Turn on notifications</button>` : ""}
+      ${["on", "starting", "retrying"].includes(st) ? `<button class="btn full ghost" data-act="push-off">Turn off</button>` : st === "off" ? `<button class="btn full" data-act="push-on">Turn on notifications</button>` : ""}
+      ${st === "retrying" ? `<button class="btn full" data-act="push-on">Retry now</button>` : ""}
       <p class="muted" style="font-size:.85rem;margin:0">They stop when you log out, or when your account is opened on another device.</p></div>`);
 }
 // the small "turn on" card on Home, until it's on or dismissed
@@ -4374,6 +4873,7 @@ function renderPushUI() {
 async function pushOpen(d) {
   if (!d || typeof d !== "object") return;
   if (S.mode !== "live") { PUSH.pending = d; return; }
+  if (d.recipient && d.recipient !== S.me.id) return;
   if (d.type === "news") { closeSheet(); return go("home"); }
   if (!okId(d.post)) return;
   if (!S.posts.has(d.post)) await loadFeed();
@@ -4386,10 +4886,13 @@ async function pushOpen(d) {
 }
 function pushOpenPending() { const d = PUSH.pending; PUSH.pending = null; if (d) pushOpen(d); }
 if (PUSH.ok) {
+  window.addEventListener("online", () => { void pushSync(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void pushSync(true); });
+  window.addEventListener("storage", e => { if (e.key === "neighbor:push" || e.key === "neighbor:pushCleanup") void pushSync(true); });
   navigator.serviceWorker.addEventListener("message", e => {
     const m = e.data || {};
     if (m.type === "neighbor-open") pushOpen(m.data);
-    else if (m.type === "neighbor-push" && m.push?.kind === "news") toast(`📣 ${str(m.push.title, 80)}: ${str(m.push.body, 200)}`);
+    else if (m.type === "neighbor-push" && (!m.push?.data?.recipient || m.push.data.recipient === S.me.id) && S.mode === "live") scheduleFeed();
   });
 }
 
@@ -4411,7 +4914,8 @@ document.addEventListener("click", e => {
   const act = a.dataset.act, pid = a.dataset.pid, p = pid ? S.posts.get(pid) : null;
   if (act === "scrim") { if (e.target === a && canDismiss()) closeSheet(); return; }
   if (act === "close-sheet") return closeSheet();
-  if (act === "loc") return openLocSheet();
+  if (act === "loc") return nearbySheet();
+  if (act === "profile") return openLocSheet();
   if (act === "me") return accountSheet();
   if (act === "link-google") return linkGoogleSheet();
   if (act === "change-pin") return changePinSheet();
@@ -4563,7 +5067,7 @@ document.addEventListener("click", e => {
     } else if (act === "pay-confirm" || act === "pay-gotupi" || act === "pay-gotcash") {
       const method = act === "pay-gotupi" ? "upi" : act === "pay-gotcash" ? "cash" : (p.pay?.method || "cash");
       if (await safe(() => api.payUpdate(pid, { state: "confirmed", method, at: Date.now() }, "payee"), "pay") === undefined) return;
-      toast(`✅ Order completed. ${inr(p.price)} received.${p.pay?.fee || method === "upi" ? " Please pay the app fee from the order card." : ""}`);
+      toast(`✅ ${p.kind === "bike" ? "Payment received" : "Order completed"}. ${inr(p.price)} received.${p.kind === "bike" && p.status === "accepted" ? " The ride stays booked until the passenger taps Mark done after the trip." : ""}${p.pay?.fee || method === "upi" ? " Please pay the app fee from the order card." : ""}`);
     } else if (act === "pay-notrecv") {
       if (await safe(() => api.payUpdate(pid, { state: "notreceived", at: Date.now() }, "payee"), "pay") !== undefined) toast(`${nameOf(payerOf(p))} will see that it hasn't arrived.`);
     } else if (act === "withdraw") {
@@ -4655,7 +5159,7 @@ function notifyChanges(prev, next) {
         if (fresh.length) { const h = fresh[0]; return toast(p.kind === "food" ? `${nameOf(h)} offered to cook "${p.title}" for ₹${p.offers[h].price}. Confirm it at the top of Home.` : `${nameOf(h)} accepted your ${KINDS[p.kind].short.toLowerCase()} request. Confirm it at the top of Home.`); }
       }
       if (p.kind === "food" && p.by === S.me.id && p.status === "accepted" && o.status === "accepted" && curStage(p) !== curStage(o)) return toast(`Your food: ${stageOf(curStage(p)).label}`);
-      if (p.pay?.state === "confirmed" && o.pay?.state !== "confirmed" && payerOf(p) === S.me.id) return toast(`✅ Order completed. ${nameOf(payeeOf(p))} confirmed your payment of ₹${p.pay.amount}.`);
+      if (p.pay?.state === "confirmed" && o.pay?.state !== "confirmed" && payerOf(p) === S.me.id) return toast(`✅ ${p.kind === "bike" ? "Payment received" : "Order completed"}. ${nameOf(payeeOf(p))} confirmed your payment of ₹${p.pay.amount}.${p.kind === "bike" && p.status === "accepted" ? " The ride stays booked until the passenger taps Mark done after the trip." : ""}`);
       if (p.helper === S.me.id && p.status === "accepted" && o.helper !== S.me.id) return toast(p.kind === "food" ? `${nameOf(p.by)} accepted your offer! Tap Update progress as you cook.` : `${nameOf(p.by)} chose you!`);
     }
   } catch (e) { console.warn(e); }
@@ -4700,7 +5204,9 @@ async function googleButton(el, onCredential, text = "continue_with") {
 }
 function showLogin(msg = "") {
   const wasLive = S.mode === "live";
+  authGeneration++; S.nearby = null; nearbyController.stop();
   S.mode = "auth"; S.me.id = null; wsStop = true; if (ws) { try { ws.close(); } catch {} ws = null; }
+  if (wasLive) resetPushSession();
   renderShell();
   $("#view").innerHTML = `<section class="hello"><h1>Welcome to NeighborDoor</h1><p>Rides, home food, rentals and secondhand finds from people within ${RADIUS} km. Log in to start.</p></section>`;
   showSheet(`<div class="sh-head"><span class="ic-sm" style="--k:var(--accent)">${ic("pin")}</span><div class="mid"><h3>Log in</h3><p>Fast and safe. One device at a time.</p></div></div>
@@ -4716,7 +5222,7 @@ function showLogin(msg = "") {
       </form>
       <p class="muted login-legal" style="font-size:.78rem;text-align:center;margin:0">Logging in here logs your account out of any other device.<br>By continuing you agree to our <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>
     </div>`);
-  const done = async () => { S.mode = "loading"; wsStop = false; closeSheet(); await loadFeed(); };
+  const done = async () => { authGeneration++; S.mode = "loading"; S.me.id = null; S.nearby = null; wsStop = false; closeSheet(); await loadFeed(); };
   authConfig().then(cfg => {
     if (!cfg.googleClientId || !$("#gWrap")) return;
     $("#gWrap").hidden = false;
@@ -4903,7 +5409,10 @@ async function boot() {
   renderShell(); renderView(); authConfig();
   await loadFeed();
   setInterval(() => { if (S.mode === "live" && !document.hidden) loadFeed(); }, 45000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && S.mode === "live") { loadFeed(); connectWS(); } });
+  document.addEventListener("visibilitychange", () => { void nearbyController.sync(); if (!document.hidden && S.mode === "live") { loadFeed(); connectWS(); } });
+  window.addEventListener("online", () => { void nearbyController.sync(); });
+  window.addEventListener("pagehide", () => nearbyController.stop());
+  window.addEventListener("pageshow", () => { void nearbyController.sync(); });
 }
 boot();
 })();

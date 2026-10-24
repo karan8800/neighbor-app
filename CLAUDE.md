@@ -4,7 +4,8 @@ You are working on **NeighborDoor** (renamed from "Neighbor" in v28), a live app
 change anything. The complete project history, the setup of every outside account and the open tasks are in
 [`docs/HANDOFF.md`](docs/HANDOFF.md). The detailed reference of every feature, rule and algorithm (with exact limits,
 formulas, API fields and screens) is [`docs/SPEC.md`](docs/SPEC.md) and its parts in `docs/spec/`. Read the parts that
-touch your task. Known bugs not fixed yet are in `docs/spec/07-known-issues.md`.
+touch your task. `docs/spec/07-known-issues.md` records the backlog found on 21 October 2026;
+the validation reports linked from `docs/HANDOFF.md` record subsequent verified fixes.
 
 ## The owner
 
@@ -52,27 +53,38 @@ server/            Go 1.24 API + realtime + serves the website (module github.co
 web/index.html     the whole website: one HTML file with CSS + vanilla JS (~4,800 lines)
 web/*.html         privacy, terms, refund, shipping, contact (served at /privacy etc.)
 mobile/            Flutter Android app (same features, calls the same /v1 API). Read mobile/AGENTS.md
-.github/workflows/android.yml   builds the APK on every push that touches mobile/
+.github/workflows/checks.yml    PR/push/manual Quality gate: Go, web/tools, Android and browser
+.github/workflows/android.yml   reusable strict Flutter checks + TEST ONLY APK; manual production candidate
 tools/e2e.py       Playwright browser test of a full deal (needs the server on :8080 in DEV_MODE)
-docs/              HANDOFF (everything), api, deploy, security, performance
+tools/check_release.py   rejects skipped Go tests and unsafe Android release configuration
+docs/              HANDOFF, api, deploy, security, performance, RELEASE_CHECKS
 ```
 
 ## Commands
 
 ```bash
-# Go server: vet + all tests (needs PostgreSQL 16 + PostGIS; tests create their own tables)
-cd server && go vet ./...
-TEST_DATABASE_URL="postgres://localhost/neighbor_test?sslmode=disable" go test ./... -count=1
+# Pinned CI runtimes: Go 1.24.7, Flutter 3.44.0, Java 17, Node 22, Python 3.12.
+# TEST_DATABASE_URL MUST point at a disposable PostgreSQL 16/PostGIS database:
+# integration tests DROP and recreate its public schema. Never use production.
+make test-server     # requires TEST_DATABASE_URL; vet + race tests + no-skipped-tests gate
+make test-web        # web/Python syntax, all tools/test_*.cjs and Python safeguard tests
+make test-mobile     # locked Flutter dependencies, strict analyzer and tests
+make check           # all three groups above
 
 # Run locally (DEV_MODE shows OTP codes on screen; no SMS/email needed)
-make run            # needs DATABASE_URL pointing at a PostGIS database
+make run             # needs DATABASE_URL pointing at a development PostGIS database
 
 # Docker (API + PostGIS), then open http://localhost:8080
 cp .env.example .env && docker compose up -d --build
 
-# Flutter app (if Flutter is installed; otherwise CI checks it on push)
-cd mobile && bash tool/prepare_android.sh && flutter pub get && flutter analyze && flutter test
+# Prepare a test APK project; keep the committed dependency lockfile unchanged.
+cd mobile && bash tool/prepare_android.sh && flutter pub get --enforce-lockfile
+flutter analyze --fatal-infos --fatal-warnings && flutter test --concurrency=1
 ```
+
+The complete local/CI and production-candidate checklist is in [`docs/RELEASE_CHECKS.md`](docs/RELEASE_CHECKS.md).
+Real browser regressions use `tools/e2e_payment_order.py`, `tools/e2e_reliability.py` and
+`tools/e2e_nearby.py` against a disposable DEV_MODE server on `http://127.0.0.1:8089`; CI runs all three.
 
 To install PostGIS on a fresh Ubuntu VM: `sudo apt-get install -y postgresql postgresql-16-postgis-3`
 (the version number may differ), then `sudo -u postgres createdb neighbor_test` and run
@@ -81,7 +93,8 @@ To install PostGIS on a fresh Ubuntu VM: `sudo apt-get install -y postgresql pos
 ## Rules (do not break these)
 
 1. **Secrets never go into code, chat, or Git.** That covers `DATABASE_URL`, `OTP_PEPPER`, Razorpay key
-   secret and webhook secret, email/SMS API keys, and GitHub tokens. They live only in Render → Environment.
+   secret and webhook secret, email/SMS API keys, and GitHub tokens. Backend secrets live in Render →
+   Environment; private Android signing material belongs in GitHub Actions secrets or a local secret store.
    Never ask Karan to paste them to you. Public values are fine to use: the Google OAuth client ID, the
    Razorpay **key ID**, and the test keystore password (test only).
 2. **The repo stays private.** Don't add analytics, trackers or third-party scripts. The website's CSP lives in
@@ -92,9 +105,9 @@ To install PostGIS on a fresh Ubuntu VM: `sudo apt-get install -y postgresql pos
    transaction with row locks where money or a deal's state is involved. Client checks only make screens
    friendlier.
 5. **Migrations only go forward.** Add `server/internal/db/migrations/00NN_<name>.sql` (next number; the
-   latest is `0011_push.sql`). Never edit an old migration because production has already run it. Use
+   latest is `0015_session_nearby_location.sql`). Never edit an old migration because production has already run it. Use
    `IF NOT EXISTS` and avoid long table locks.
-6. **Tests must pass** (`go test ./...`). Add a test for every new endpoint or rule. Integration tests live
+6. **Tests must pass** (`make test-server`, with a real disposable PostGIS database; skipped tests fail). Add a test for every new endpoint or rule. Integration tests live
    in `server/internal/app/*_test.go` and use the helpers in `app_test.go`: `setup(t)` (a test server plus
    clients), `c.login`, `c.pin(step)`, `c.must`/`c.do`, `testPin` (`4826`), `memMail`, and fake
    Google/Razorpay servers in `google_test.go`/`razorpay_test.go`.
@@ -102,9 +115,11 @@ To install PostGIS on a fresh Ubuntu VM: `sudo apt-get install -y postgresql pos
    `conflict(msg)`. The message is shown to the user as-is.
 8. **Rate-limit anything expensive or abusable** with `a.rl.allow(key, burst, perMin)`. Audit admin actions
    with `a.audit`. Notify watchers after a change with `a.changed(...)`, which sends a realtime update.
-9. **Notifications:** new deal events call `a.enqueuePush(ctx, users, pushNote{...})` after the change commits
-   (chat messages are covered automatically by the `messages_push` database trigger). Keep texts short and
-   friendly; they show on lock screens.
+9. **Notifications:** queue new deal events with `a.enqueuePushTx(ctx, tx, users, pushNote{...})` inside
+   the same transaction as the business change and handle its error. Chat messages are covered by the
+   `messages_push` trigger. Device/session snapshots and retry acknowledgements are durable; delivery
+   is at least once within retry/age limits, not exactly once or guaranteed phone receipt. Keep texts
+   short and friendly; they show on lock screens.
 10. **Payments:** amounts always come from the server. A Razorpay payment counts only after an HMAC signature
    check plus a re-fetch from Razorpay (see `razorpay.go`). Keep `finishOnline` idempotent.
 11. **Plain English UI text**, short and friendly. Use Indian rupees (₹), with `inr()` on web and mobile.
@@ -113,7 +128,11 @@ To install PostGIS on a fresh Ubuntu VM: `sudo apt-get install -y postgresql pos
 
 - `main` on GitHub → **Render** builds `server/Dockerfile` (the API + the `web/` folder) and deploys. Migrations
   run at startup. The database is on **Neon** (Postgres + PostGIS).
-- Any push that touches `mobile/` → GitHub Actions builds the APK (artifact `neighbordoor-android-apk`, about 13 min).
+- Every PR/push runs **Quality checks**, including the reusable Android workflow. Ordinary APK artifacts
+  are `neighbordoor-android-TEST-ONLY-<run>` and use the public bundled test key. Production candidates
+  require an explicit manual run, private upload-key secrets and release preflight; see `docs/RELEASE_CHECKS.md`.
+- Make **Quality gate** required in the GitHub branch rule before customer rollout. The workflow files do
+  not themselves change branch protection, and no remote settings were changed by the local fixes.
 - Work on a branch, open a PR, and tell Karan in simple steps how to merge it (GitHub → Pull requests → the PR →
   **Merge pull request** → **Confirm merge**). After the merge, Render deploys by itself in about 3–5 minutes.
 - Pushes that change `.github/workflows/*` need GitHub's `workflow` permission. If a push is refused for
@@ -123,10 +142,10 @@ To install PostGIS on a fresh Ubuntu VM: `sudo apt-get install -y postgresql pos
 
 ## Before you say "done"
 
-- `go vet` + `go test` are green. For web changes, open the page (Playwright is fine) and click through the
+- `make test-server` is green with zero skipped tests, and `make test-web` passes. For web changes, open the page (Playwright is fine) and click through the
   changed flow on a phone-width screen (360 px) and in dark mode.
-- For Flutter, the analyzer is clean and the review checklist at the end of `mobile/AGENTS.md` is
-  satisfied (layout overflow, `mounted` after `await`, unique FAB hero tags, and so on).
+- For Flutter, `flutter pub get --enforce-lockfile`, the fatal-info/warning analyzer and all tests pass.
+  The review checklist at the end of `mobile/AGENTS.md` is satisfied (layout overflow, `mounted` after `await`, unique FAB hero tags, and so on).
 - Update `docs/HANDOFF.md`: the version history and status tables, plus anything that changed in setup, env
   vars or API. Update `docs/api.md` for API changes and `.env.example` for new env vars.
 - Tell Karan in Hinglish what changed, what he has to do (if anything, like a new Render env var), and how to

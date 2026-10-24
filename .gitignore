@@ -10,3 +10,4 @@ uploads/
 /neighbor-api
 *.prof
 __pycache__/
+/.test-results/

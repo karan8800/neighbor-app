@@ -17,14 +17,13 @@ self.addEventListener("push", e => {
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const front = wins.find(w => w.focused && w.visibilityState === "visible");
-    if (front && kind !== "news") {
-      // the site is open in front of the person: it already updates live, no pop-up needed
+    if (front) {
+      // Refresh even when the WebSocket is disconnected. Web Push must still be visible.
       front.postMessage({ type: "neighbor-push", push: { title, body, kind, data } });
-      return;
     }
     await self.registration.showNotification(title, {
       body, data, lang: "en",
-      tag: text(d.tag, 120) || undefined, renotify: !!d.tag,
+      tag: text(d.tag, 120) || undefined, renotify: false,
       icon: "/icon-192.png", badge: "/badge-96.png"
     });
   })());

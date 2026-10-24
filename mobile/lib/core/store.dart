@@ -54,6 +54,8 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   bool online = true;
   bool _loadedOnce = false;
   bool get loaded => _loadedOnce;
+  bool _endingSession = false;
+  bool get nearbyEnabled => phase == AppPhase.live && !_endingSession;
 
   final _notices = StreamController<Notice>.broadcast();
   final _messages = StreamController<Map<String, dynamic>>.broadcast();
@@ -71,8 +73,16 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   void notice(String text, {String? go}) => _notices.add(Notice(text, go: go));
 
   /// Shows a message I just sent in any open chat right away (same shape as a live WebSocket event).
-  void addLocalMessage(String postId, String helperId, Map<String, dynamic> msg) =>
-      _messages.add({'type': 'message', 'post': postId, 'hid': helperId, 'msg': msg});
+  void addLocalMessage(
+    String postId,
+    String helperId,
+    Map<String, dynamic> msg,
+  ) => _messages.add({
+    'type': 'message',
+    'post': postId,
+    'hid': helperId,
+    'msg': msg,
+  });
 
   // ------------------------------------------------------------ session
 
@@ -102,22 +112,27 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   /// Called after the PIN step returned a session token.
   Future<void> signedIn(String token) async {
     _session++;
+    _endingSession = false;
     _wsTries = 0;
+    _loadedOnce = false;
+    me = Me();
+    posts = {};
     Api.instance.token = token;
+    notifyListeners(); // cancel location work tied to the preceding login now
     try {
       await _secure.write(key: _tokenKey, value: token);
     } on Object {
       // the session still works for this run
     }
     logoutReason = null;
-    _loadedOnce = false;
-    posts = {};
     await refresh();
     if (phase != AppPhase.live) _setPhase(AppPhase.live);
     _startTimers();
   }
 
   Future<void> logout({String? reason, bool tellServer = true}) async {
+    _endingSession = true;
+    notifyListeners(); // foreground GPS stops before the logout request waits on the network
     if (tellServer && Api.instance.token != null) {
       try {
         await Api.instance.post('/auth/logout');
@@ -148,7 +163,12 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
 
   void _authLost(ApiException e) {
     if (phase == AppPhase.loggedOut) return;
-    unawaited(logout(reason: e.code == 'signed_out_elsewhere' ? e.message : null, tellServer: false));
+    unawaited(
+      logout(
+        reason: e.code == 'signed_out_elsewhere' ? e.message : null,
+        tellServer: false,
+      ),
+    );
   }
 
   void _setPhase(AppPhase p) {
@@ -159,6 +179,23 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   // ------------------------------------------------------------ feed
 
   bool _feedBusy = false, _feedAgain = false;
+  int _locationGeneration = 0;
+
+  /// A nearby/profile ACK replaces me atomically and invalidates old-area feeds.
+  bool applyNearbyMe(String token, Me next) {
+    if (Api.instance.token != token ||
+        _endingSession ||
+        next.id != me.id ||
+        (next.nearby.context == me.nearby.context &&
+            next.nearby.revision < me.nearby.revision)) {
+      return false;
+    }
+    me = next;
+    _locationGeneration++;
+    notifyListeners();
+    scheduleRefresh(Duration.zero);
+    return true;
+  }
 
   /// Changes on every login and logout, so a feed (or socket) that was on its way for the old
   /// session can't bring it back.
@@ -178,9 +215,17 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     }
     _feedBusy = true;
     final session = _session;
+    final locationGeneration = _locationGeneration;
     try {
       final f = await Api.instance.get('/feed');
       if (session != _session || Api.instance.token == null) return;
+      final incomingMe = Me.parse(f['me']);
+      if (locationGeneration != _locationGeneration ||
+          (incomingMe.nearby.context == me.nearby.context &&
+              incomingMe.nearby.revision < me.nearby.revision)) {
+        _feedAgain = true;
+        return;
+      }
       _apply(f);
       online = true;
       if (phase != AppPhase.live) {
@@ -204,7 +249,12 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
 
   void _apply(Map<String, dynamic> f) {
     final st = asInt(f['serverTime']);
-    if (st > 0) _skew = (st - DateTime.now().millisecondsSinceEpoch).clamp(-86400000, 86400000);
+    if (st > 0) {
+      _skew = (st - DateTime.now().millisecondsSinceEpoch).clamp(
+        -86400000,
+        86400000,
+      );
+    }
     me = Me.parse(f['me']);
     config = SiteConfig.parse(f['config']);
     earnings = Earnings.parse(f['earnings']);
@@ -221,7 +271,9 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
       if (p != null) next[p.id] = p;
     }
     posts = next;
-    expiredRecent = asList(f['expiredRecent']).whereType<String>().where(okId).toSet();
+    expiredRecent = asList(
+      f['expiredRecent'],
+    ).whereType<String>().where(okId).toSet();
     if (_loadedOnce) _notifyChanges(prev, next);
     _loadedOnce = true;
   }
@@ -250,13 +302,25 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   bool _connecting = false;
 
   Future<void> _connectSocket() async {
-    if (_ws != null || _connecting || Api.instance.token == null || !_foreground || phase == AppPhase.loggedOut) return;
+    if (_ws != null ||
+        _connecting ||
+        Api.instance.token == null ||
+        !_foreground ||
+        phase == AppPhase.loggedOut) {
+      return;
+    }
     _connecting = true;
     final session = _session;
     try {
       // ignore: close_sinks (closed in _closeSocket)
-      final ws = await WebSocket.connect(AppConfig.ws().toString(), headers: Api.instance.authHeaders).timeout(const Duration(seconds: 15));
-      if (session != _session || !_foreground || phase != AppPhase.live || Api.instance.token == null) {
+      final ws = await WebSocket.connect(
+        AppConfig.ws().toString(),
+        headers: Api.instance.authHeaders,
+      ).timeout(const Duration(seconds: 15));
+      if (session != _session ||
+          !_foreground ||
+          phase != AppPhase.live ||
+          Api.instance.token == null) {
         // logged out (or in again), or the app went to the background, while connecting.
         // (No other socket can exist meanwhile: _connecting blocks new attempts.)
         unawaited(ws.close());
@@ -267,7 +331,12 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
       _ws = ws;
       _wsTries = 0;
       scheduleRefresh();
-      _wsSub = ws.listen(_onSocket, onDone: _socketClosed, onError: (Object _) => _socketClosed(), cancelOnError: true);
+      _wsSub = ws.listen(
+        _onSocket,
+        onDone: _socketClosed,
+        onError: (Object _) => _socketClosed(),
+        cancelOnError: true,
+      );
     } on WebSocketException {
       // the server answered but refused the connection: most likely this login ended (opened on
       // another device). The feed request finds out and shows the login screen with the reason.
@@ -290,12 +359,17 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     }
     switch (ev['type']) {
       case 'signed_out':
-        unawaited(logout(reason: errorWords['signed_out_elsewhere'], tellServer: false));
+        unawaited(
+          logout(reason: errorWords['signed_out_elsewhere'], tellServer: false),
+        );
         return;
       case 'message':
         _messages.add(ev);
       case 'ride':
-        notice('🛵 A neighbor just shared a trip going your way. Open Bike → Segmented ride.', go: 'bike:seg');
+        notice(
+          '🛵 A neighbor just shared a trip going your way. Open Bike → Segmented ride.',
+          go: 'bike:seg',
+        );
         _rides.add(null);
     }
     scheduleRefresh();
@@ -305,11 +379,16 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(_wsSub?.cancel());
     _wsSub = null;
     _ws = null;
-    if (phase != AppPhase.live || Api.instance.token == null || !_foreground) return;
+    if (phase != AppPhase.live || Api.instance.token == null || !_foreground) {
+      return;
+    }
     _wsRetry?.cancel();
     final secs = (1 << _wsTries.clamp(0, 5)).clamp(1, 30);
     _wsTries++;
-    _wsRetry = Timer(Duration(seconds: secs), () => unawaited(_connectSocket()));
+    _wsRetry = Timer(
+      Duration(seconds: secs),
+      () => unawaited(_connectSocket()),
+    );
   }
 
   void _closeSocket() {
@@ -330,7 +409,8 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
         unawaited(refresh());
         unawaited(_connectSocket());
       }
-    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
       _foreground = false;
       _closeSocket(); // save battery; the feed reloads when the app opens again
     }
@@ -351,15 +431,26 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   String nameOf(String? id) {
     if (id == null) return 'Neighbor';
     if (isAdminId(id)) return config.adminName;
-    final n = id == me.id ? (me.nick.isEmpty ? 'You' : me.nick) : (people[id]?.nick.isNotEmpty == true ? people[id]!.nick : 'Neighbor');
-    return id != me.id && n.toLowerCase() == config.adminName.toLowerCase() ? '$n (member)' : n;
+    final n = id == me.id
+        ? (me.nick.isEmpty ? 'You' : me.nick)
+        : (people[id]?.nick.isNotEmpty == true ? people[id]!.nick : 'Neighbor');
+    return id != me.id && n.toLowerCase() == config.adminName.toLowerCase()
+        ? '$n (member)'
+        : n;
   }
 
-  bool reservedName(String n) => !me.isAdmin && (n.toLowerCase() == config.adminName.toLowerCase() || RegExp(r'\badmin\b', caseSensitive: false).hasMatch(n));
+  bool reservedName(String n) =>
+      !me.isAdmin &&
+      (n.toLowerCase() == config.adminName.toLowerCase() ||
+          RegExp(r'\badmin\b', caseSensitive: false).hasMatch(n));
 
-  double distTo(Post p) => me.hasLocation ? kmBetween(me.lat!, me.lng!, p.lat, p.lng) : 99;
+  double distTo(Post p) =>
+      me.hasLocation ? kmBetween(me.lat!, me.lng!, p.lat, p.lng) : 99;
 
-  double? distToPoint(double? lat, double? lng) => (me.hasLocation && lat != null && lng != null) ? kmBetween(me.lat!, me.lng!, lat, lng) : null;
+  double? distToPoint(double? lat, double? lng) =>
+      (me.hasLocation && lat != null && lng != null)
+      ? kmBetween(me.lat!, me.lng!, lat, lng)
+      : null;
 
   bool expired(Post p) {
     if (p.expiresAt > 0) return nowMs > p.expiresAt;
@@ -370,18 +461,27 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   String timeLeft(Post p) => timeLeftText(p.expiresAt, nowMs);
 
   /// Finished deals stay on the lists for 2 hours, then live only in Order history.
-  int doneAt(Post p) => (p.pay?.state == 'confirmed' && p.pay!.at > 0) ? p.pay!.at : (p.dealAt > 0 ? p.dealAt : p.at);
-  bool recentDone(Post p) => p.status == 'done' && DateTime.now().millisecondsSinceEpoch - doneAt(p) < 2 * 3600e3;
+  int doneAt(Post p) => (p.pay?.state == 'confirmed' && p.pay!.at > 0)
+      ? p.pay!.at
+      : (p.dealAt > 0 ? p.dealAt : p.at);
+  bool recentDone(Post p) =>
+      p.status == 'done' &&
+      DateTime.now().millisecondsSinceEpoch - doneAt(p) < 2 * 3600e3;
 
   /// Other people's posts near me that I can act on (or deals where I'm the helper).
   List<Post> visibleOthers([String? kind]) {
     final out = posts.values.where((p) {
       if (kind != null && p.kind != kind) return false;
-      if (p.seg != null || p.by == me.id || distTo(p) > AppConfig.radiusKm) return false;
-      if (p.status == 'open' && !expired(p)) return true;
-      return p.helper == me.id && p.kind != 'sell' && (p.status == 'accepted' || recentDone(p));
-    }).toList()
-      ..sort((a, b) => b.at.compareTo(a.at));
+      if (p.seg != null || p.by == me.id) {
+        return false;
+      }
+      if (p.status == 'open' && !expired(p)) {
+        return distTo(p) <= AppConfig.radiusKm;
+      }
+      return p.helper == me.id &&
+          p.kind != 'sell' &&
+          (p.status == 'accepted' || recentDone(p));
+    }).toList()..sort((a, b) => b.at.compareTo(a.at));
     return out;
   }
 
@@ -389,12 +489,13 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   List<Post> myPosts(String kind) {
     final out = posts.values.where((p) {
       if (p.kind != kind || p.status == 'closed') return false;
-      final mine = p.by == me.id || (kind == 'sell' && p.helper == me.id && p.status != 'open');
+      final mine =
+          p.by == me.id ||
+          (kind == 'sell' && p.helper == me.id && p.status != 'open');
       if (!mine) return false;
       if (p.status == 'done' && !recentDone(p)) return false;
       return !(p.status == 'open' && expired(p) && p.isRequest);
-    }).toList()
-      ..sort((a, b) => b.at.compareTo(a.at));
+    }).toList()..sort((a, b) => b.at.compareTo(a.at));
     return out;
   }
 
@@ -406,7 +507,8 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   // ------------------------------------------------------------ chat unread counts
 
   /// Conversation key: "postId|helperId".
-  static String threadKey(String postId, String helperId) => '$postId|$helperId';
+  static String threadKey(String postId, String helperId) =>
+      '$postId|$helperId';
 
   Map<String, int> get _seen => Prefs.instance.intMap('seenThreads');
 
@@ -424,13 +526,18 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// All my conversations, newest first.
-  List<({Post post, String helper, ThreadSummary last, bool unread})> conversations() {
+  List<({Post post, String helper, ThreadSummary last, bool unread})>
+  conversations() {
     final seen = _seen;
-    final out = <({Post post, String helper, ThreadSummary last, bool unread})>[];
+    final out =
+        <({Post post, String helper, ThreadSummary last, bool unread})>[];
     for (final p in posts.values) {
       p.threads.forEach((h, t) {
         if (p.by != me.id && h != me.id) return;
-        final unread = t.by.isNotEmpty && t.by != me.id && t.at > (seen[threadKey(p.id, h)] ?? 0);
+        final unread =
+            t.by.isNotEmpty &&
+            t.by != me.id &&
+            t.at > (seen[threadKey(p.id, h)] ?? 0);
         out.add((post: p, helper: h, last: t, unread: unread));
       });
     }
@@ -454,36 +561,72 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
 
     for (final p in next.values) {
       if (msg != null) break;
-      if (p.isOrder && p.helper == myId && p.status == 'accepted' && !prev.containsKey(p.id)) {
-        say('🍲 New order from ${nameOf(p.by)}: ${p.title} · ${inr(p.price)}. See Food → Sell your food.', 'food:sell');
+      if (p.isOrder &&
+          p.helper == myId &&
+          p.status == 'accepted' &&
+          !prev.containsKey(p.id)) {
+        say(
+          '🍲 New order from ${nameOf(p.by)}: ${p.title} · ${inr(p.price)}. See Food → Sell your food.',
+          'food:sell',
+        );
       }
     }
     for (final o in prev.values) {
       if (msg != null) break;
-      if (o.isOrder && o.status == 'accepted' && !next.containsKey(o.id) && (o.helper == myId || o.by == myId)) say('Order cancelled: ${o.title}', 'food');
+      if (o.isOrder &&
+          o.status == 'accepted' &&
+          !next.containsKey(o.id) &&
+          (o.helper == myId || o.by == myId)) {
+        say('Order cancelled: ${o.title}', 'food');
+      }
     }
     for (final p in next.values) {
       if (msg != null) break;
       final s = p.seg;
-      if (s != null && p.status == 'open' && p.invite == myId && !prev.containsKey(p.id)) {
+      if (s != null &&
+          p.status == 'open' &&
+          p.invite == myId &&
+          !prev.containsKey(p.id)) {
         say(
-            s.offeredBy.isNotEmpty
-                ? '🛵 ${nameOf(s.driver)} can take you to ${p.toName} at ${clock(s.pickAt)}. Accept in Bike → Segmented ride.'
-                : '🙋 ${nameOf(p.by)} wants to ride with you at ${clock(s.pickAt)}. Answer in Bike → Segmented ride.',
-            'bike:seg');
+          s.offeredBy.isNotEmpty
+              ? '🛵 ${nameOf(s.driver)} can take you to ${p.toName} at ${clock(s.pickAt)}. Accept in Bike → Segmented ride.'
+              : '🙋 ${nameOf(p.by)} wants to ride with you at ${clock(s.pickAt)}. Answer in Bike → Segmented ride.',
+          'bike:seg',
+        );
       }
       final o = prev[p.id];
-      if (s != null && o != null && o.status == 'open' && p.status == 'accepted' && p.by == myId) {
-        say('✅ ${nameOf(p.helper)} confirmed part ${s.i + 1} of your journey.', 'bike:seg');
+      if (s != null &&
+          o != null &&
+          o.status == 'open' &&
+          p.status == 'accepted' &&
+          p.by == myId) {
+        say(
+          '✅ ${nameOf(p.helper)} confirmed part ${s.i + 1} of your journey.',
+          'bike:seg',
+        );
       }
     }
     for (final o in prev.values) {
       if (msg != null) break;
-      if (o.seg != null && o.by == myId && o.status == 'open' && !next.containsKey(o.id) && !expiredRecent.contains(o.id)) {
-        say("A rider couldn't take part of your journey. Search again in Segmented ride.", 'bike:seg');
+      if (o.seg != null &&
+          o.by == myId &&
+          o.status == 'open' &&
+          !next.containsKey(o.id) &&
+          !expiredRecent.contains(o.id)) {
+        say(
+          "A rider couldn't take part of your journey. Search again in Segmented ride.",
+          'bike:seg',
+        );
       }
-      if (o.isRequest && o.seg == null && o.by == myId && o.status == 'open' && !next.containsKey(o.id) && expiredRecent.contains(o.id)) {
-        say('⏱ Nobody took your ${kindInfo[o.kind]!.short.toLowerCase()} request "${o.headline}" in time. It\'s saved in Order history, where you can post it again.');
+      if (o.isRequest &&
+          o.seg == null &&
+          o.by == myId &&
+          o.status == 'open' &&
+          !next.containsKey(o.id) &&
+          expiredRecent.contains(o.id)) {
+        say(
+          '⏱ Nobody took your ${kindInfo[o.kind]!.short.toLowerCase()} request "${o.headline}" in time. It\'s saved in Order history, where you can post it again.',
+        );
       }
     }
     final saved = Prefs.instance.stringSet('savedItems');
@@ -492,33 +635,74 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
       final o = prev[p.id];
       if (o == null) continue;
       if (p.kind == 'sell' && p.by == myId && p.status == 'open') {
-        final fresh = p.offers.keys.where((h) => o.offers[h] == null || o.offers[h]!.price != p.offers[h]!.price).toList();
+        final fresh = p.offers.keys
+            .where(
+              (h) =>
+                  o.offers[h] == null ||
+                  o.offers[h]!.price != p.offers[h]!.price,
+            )
+            .toList();
         if (fresh.isNotEmpty) {
           final h = fresh.first;
-          say('🙋 ${nameOf(h)} offered ${p.price == 0 ? 'to take' : '${inr(p.offers[h]!.price)} for'} "${p.title}". See Marketplace → Sell.', 'sell:sell');
+          say(
+            '🙋 ${nameOf(h)} offered ${p.price == 0 ? 'to take' : '${inr(p.offers[h]!.price)} for'} "${p.title}". See Marketplace → Sell.',
+            'sell:sell',
+          );
           continue;
         }
       }
-      if (p.kind == 'sell' && p.by != myId && p.status == 'open' && p.price < o.price && (p.offers[myId] != null || saved.contains(p.id))) {
-        say('📉 Price drop: "${p.title}" is now ${priceText(p.price)}.', 'sell:buy');
-      } else if (p.kind == 'sell' && p.helper == myId && p.status == 'accepted' && o.helper != myId) {
-        say('🎉 ${nameOf(p.by)} accepted your offer for "${p.title}". Pay from Marketplace → Buy.', 'sell:buy');
+      if (p.kind == 'sell' &&
+          p.by != myId &&
+          p.status == 'open' &&
+          p.price < o.price &&
+          (p.offers[myId] != null || saved.contains(p.id))) {
+        say(
+          '📉 Price drop: "${p.title}" is now ${priceText(p.price)}.',
+          'sell:buy',
+        );
+      } else if (p.kind == 'sell' &&
+          p.helper == myId &&
+          p.status == 'accepted' &&
+          o.helper != myId) {
+        say(
+          '🎉 ${nameOf(p.by)} accepted your offer for "${p.title}". Pay from Marketplace → Buy.',
+          'sell:buy',
+        );
       } else if (p.by == myId && p.status == 'open' && p.kind != 'sell') {
         final fresh = p.offers.keys.where((h) => o.offers[h] == null).toList();
         if (fresh.isNotEmpty) {
           final h = fresh.first;
           say(
-              p.kind == 'food'
-                  ? '${nameOf(h)} offered to cook "${p.title}" for ${inr(p.offers[h]!.price)}. Confirm it at the top of Home.'
-                  : '${nameOf(h)} accepted your ${kindInfo[p.kind]!.short.toLowerCase()} request. Confirm it at the top of Home.',
-              'home');
+            p.kind == 'food'
+                ? '${nameOf(h)} offered to cook "${p.title}" for ${inr(p.offers[h]!.price)}. Confirm it at the top of Home.'
+                : '${nameOf(h)} accepted your ${kindInfo[p.kind]!.short.toLowerCase()} request. Confirm it at the top of Home.',
+            'home',
+          );
         }
-      } else if (p.kind == 'food' && p.by == myId && p.status == 'accepted' && o.status == 'accepted' && p.currentStage != o.currentStage) {
+      } else if (p.kind == 'food' &&
+          p.by == myId &&
+          p.status == 'accepted' &&
+          o.status == 'accepted' &&
+          p.currentStage != o.currentStage) {
         say('Your food: ${stageOf(p.currentStage).label}', 'food');
-      } else if (p.pay?.state == 'confirmed' && o.pay?.state != 'confirmed' && p.payer == myId) {
-        say('✅ Order completed. ${nameOf(p.payee)} confirmed your payment of ${inr(p.pay!.amount)}.');
-      } else if (p.helper == myId && p.status == 'accepted' && o.helper != myId) {
-        say(p.kind == 'food' ? '${nameOf(p.by)} accepted your offer! Tap Update progress as you cook.' : '${nameOf(p.by)} chose you!', p.kind);
+      } else if (p.pay?.state == 'confirmed' &&
+          o.pay?.state != 'confirmed' &&
+          p.payer == myId) {
+        final result = p.kind == 'bike'
+            ? (p.status == 'done' ? 'Ride completed.' : 'Payment confirmed.')
+            : 'Order completed.';
+        say(
+          '✅ $result ${nameOf(p.payee)} confirmed your payment of ${inr(p.pay!.amount)}.',
+        );
+      } else if (p.helper == myId &&
+          p.status == 'accepted' &&
+          o.helper != myId) {
+        say(
+          p.kind == 'food'
+              ? '${nameOf(p.by)} accepted your offer! Tap Update progress as you cook.'
+              : '${nameOf(p.by)} chose you!',
+          p.kind,
+        );
       }
     }
     if (msg != null) notice(msg!, go: go);
