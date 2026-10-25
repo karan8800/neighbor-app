@@ -8,7 +8,7 @@ import (
 
 var ownerPermissions = []string{
 	"view_users", "view_orders", "manage_orders", "manage_users", "view_finance",
-	"manage_finance", "manage_staff", "manage_settings", "view_audit", "view_contacts",
+	"manage_finance", "manage_staff", "manage_settings", "view_audit", "view_contacts", "view_private_files",
 }
 
 func containsIdentity(values []string, value string) bool {

@@ -374,7 +374,13 @@ func (a *App) adminPayments(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	where := ` FROM payments p JOIN posts po ON po.id=p.post_id JOIN users payer ON payer.id=p.payer_id JOIN users payee ON payee.id=p.payee_id LEFT JOIN LATERAL (SELECT order_id,payment_id FROM rzp_orders ro WHERE ro.post_id=p.post_id ORDER BY ro.created_at DESC,ro.order_id DESC LIMIT 1) ro ON true WHERE ($1='' OR strpos(lower(po.public_id||' '||po.title||' '||payer.name||' '||payee.name||' '||p.ref||' '||COALESCE(ro.order_id,'')||' '||COALESCE(ro.payment_id,'')),lower($1))>0) AND ($2='' OR p.state=$2)`
+	// recordOnlinePayment stores the provider payment ID without pay_, capped at 30 characters.
+	where := ` FROM payments p JOIN posts po ON po.id=p.post_id JOIN users payer ON payer.id=p.payer_id JOIN users payee ON payee.id=p.payee_id
+		LEFT JOIN LATERAL (SELECT order_id,payment_id FROM rzp_orders ro
+			WHERE p.method='razorpay' AND ro.post_id=p.post_id AND ro.payer_id=p.payer_id AND ro.payee_id=p.payee_id
+			AND ro.status='paid' AND ro.payment_id<>'' AND p.ref=left(regexp_replace(ro.payment_id,'^pay_',''),30)
+			ORDER BY ro.created_at DESC,ro.order_id DESC LIMIT 1) ro ON true
+		WHERE ($1='' OR strpos(lower(po.public_id||' '||po.title||' '||payer.name||' '||payee.name||' '||p.ref||' '||COALESCE(ro.order_id,'')||' '||COALESCE(ro.payment_id,'')),lower($1))>0) AND ($2='' OR p.state=$2)`
 	var total int
 	if err = a.db.QueryRowContext(r.Context(), `SELECT count(*)`+where, p.Query, state).Scan(&total); err != nil {
 		return err

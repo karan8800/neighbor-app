@@ -1,6 +1,6 @@
 # Admin control centre
 
-Local implementation, 25 October 2026. This document does not certify a live deployment. Independent review found three unresolved defects; see [ADMIN_VALIDATION.md](ADMIN_VALIDATION.md). Do not deploy or enable the new staff scopes until those findings are fixed and retested.
+Local implementation, 25 October 2026. This document does not certify a live deployment. The three findings in the earlier [ADMIN_VALIDATION.md](ADMIN_VALIDATION.md) checkpoint have follow-up fixes for UPI serialization, private-file authorization and payment references. The latest verification/release status is recorded in [HANDOFF.md](HANDOFF.md).
 
 ## Access and owner setup
 
@@ -12,10 +12,12 @@ Set `OWNER_EMAILS` to the existing owner's verified Google login email, or `OWNE
 |---|---|
 | Owner | Full phone/email when supplied, customers, orders, finance, staff, settings, activity |
 | Operations | Masked contacts; customer name/area corrections, pause/unpause, safe order management |
-| Support | Masked customer profiles and read-only orders; intended private-data boundary still needs the review fixes below |
+| Support | Masked customer profiles and read-only orders; no raw UPI in admin order/history responses and no unrelated private-file access |
 | Finance | Ledger, payment references, reconciliation queue, fee-receipt confirmation |
 
-The new admin endpoints check their permissions. Review identified existing shared serialization/file routes that still bypass part of the intended staff restrictions; the matrix is not yet an end-to-end security guarantee. Panel unlock is mandatory, expires after 15 minutes idle, and PIN attempts have a persistent lockout. An optional separate admin PIN does not change the account login PIN. Before that PIN is configured, the recently entered account PIN provides the unlock. PIN reset and staff changes revoke sessions, pending login challenges and push registrations. PIN/OTP/password secrets are never exposed.
+The admin endpoints check their permissions, including UPI serialization through order/history responses. Panel unlock is mandatory, expires after 15 minutes idle, and PIN attempts have a persistent lockout. An optional separate admin PIN does not change the account login PIN. Before that PIN is configured, the recently entered account PIN provides the unlock. PIN reset and staff changes revoke sessions, pending login challenges and push registrations. PIN/OTP/password secrets are never exposed.
+
+Ordinary uploaders, chat/order participants and eligible marketplace buyers retain their existing file access. Only an authenticated Owner with `view_private_files` and an active panel unlock can additionally read unrelated private files; that read is audited before bytes are served. Private responses use `no-store`. Signed external-viewer links carry ordinary file access only, including previously issued links: Owner access to unrelated files stays in the authenticated web panel. Public listing photos retain caching.
 
 ## Daily operations
 
@@ -26,7 +28,7 @@ The new admin endpoints check their permissions. Review identified existing shar
 - Actions require a reason and show confirmation. The change and its audit entry commit together. Full-contact reads and finance views are audited; credentials are excluded from logs.
 - Permanent deletion is disabled. Finished requests can be archived while retaining payment and order records. Paid/pending-payment requests cannot be cancelled, closed or rewritten. Unpaid food cancellation restores stock once through shared customer/admin logic.
 - Admin cancellation of multi-leg journeys is blocked to avoid partial itinerary changes; the passenger/rider uses the existing cancellation flow.
-- Payments show provider references and a separate pending reconciliation queue. This panel does not issue refunds or mark provider problems resolved. Reconcile with the payment provider before implementing a separate verified resolution workflow.
+- Payments show provider references from a paid Razorpay checkout matching the recorded payment's method, post, payer, payee and canonical reference. Unrelated/abandoned checkouts are not displayed as settlements, and full matched provider IDs are searchable. A separate pending reconciliation queue remains read-only. This panel does not issue refunds or mark provider problems resolved.
 
 ## Verification and release
 

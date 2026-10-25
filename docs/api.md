@@ -127,7 +127,10 @@ Clients invalidate old search and reverse-lookup responses immediately after que
 | GET | `/posts/{id}/messages?with=` | | poster (with = helper id) or that helper |
 | POST | `/posts/{id}/messages` | `{with, body}` | same |
 | POST | `/uploads` | raw image body (JPG/PNG/WebP, max 6 MB) | logged in |
-| GET | `/uploads/{id}` | | uploader, and the two people in the order the photo belongs to |
+| GET | `/uploads/{id}` | Optional ordinary signed `k` link | uploader, eligible order/chat/marketplace participant or authenticated public-file viewer; unrelated private reads require an unlocked Owner and are audited |
+| POST | `/uploads/{id}/link` | Empty | Ordinary file access only; returns a 10-minute link for an external viewer. Does not transfer privileged Owner access. |
+
+Private file responses use `Cache-Control: private, no-store`; public listing photos retain immutable caching. MIME, PDF download disposition and audio byte-range support remain unchanged. Old signed links also use ordinary file permissions on each redemption.
 
 ## Ready-food orders
 
@@ -182,7 +185,7 @@ Delivery attempts are durable per device: two-minute leases, up to eight attempt
 
 ## Admin (authenticated staff; recent PIN unlock required)
 
-Permission checks are server-side. Explicit `OWNER_EMAILS` / `OWNER_PHONES` identities receive Owner access; existing admins default to Operations. See [ADMIN_CONTROL_CENTRE.md](ADMIN_CONTROL_CENTRE.md) and the unresolved shared-file/serialization findings in [ADMIN_VALIDATION.md](ADMIN_VALIDATION.md) before release.
+Permission checks are server-side. Explicit `OWNER_EMAILS` / `OWNER_PHONES` identities receive Owner access; existing admins default to Operations. See [ADMIN_CONTROL_CENTRE.md](ADMIN_CONTROL_CENTRE.md) for permissions and [HANDOFF.md](HANDOFF.md) for current release status.
 
 | Method | Path | Body / response |
 |---|---|---|
@@ -205,6 +208,8 @@ Permission checks are server-side. Explicit `OWNER_EMAILS` / `OWNER_PHONES` iden
 | PUT | `/admin/config` | `{adminName,notice,fee,adminUpi,reason}`; Owner only |
 | POST | `/admin/push` | `{title,body,reason}`; Owner only; returns `{people}`; existing broadcast limit |
 
-Default page size 25; accepted range 1–100, non-negative offset; search up to 100 characters. Full contacts in customer profiles are returned only to Owner and access is audited. Other customer-capable staff receive masked profile contacts and cannot search the hidden phone/email values. The order payload still has the UPI disclosure documented in the validation report. JSON responses use Cache-Control:no-store.
+Default page size 25; accepted range 1–100, non-negative offset; search up to 100 characters. Full contacts in customer profiles are returned only to Owner and access is audited. Other customer-capable staff receive masked profile contacts, cannot search the hidden phone/email values, and receive no raw UPI in admin order/history payloads. Ordinary payer-to-payee UPI access and the Finance ledger retain their separate authorized behavior. JSON responses use Cache-Control:no-store.
+
+Payment ledger provider references are included only for a paid Razorpay checkout matching the recorded method, post, payer, payee and canonical payment reference. Cash/direct-UPI payments have empty online checkout references even if a checkout was previously attempted. Searches accept full matched provider order/payment IDs.
 
 Mutation reasons must be 3–300 characters. Audits and mutations are atomic. `delete` returns 409 archive_required. Paid/claimed/unresolved-online orders cannot be cancelled/closed/edited; completed records remain history. Multi-leg admin cancellation returns 409 ride_plan instead of partially changing an itinerary. Changing roles and resetting PINs revoke sessions and pending authentication challenges. Customer contact/payout fields cannot be overwritten through admin edit.
