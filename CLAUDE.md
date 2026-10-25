@@ -129,19 +129,22 @@ To install PostGIS on a fresh Ubuntu VM: `sudo apt-get install -y postgresql pos
 - `main` on GitHub → **Render** builds `server/Dockerfile` (the API + the `web/` folder) and deploys. Migrations
   run at startup. The database is on **Neon** (Postgres + PostGIS).
 - Every PR/push runs **Quality checks**, including the reusable Android workflow. Ordinary APK artifacts
-  are `neighbordoor-android-TEST-ONLY-<run>` and use the public bundled test key. Production candidates
-  require an explicit manual run, private upload-key secrets and release preflight; see `docs/RELEASE_CHECKS.md`.
+  are `neighbordoor-android-TEST-ONLY-<run>` and use the public bundled test key. Main pushes additionally run
+  **Publish Android update**: quality gate, private-signed Android 9+ build, verification and publication.
+  Configure private-key/lineage secrets and pinned certificate first; see `docs/RELEASE_CHECKS.md`.
 - Make **Quality gate** required in the GitHub branch rule before customer rollout. The workflow files do
   not themselves change branch protection, and no remote settings were changed by the local fixes.
-- Sideload updates use the private GitHub release proxy and explicit **Publish Android update** workflow;
-  read `docs/APP_UPDATES.md`. Never put the GitHub token in an APK. The existing 1.2.1 APK uses the bundled
-  public test certificate; customer rollout requires a signing migration, not bypassing production checks.
+- Sideload updates use the private GitHub release proxy and automatic **Publish Android update** workflow;
+  read `docs/APP_UPDATES.md`. Never put the GitHub token in an APK. Existing TEST-ONLY installs need one
+  manual Android 9+ installation of the private-signed lineage APK without uninstalling. Keep the private
+  key and lineage stable for subsequent Update Now installations. Publication can also be retried manually.
 - Work on a branch, open a PR, and tell Karan in simple steps how to merge it (GitHub → Pull requests → the PR →
   **Merge pull request** → **Confirm merge**). After the merge, Render deploys by itself in about 3–5 minutes.
 - Pushes that change `.github/workflows/*` need GitHub's `workflow` permission. If a push is refused for
   that, tell Karan; don't work around it.
-- Bump `mobile/pubspec.yaml` `version:` (for example `1.1.0+2` → `1.2.0+3`) when the app changes, so the new APK
-  installs over the old one.
+- Update the visible `mobile/pubspec.yaml` version when appropriate. Automatic releases override the Android
+  version code with `1000 + GITHUB_RUN_NUMBER`, stable across retries. Do not distribute manual builds with
+  version codes ahead of that sequence; package/signing identity must remain unchanged.
 
 ## Before you say "done"
 

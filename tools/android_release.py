@@ -13,14 +13,26 @@ def require(value, message):
         raise ValueError(message)
 
 
-def make_manifest(*, apk, badging, signers, version, expected_certificate, notes):
+def valid_build_number(value):
+    require(isinstance(value, str) and re.fullmatch(r'[1-9][0-9]{0,9}', value)
+            and int(value) <= 2100000000, 'Build number must be between 1 and 2100000000.')
+    return value
+
+
+def automatic_build_number(run_number):
+    # GITHUB_RUN_NUMBER stays the same when retrying a workflow; run_attempt does not.
+    return valid_build_number(str(1000 + int(valid_build_number(run_number))))
+
+
+def make_manifest(*, apk, badging, signers, version, expected_certificate, notes, build_number=None):
     package = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'", badging, re.M)
     sdk = re.search(r"^sdkVersion:'([0-9]+)'", badging, re.M)
     source_version = re.fullmatch(r'([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)', version)
     certificates = re.findall(r'^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]{64})$', signers, re.M)
     require(package and sdk and source_version, 'APK/version metadata is incomplete.')
     require(package[1] == 'com.aitainment.neighbor', 'APK belongs to a different application.')
-    require(package[2] == source_version[2] and package[3] == source_version[1], 'APK version does not match this source commit.')
+    expected_build = source_version[2] if build_number is None else valid_build_number(build_number)
+    require(package[2] == expected_build and package[3] == source_version[1], 'APK version does not match this source commit/build number.')
     require(0 < int(package[2]) <= 2100000000 and 24 <= int(sdk[1]) <= 100, 'Invalid Android version or minimum SDK.')
     require(re.fullmatch(r'[0-9a-f]{64}', expected_certificate), 'Set NEIGHBOR_RELEASE_CERT_SHA256 to the existing app signing certificate (lowercase, no colons).')
     require(len(certificates) == 1 and certificates[0].lower() == expected_certificate, 'APK certificate does not match the established release identity.')
@@ -54,6 +66,7 @@ def main():
     parser.add_argument('--expected-certificate', required=True)
     parser.add_argument('--notes-file', type=Path, required=True)
     parser.add_argument('--previous', type=Path)
+    parser.add_argument('--build-number', help='Verified CI build number override; version name still comes from pubspec.')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
@@ -62,7 +75,8 @@ def main():
         signers = subprocess.check_output([args.apksigner, 'verify', '--verbose', '--print-certs', str(args.apk)], text=True, timeout=120)
         badging = subprocess.check_output([args.aapt, 'dump', 'badging', str(args.apk)], text=True, timeout=60)
         manifest = make_manifest(apk=args.apk, badging=badging, signers=signers, version=version,
-                                 expected_certificate=args.expected_certificate, notes=args.notes_file.read_text(encoding='utf-8'))
+                                 expected_certificate=args.expected_certificate, notes=args.notes_file.read_text(encoding='utf-8'),
+                                 build_number=args.build_number)
         if args.previous:
             check_previous(manifest, json.loads(args.previous.read_text(encoding='utf-8')))
         args.output.write_bytes(encode_manifest(manifest))

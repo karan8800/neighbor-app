@@ -1,4 +1,4 @@
-# Called by Quality checks for every change. Manual production mode builds an
+# Called by Quality checks for every change. Production mode builds an
 # artifact only; it does not publish to the Play Store or deploy the backend.
 name: NeighborDoor Android checks
 
@@ -11,6 +11,9 @@ on:
       require_push:
         type: boolean
         default: false
+      build_number:
+        type: string
+        default: ''
     secrets:
       NEIGHBOR_UPLOAD_KEYSTORE_BASE64:
         required: false
@@ -19,6 +22,8 @@ on:
       NEIGHBOR_UPLOAD_KEY_ALIAS:
         required: false
       NEIGHBOR_UPLOAD_KEY_PASSWORD:
+        required: false
+      NEIGHBOR_SIGNING_LINEAGE_BASE64:
         required: false
   workflow_dispatch:
     inputs:
@@ -30,6 +35,10 @@ on:
         description: Require valid Android Firebase configuration in this build
         type: boolean
         default: false
+      build_number:
+        description: Optional increasing Android build number
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -45,6 +54,8 @@ jobs:
     env:
       NEIGHBOR_BUILD_MODE: ${{ inputs.production && 'production' || 'test' }}
       NEIGHBOR_API_BASE: ${{ vars.NEIGHBOR_API_BASE || 'https://neighbor-app.onrender.com' }}
+      NEIGHBOR_RELEASE_CERT_SHA256: ${{ vars.NEIGHBOR_RELEASE_CERT_SHA256 }}
+      ANDROID_BUILD_NUMBER: ${{ inputs.build_number }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,19 +76,23 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Prepare private signing key for explicitly requested production build
+      - name: Prepare private signing key and established signing lineage
         if: env.NEIGHBOR_BUILD_MODE == 'production'
         env:
           UPLOAD_KEY_BASE64: ${{ secrets.NEIGHBOR_UPLOAD_KEYSTORE_BASE64 }}
+          LINEAGE_BASE64: ${{ secrets.NEIGHBOR_SIGNING_LINEAGE_BASE64 }}
           PRODUCTION_API_BASE: ${{ vars.NEIGHBOR_API_BASE }}
         shell: bash
         run: |
           set -euo pipefail
           test -n "$UPLOAD_KEY_BASE64" || { echo 'Missing NEIGHBOR_UPLOAD_KEYSTORE_BASE64 secret.'; exit 1; }
+          test -n "$LINEAGE_BASE64" || { echo 'Missing NEIGHBOR_SIGNING_LINEAGE_BASE64 secret.'; exit 1; }
           test -n "$PRODUCTION_API_BASE" || { echo 'Set the NEIGHBOR_API_BASE repository variable explicitly for a production build.'; exit 1; }
           umask 077
           printf '%s' "$UPLOAD_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/neighbor-upload-keystore"
+          printf '%s' "$LINEAGE_BASE64" | base64 --decode > "$RUNNER_TEMP/neighbor-signing-lineage"
           echo "NEIGHBOR_UPLOAD_KEYSTORE=$RUNNER_TEMP/neighbor-upload-keystore" >> "$GITHUB_ENV"
+          echo "NEIGHBOR_SIGNING_LINEAGE=$RUNNER_TEMP/neighbor-signing-lineage" >> "$GITHUB_ENV"
 
       - name: Validate Android build configuration
         env:
@@ -112,7 +127,29 @@ jobs:
           NEIGHBOR_UPLOAD_STORE_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_STORE_PASSWORD }}
           NEIGHBOR_UPLOAD_KEY_ALIAS: ${{ secrets.NEIGHBOR_UPLOAD_KEY_ALIAS }}
           NEIGHBOR_UPLOAD_KEY_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_KEY_PASSWORD }}
-        run: flutter build apk --release --no-pub --dart-define=API_BASE="$NEIGHBOR_API_BASE"
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--release --no-pub --dart-define="API_BASE=$NEIGHBOR_API_BASE")
+          if [ -n "$ANDROID_BUILD_NUMBER" ]; then
+            python3 -c 'import os; v=os.environ["ANDROID_BUILD_NUMBER"]; assert v.isascii() and v.isdecimal() and 0 < int(v) <= 2100000000, "Invalid Android build number"'
+            args+=(--build-number "$ANDROID_BUILD_NUMBER")
+          fi
+          flutter build apk "${args[@]}"
+
+      - name: Apply and verify private Android signing migration
+        if: env.NEIGHBOR_BUILD_MODE == 'production'
+        env:
+          NEIGHBOR_UPLOAD_STORE_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_STORE_PASSWORD }}
+          NEIGHBOR_UPLOAD_KEY_ALIAS: ${{ secrets.NEIGHBOR_UPLOAD_KEY_ALIAS }}
+          NEIGHBOR_UPLOAD_KEY_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          args=(--apk mobile/build/app/outputs/flutter-apk/app-release.apk --apksigner "$ANDROID_HOME/build-tools/36.0.0/apksigner" --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt")
+          if [ -n "$ANDROID_BUILD_NUMBER" ]; then args+=(--build-number "$ANDROID_BUILD_NUMBER"); fi
+          python3 tools/sign_android_release.py "${args[@]}"
 
       - name: Record artifact checksum and build purpose
         working-directory: mobile
@@ -149,4 +186,4 @@ jobs:
       - name: Remove temporary upload key
         if: always()
         shell: bash
-        run: rm -f -- "$RUNNER_TEMP/neighbor-upload-keystore"
+        run: rm -f -- "$RUNNER_TEMP/neighbor-upload-keystore" "$RUNNER_TEMP/neighbor-signing-lineage"
