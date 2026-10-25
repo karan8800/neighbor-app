@@ -336,48 +336,9 @@ func (a *App) cancelOrder(w http.ResponseWriter, r *http.Request) error {
 	if o.Extra.FromDish == "" || (o.UserID != u.ID && (!o.HelperID.Valid || o.HelperID.Int64 != u.ID)) {
 		return errNotFound
 	}
-	if o.Status != "accepted" {
-		return conflict("state", "This order can't be cancelled now.")
-	}
-	if pending, err := hasOnlinePaymentReview(ctx, tx, o.ID); err != nil {
+	dish, err := cancelFoodOrderTx(ctx, tx, o)
+	if err != nil {
 		return err
-	} else if pending {
-		return errPaymentReview
-	}
-	var payState sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT state FROM payments WHERE post_id = $1`, o.ID).Scan(&payState); err != nil && err != sql.ErrNoRows {
-		return err
-	}
-	if payState.Valid && payState.String != "notreceived" {
-		return conflict("paid", "A payment is recorded on this order. Sort it out in chat first.")
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE posts SET status = 'closed', updated_at = now() WHERE id = $1`, o.ID); err != nil {
-		return err
-	}
-	var dishID sql.NullInt64
-	_ = tx.QueryRowContext(ctx, `SELECT from_dish FROM posts WHERE id = $1`, o.ID).Scan(&dishID)
-	var dishPub string
-	if dishID.Valid {
-		if d, derr := loadPostByID(ctx, tx, dishID.Int64); derr == nil && d.Status == "open" {
-			items := d.Extra.Items
-			for _, oi := range o.Extra.Items {
-				for i := range items {
-					if items[i].Name == oi.Name {
-						items[i].Left += oi.Qty
-						if items[i].Left > dishMaxQty {
-							items[i].Left = dishMaxQty
-						}
-						break
-					}
-				}
-			}
-			ex := d.Extra
-			ex.Items = items
-			if _, err := tx.ExecContext(ctx, `UPDATE posts SET extra = $2, updated_at = now() WHERE id = $1`, d.ID, jsonb(ex)); err != nil {
-				return err
-			}
-			dishPub = d.PublicID
-		}
 	}
 	who := "the buyer"
 	if o.HelperID.Valid && o.HelperID.Int64 == u.ID {
@@ -392,8 +353,56 @@ func (a *App) cancelOrder(w http.ResponseWriter, r *http.Request) error {
 	}
 	bg := context.WithoutCancel(ctx)
 	a.changed(bg, o.ID, o.PublicID, false)
-	if dishPub != "" {
-		a.changed(bg, dishID.Int64, dishPub, true)
+	if dish != nil {
+		a.changed(bg, dish.ID, dish.PublicID, true)
 	}
 	return ok(w, nil)
+}
+
+// cancelFoodOrderTx is shared by the customer and admin cancellation paths.
+// Callers must lock the order first. Its status makes retries restore stock once;
+// the listing row lock serializes stock changes with other orders/cancellations.
+func cancelFoodOrderTx(ctx context.Context, tx *sql.Tx, o *postRow) (*postRow, error) {
+	if o.Extra.FromDish == "" {
+		return nil, badRequest("This request is not an order from a food listing.")
+	}
+	if o.Status != "accepted" {
+		return nil, conflict("state", "This order can't be cancelled now.")
+	}
+	if err := requireUnpaidCancellation(ctx, tx, o.ID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE posts SET status = 'closed', updated_at = now() WHERE id = $1`, o.ID); err != nil {
+		return nil, err
+	}
+	var dishID sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT from_dish FROM posts WHERE id = $1`, o.ID).Scan(&dishID); err != nil {
+		return nil, err
+	}
+	if !dishID.Valid {
+		return nil, nil // a legacy listing may have been removed before archival existed
+	}
+	d, err := loadPostByID(ctx, tx, dishID.Int64)
+	if err != nil {
+		return nil, err
+	}
+	if d.Status != "open" {
+		return nil, nil
+	}
+	ex := d.Extra
+	for _, oi := range o.Extra.Items {
+		for i := range ex.Items {
+			if ex.Items[i].Name == oi.Name {
+				ex.Items[i].Left += oi.Qty
+				if ex.Items[i].Left > dishMaxQty {
+					ex.Items[i].Left = dishMaxQty
+				}
+				break
+			}
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE posts SET extra = $2, updated_at = now() WHERE id = $1`, d.ID, jsonb(ex)); err != nil {
+		return nil, err
+	}
+	return d, nil
 }

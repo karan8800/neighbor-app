@@ -31,19 +31,21 @@ const (
 )
 
 type user struct {
-	ID       int64
-	PublicID string
-	Phone    string
-	Name     string
-	Area     string
-	Lat, Lng sql.NullFloat64
-	UPI      string
-	Role     string
-	Paused   bool
-	PinSet   bool
-	Email    string
-	Google   bool
-	Nearby   nearbyState
+	ID          int64
+	PublicID    string
+	Phone       string
+	Name        string
+	Area        string
+	Lat, Lng    sql.NullFloat64
+	UPI         string
+	Role        string
+	AdminScope  string
+	Paused      bool
+	PinSet      bool
+	AdminPinSet bool
+	Email       string
+	Google      bool
+	Nearby      nearbyState
 }
 
 func (u *user) isAdmin() bool { return u != nil && u.Role == "admin" }
@@ -136,6 +138,9 @@ func (a *App) sendOTP(w http.ResponseWriter, r *http.Request) error {
 
 // isAdminPhone reports whether this number logs in as an admin (from ADMIN_PHONES or made admin later).
 func (a *App) isAdminPhone(ctx context.Context, phone string) bool {
+	if containsIdentity(a.cfg.OwnerPhones, phone) {
+		return true
+	}
 	for _, p := range a.cfg.AdminPhones {
 		if p == phone {
 			return true
@@ -196,6 +201,10 @@ func (a *App) verifyOTP(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	role := "user"
+	owner := containsIdentity(a.cfg.OwnerPhones, phone)
+	if owner {
+		role = "admin"
+	}
 	for _, p := range a.cfg.AdminPhones {
 		if p == phone {
 			role = "admin"
@@ -205,8 +214,8 @@ func (a *App) verifyOTP(w http.ResponseWriter, r *http.Request) error {
 	var isNew bool
 	err = tx.QueryRowContext(ctx, `
 		INSERT INTO users (public_id, phone, role) VALUES ($1, $2, $3)
-		ON CONFLICT (phone) DO UPDATE SET role = CASE WHEN $3 = 'admin' THEN 'admin' ELSE users.role END, updated_at = now()
-		RETURNING id, (xmax = 0)`, newPublicID('u'), phone, role).Scan(&uid, &isNew)
+		ON CONFLICT (phone) DO UPDATE SET role = CASE WHEN $3 = 'admin' AND (NOT users.admin_access_revoked OR $4) THEN 'admin' ELSE users.role END, updated_at = now()
+		RETURNING id, (xmax = 0)`, newPublicID('u'), phone, role, owner).Scan(&uid, &isNew)
 	if err != nil {
 		return err
 	}
@@ -251,11 +260,11 @@ func (a *App) loadSession(next http.Handler) http.Handler {
 		var unlocked, revoked sql.NullTime
 		err := a.queryRow(r.Context(), `
 			SELECT u.id, u.public_id, COALESCE(u.phone, ''), u.name, u.area, ST_Y(u.loc::geometry), ST_X(u.loc::geometry), u.upi, u.role, u.paused, u.pin_hash <> '', s.admin_unlocked_until,
-			       COALESCE(u.email, ''), u.google_sub IS NOT NULL, s.revoked_at,
+			       COALESCE(u.email, ''), u.google_sub IS NOT NULL, s.revoked_at, u.admin_scope, u.admin_pin_hash <> '',
 			       s.nearby_mode, s.nearby_revision, s.nearby_area, ST_Y(s.nearby_loc::geometry), ST_X(s.nearby_loc::geometry), s.nearby_observed_at, s.nearby_updated_at
 			FROM sessions s JOIN users u ON u.id = s.user_id
 			WHERE s.token_hash = $1 AND s.expires_at > now()`, th).
-			Scan(&u.ID, &u.PublicID, &u.Phone, &u.Name, &u.Area, &u.Lat, &u.Lng, &u.UPI, &u.Role, &u.Paused, &u.PinSet, &unlocked, &u.Email, &u.Google, &revoked,
+			Scan(&u.ID, &u.PublicID, &u.Phone, &u.Name, &u.Area, &u.Lat, &u.Lng, &u.UPI, &u.Role, &u.Paused, &u.PinSet, &unlocked, &u.Email, &u.Google, &revoked, &u.AdminScope, &u.AdminPinSet,
 				&u.Nearby.Mode, &u.Nearby.Revision, &u.Nearby.Area, &u.Nearby.Lat, &u.Nearby.Lng, &u.Nearby.ObservedAt, &u.Nearby.UpdatedAt)
 		if err != nil {
 			if !errors.Is(err, sql.ErrNoRows) {
@@ -305,19 +314,26 @@ func (a *App) requireAdmin(next http.Handler) http.Handler {
 	})
 }
 
-// requireAdminUnlocked: if the admin set a PIN, admin actions need a recent unlock on this session.
+// Admin data and actions always need a recent verified PIN on this session.
 // Each admin request slides the 15-minute window.
 func (a *App) requireAdminUnlocked(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, s := currentUser(r), currentSession(r)
-		if u.PinSet {
-			if !s.AdminUnlocked {
-				h(func(http.ResponseWriter, *http.Request) error {
-					return errf(http.StatusLocked, "admin_locked", "Unlock the admin panel with your PIN.")
-				})(w, r)
-				return
-			}
-			_, _ = a.db.ExecContext(r.Context(), `UPDATE sessions SET admin_unlocked_until = $2 WHERE token_hash = $1`, s.TokenHash, time.Now().Add(adminUnlockIdle))
+		if u == nil || s == nil || (!u.PinSet && !u.AdminPinSet) || !s.AdminUnlocked {
+			h(func(http.ResponseWriter, *http.Request) error {
+				return errf(http.StatusLocked, "admin_locked", "Unlock the admin panel with your PIN.")
+			})(w, r)
+			return
+		}
+		result, err := a.db.ExecContext(r.Context(), `UPDATE sessions SET admin_unlocked_until = $2 WHERE token_hash = $1
+			AND revoked_at IS NULL AND expires_at>now() AND admin_unlocked_until>now()`, s.TokenHash, time.Now().Add(adminUnlockIdle))
+		if err != nil {
+			h(func(http.ResponseWriter, *http.Request) error { return err })(w, r)
+			return
+		}
+		if count, err := result.RowsAffected(); err != nil || count != 1 {
+			h(func(http.ResponseWriter, *http.Request) error { return errUnauthorized })(w, r)
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -378,7 +394,9 @@ func normRecovery(c string) string {
 }
 
 func (a *App) pinStatus(w http.ResponseWriter, r *http.Request) error {
-	return ok(w, map[string]any{"pinSet": currentUser(r).PinSet, "unlocked": !currentUser(r).PinSet || currentSession(r).AdminUnlocked})
+	u, s := currentUser(r), currentSession(r)
+	return ok(w, map[string]any{"pinSet": u.PinSet || u.AdminPinSet, "dedicatedPinSet": u.AdminPinSet,
+		"unlocked": (u.PinSet || u.AdminPinSet) && s != nil && s.AdminUnlocked})
 }
 
 func (a *App) pinUnlock(w http.ResponseWriter, r *http.Request) error {
@@ -393,25 +411,71 @@ func (a *App) pinUnlock(w http.ResponseWriter, r *http.Request) error {
 	if !a.rl.allow(fmt.Sprintf("pin:%d", u.ID), 5, 1) {
 		return errf(http.StatusTooManyRequests, "pin_locked", "Too many tries. Wait a few minutes and try again.")
 	}
-	var pinHash, recHash string
-	if err := a.db.QueryRowContext(r.Context(), `SELECT pin_hash, recovery_hash FROM users WHERE id = $1`, u.ID).Scan(&pinHash, &recHash); err != nil {
+	ctx := r.Context()
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	if pinHash == "" {
-		return ok(w, map[string]any{"ok": true, "unlocked": true})
+	defer tx.Rollback()
+	var pinHash, loginHash, recHash, role string
+	var fails int
+	var locked sql.NullTime
+	if err := tx.QueryRowContext(ctx, `SELECT admin_pin_hash, pin_hash, admin_recovery_hash, admin_pin_fails, admin_pin_locked_until, role
+		FROM users WHERE id=$1 FOR UPDATE`, u.ID).Scan(&pinHash, &loginHash, &recHash, &fails, &locked, &role); err != nil {
+		return err
 	}
-	switch {
-	case in.Pin != "" && checkSecret(pinHash, in.Pin):
-	case in.Recovery != "" && checkSecret(recHash, normRecovery(in.Recovery)):
-		// recovery code clears the PIN so a new one can be set
-		if _, err := a.db.ExecContext(r.Context(), `UPDATE users SET pin_hash = '', recovery_hash = '' WHERE id = $1`, u.ID); err != nil {
+	if role != "admin" {
+		return errForbidden
+	}
+	if locked.Valid && locked.Time.After(time.Now()) {
+		return errf(http.StatusTooManyRequests, "pin_locked", "Too many tries. Wait 15 minutes before trying again.")
+	}
+	if pinHash == "" {
+		pinHash = loginHash
+	}
+	if pinHash == "" {
+		return errf(http.StatusLocked, "admin_pin_required", "Log out and sign in to create your account PIN before opening admin.")
+	}
+	recovered := in.Recovery != "" && recHash != "" && checkSecret(recHash, normRecovery(in.Recovery))
+	if !recovered && (in.Pin == "" || !checkSecret(pinHash, in.Pin)) {
+		fails++
+		var lockUntil any
+		if fails >= pinMaxFails {
+			fails, lockUntil = 0, time.Now().Add(pinLockFor)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET admin_pin_fails=$2, admin_pin_locked_until=$3 WHERE id=$1`, u.ID, fails, lockUntil); err != nil {
 			return err
 		}
-		a.audit(r, "admin.pin_recovered", u.PublicID, nil)
-	default:
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		if lockUntil != nil {
+			return errf(http.StatusTooManyRequests, "pin_locked", "Too many tries. Wait 15 minutes before trying again.")
+		}
 		return badRequest("That PIN or code is wrong.")
 	}
-	if _, err := a.db.ExecContext(r.Context(), `UPDATE sessions SET admin_unlocked_until = $2 WHERE token_hash = $1`, s.TokenHash, time.Now().Add(adminUnlockIdle)); err != nil {
+	if recovered {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET admin_pin_hash='', admin_recovery_hash='', updated_at=now() WHERE id=$1`, u.ID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE sessions SET admin_unlocked_until=NULL WHERE user_id=$1`, u.ID); err != nil {
+			return err
+		}
+		if err := a.auditTx(r, tx, "admin.pin_recovered", u.PublicID, nil); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET admin_pin_fails=0, admin_pin_locked_until=NULL WHERE id=$1`, u.ID); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE sessions SET admin_unlocked_until=$2 WHERE token_hash=$1 AND user_id=$3 AND revoked_at IS NULL AND expires_at>now()`, s.TokenHash, time.Now().Add(adminUnlockIdle), u.ID)
+	if err != nil {
+		return err
+	}
+	if count, err := result.RowsAffected(); err != nil || count != 1 {
+		return errUnauthorized
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	return ok(w, map[string]any{"ok": true, "unlocked": true})
@@ -435,11 +499,27 @@ func (a *App) pinSet(w http.ResponseWriter, r *http.Request) error {
 		sb.WriteByte(alphabet[n.Int64()])
 	}
 	code := sb.String()
-	if _, err := a.db.ExecContext(r.Context(), `UPDATE users SET pin_hash = $2, recovery_hash = $3, updated_at = now() WHERE id = $1`, u.ID, hashSecret(in.Pin), hashSecret(code)); err != nil {
+	ctx := r.Context()
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	_, _ = a.db.ExecContext(r.Context(), `UPDATE sessions SET admin_unlocked_until = $2 WHERE token_hash = $1`, currentSession(r).TokenHash, time.Now().Add(adminUnlockIdle))
-	a.audit(r, "admin.pin_set", u.PublicID, nil)
+	defer tx.Rollback()
+	if err := a.lockAdminPINSession(r, tx); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET admin_pin_hash=$2, admin_recovery_hash=$3, admin_pin_fails=0, admin_pin_locked_until=NULL, updated_at=now() WHERE id=$1`, u.ID, hashSecret(in.Pin), hashSecret(code)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE sessions SET admin_unlocked_until=CASE WHEN token_hash=$2 THEN $3::timestamptz ELSE NULL END WHERE user_id=$1`, u.ID, currentSession(r).TokenHash, time.Now().Add(adminUnlockIdle)); err != nil {
+		return err
+	}
+	if err := a.auditTx(r, tx, "admin.pin_set", u.PublicID, nil); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
 	return ok(w, map[string]any{"ok": true, "recoveryCode": code[:4] + "-" + code[4:8] + "-" + code[8:]})
 }
 
@@ -451,18 +531,59 @@ func (a *App) pinClear(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	u := currentUser(r)
-	var pinHash string
-	if err := a.db.QueryRowContext(r.Context(), `SELECT pin_hash FROM users WHERE id = $1`, u.ID).Scan(&pinHash); err != nil {
+	if !a.rl.allow(fmt.Sprintf("pin:%d", u.ID), 5, 1) {
+		return errRate
+	}
+	ctx := r.Context()
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	if pinHash != "" && !checkSecret(pinHash, in.Pin) {
+	defer tx.Rollback()
+	if err := a.lockAdminPINSession(r, tx); err != nil {
+		return err
+	}
+	var pinHash string
+	if err := tx.QueryRowContext(ctx, `SELECT admin_pin_hash FROM users WHERE id=$1`, u.ID).Scan(&pinHash); err != nil {
+		return err
+	}
+	if pinHash == "" || !checkSecret(pinHash, in.Pin) {
 		return badRequest("Current PIN is wrong.")
 	}
-	if _, err := a.db.ExecContext(r.Context(), `UPDATE users SET pin_hash = '', recovery_hash = '' WHERE id = $1`, u.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET admin_pin_hash='', admin_recovery_hash='', admin_pin_fails=0, admin_pin_locked_until=NULL, updated_at=now() WHERE id=$1`, u.ID); err != nil {
 		return err
 	}
-	a.audit(r, "admin.pin_cleared", u.PublicID, nil)
+	if _, err := tx.ExecContext(ctx, `UPDATE sessions SET admin_unlocked_until=NULL WHERE user_id=$1`, u.ID); err != nil {
+		return err
+	}
+	if err := a.auditTx(r, tx, "admin.pin_cleared", u.PublicID, nil); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
 	return ok(w, nil)
+}
+
+// Serialize credential changes with account resets and staff removal, then
+// recheck the current session. No dashboard permission is needed to manage one's PIN.
+func (a *App) lockAdminPINSession(r *http.Request, tx *sql.Tx) error {
+	var role string
+	if err := tx.QueryRowContext(r.Context(), `SELECT role FROM users WHERE id=$1 FOR UPDATE`, currentUser(r).ID).Scan(&role); err != nil {
+		return err
+	}
+	if role != "admin" {
+		return errForbidden
+	}
+	var active bool
+	if err := tx.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM sessions WHERE token_hash=$1 AND user_id=$2
+		AND revoked_at IS NULL AND expires_at>now() AND admin_unlocked_until>now())`, currentSession(r).TokenHash, currentUser(r).ID).Scan(&active); err != nil {
+		return err
+	}
+	if !active {
+		return errf(http.StatusLocked, "admin_locked", "Unlock the admin panel with your PIN.")
+	}
+	return nil
 }
 
 func (a *App) pinLock(w http.ResponseWriter, r *http.Request) error {
@@ -521,9 +642,6 @@ func (a *App) updateMe(w http.ResponseWriter, r *http.Request) error {
 	}
 	// stored coarse (about 100 m) so exact homes are never exposed
 	lat, lng := math.Round(*in.Lat*1000)/1000, math.Round(*in.Lng*1000)/1000
-	if u.isAdmin() {
-		nick = adminName
-	}
 	ctx, s := r.Context(), currentSession(r)
 	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {

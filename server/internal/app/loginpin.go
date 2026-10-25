@@ -161,8 +161,9 @@ func (a *App) loginPin(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if t.role == "admin" { // the PIN was just entered, so the admin panel opens without asking again
-		if _, err := tx.ExecContext(ctx, `UPDATE sessions SET admin_unlocked_until = $2 WHERE token_hash = $1`, sha(token), time.Now().Add(adminUnlockIdle)); err != nil {
+	if t.role == "admin" { // a separate panel PIN, when configured, still needs its own unlock
+		if _, err := tx.ExecContext(ctx, `UPDATE sessions SET admin_unlocked_until = $2 WHERE token_hash = $1
+			AND NOT EXISTS (SELECT 1 FROM users WHERE id=$3 AND admin_pin_hash<>'')`, sha(token), time.Now().Add(adminUnlockIdle), t.userID); err != nil {
 			return err
 		}
 	}

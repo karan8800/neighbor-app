@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -178,7 +179,7 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) error {
 }
 
 // getUpload serves a file to the people allowed to see it:
-//   - the uploader and admins;
+//   - the uploader, or an explicitly authorized Owner with a live panel unlock;
 //   - anyone, for listing photos (home food, marketplace) which are marked public;
 //   - both people in an order, for cooking-step photos;
 //   - both people in a chat, for files sent in it;
@@ -196,25 +197,65 @@ func (a *App) getUpload(w http.ResponseWriter, r *http.Request) error {
 	if u == nil {
 		return errUnauthorized
 	}
-	mime, name, at, allowed, err := a.uploadAccess(ctx, id, u)
-	if err != nil || !allowed {
+	mime, name, at, allowed, public, err := a.uploadAccess(ctx, id, u)
+	if errors.Is(err, sql.ErrNoRows) {
 		return errNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		// Bearer file links never carry admin authority. Privileged reads require
+		// the authenticated Owner's current session and a durable audit receipt.
+		if currentUser(r) != u {
+			return errNotFound
+		}
+		if err := a.authorizeAdminFileRead(r, id); err != nil {
+			return err
+		}
+	}
+	if !public {
+		w.Header().Set("Cache-Control", "private, no-store")
 	}
 	return a.serveUpload(w, r, id, mime, name, at)
 }
 
-// uploadAccess: may this person open this file?
-func (a *App) uploadAccess(ctx context.Context, id string, u *user) (mime, name string, at time.Time, allowed bool, err error) {
+// uploadAccess checks ordinary uploader/participant/public access only. Both
+// signed-link creation and redemption use it without any privileged bypass.
+func (a *App) uploadAccess(ctx context.Context, id string, u *user) (mime, name string, at time.Time, allowed, public bool, err error) {
 	err = a.queryRow(ctx, `
-		SELECT up.mime, up.name, up.created_at, (up.user_id = $2 OR $3 OR up.public
+		SELECT up.mime, up.name, up.created_at, up.public, (up.user_id = $2 OR up.public
 			OR EXISTS (SELECT 1 FROM track_updates t JOIN posts p ON p.id = t.post_id WHERE t.photo = up.id AND (p.user_id = $2 OR p.helper_id = $2))
 			OR EXISTS (SELECT 1 FROM messages m JOIN posts p ON p.id = m.post_id WHERE m.att = up.id AND (p.user_id = $2 OR m.helper_id = $2))
 			OR EXISTS (SELECT 1 FROM posts p WHERE p.kind = 'sell' AND p.extra ? 'bill' AND p.extra->>'bill' = up.id AND NOT p.hidden
 				AND (p.user_id = $2 OR p.helper_id = $2
 					OR EXISTS (SELECT 1 FROM offers o WHERE o.post_id = p.id AND o.user_id = $2)
 					OR EXISTS (SELECT 1 FROM messages m2 WHERE m2.post_id = p.id AND m2.helper_id = $2))))
-		FROM uploads up WHERE up.id = $1`, id, u.ID, u.isAdmin()).Scan(&mime, &name, &at, &allowed)
+		FROM uploads up WHERE up.id = $1`, id, u.ID).Scan(&mime, &name, &at, &public, &allowed)
 	return
+}
+
+func (a *App) authorizeAdminFileRead(r *http.Request, id string) error {
+	u, session := currentUser(r), currentSession(r)
+	if u == nil || u.Paused || session == nil || !session.AdminUnlocked || !a.hasAdminPermission(u, "view_private_files") {
+		return errNotFound
+	}
+	tx, err := a.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := a.requireAdminPermissionTx(r, tx, "view_private_files"); err != nil {
+		var denied *apiError
+		if errors.As(err, &denied) {
+			return errNotFound
+		}
+		return err
+	}
+	if err := a.auditTx(r, tx, "admin.file.view", id, nil); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (a *App) serveUpload(w http.ResponseWriter, r *http.Request, id, mime, name string, at time.Time) error {
@@ -236,7 +277,9 @@ func (a *App) serveUpload(w http.ResponseWriter, r *http.Request, id, mime, name
 	}
 	hd := w.Header()
 	hd.Set("Content-Type", mime)
-	hd.Set("Cache-Control", "private, max-age=604800, immutable")
+	if hd.Get("Cache-Control") == "" {
+		hd.Set("Cache-Control", "private, max-age=604800, immutable")
+	}
 	// a file is never a web page: no scripts, no plugins, even if someone opens it directly
 	hd.Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
 	if mime == "application/pdf" {
@@ -389,13 +432,14 @@ func (a *App) fileLinkSig(id string, uid, exp int64) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
-// POST /v1/uploads/{id}/link: a link that opens this one file for 10 minutes without logging in.
+// POST /v1/uploads/{id}/link: ordinary participant access to one file for 10
+// minutes in an external viewer. Privileged Owner access stays authenticated.
 func (a *App) fileLink(w http.ResponseWriter, r *http.Request) error {
 	u, id := currentUser(r), chi.URLParam(r, "id")
 	if !uploadIDRe.MatchString(id) {
 		return errNotFound
 	}
-	if _, _, _, allowed, err := a.uploadAccess(r.Context(), id, u); err != nil || !allowed {
+	if _, _, _, allowed, _, err := a.uploadAccess(r.Context(), id, u); err != nil || !allowed {
 		return errNotFound
 	}
 	exp := time.Now().Add(fileLinkTTL).Unix()

@@ -407,7 +407,8 @@ func (a *App) feed(w http.ResponseWriter, r *http.Request) error {
 }
 
 // buildPosts loads posts plus offers, cooking steps, payments, chat summaries and the people in them,
-// then strips whatever the viewer isn't allowed to see. adminView shows everything.
+// then strips whatever the viewer isn't allowed to see. Admin UPI disclosure
+// requires the contact capability; ordinary feeds use the payment relationship.
 func (a *App) buildPosts(ctx context.Context, viewer *user, ids []int64, adminView bool) (map[string]any, error) {
 	result := map[string]any{"posts": []postJSON{}, "people": map[string]*personJSON{}}
 	if len(ids) == 0 {
@@ -638,7 +639,7 @@ func (a *App) buildPosts(ctx context.Context, viewer *user, ids []int64, adminVi
 			lt, lg := math.Round(la.Float64*1000)/1000, math.Round(ln.Float64*1000)/1000
 			pj.Lat, pj.Lng = &lt, &lg
 		}
-		if upiFor[id] || adminView {
+		if (!adminView && upiFor[id]) || (adminView && a.hasAdminPermission(viewer, "view_contacts")) {
 			pj.UPI = upi
 		}
 		if adminView {

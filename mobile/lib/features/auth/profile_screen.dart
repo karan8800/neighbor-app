@@ -22,7 +22,7 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   AppStore get s => AppStore.instance;
   late final TextEditingController _nick = TextEditingController(
-    text: s.me.isAdmin ? s.config.adminName : s.me.nick,
+    text: s.me.nick,
   );
   late final TextEditingController _upi = TextEditingController(text: s.me.upi);
   ({double lat, double lng, String area, String extra})? _chosen;
@@ -175,14 +175,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
             gap24,
             TextField(
               controller: _nick,
-              readOnly: me.isAdmin,
               maxLength: 30,
               textCapitalization: TextCapitalization.words,
               autofillHints: const [AutofillHints.givenName],
-              decoration: InputDecoration(
-                labelText: me.isAdmin
-                    ? 'Your name (admin; change it on the website admin panel)'
-                    : 'Your name (neighbors see this)',
+              decoration: const InputDecoration(
+                labelText: 'Your name (neighbors see this)',
                 hintText: 'e.g. Aman',
                 counterText: '',
               ),

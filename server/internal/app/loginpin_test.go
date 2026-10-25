@@ -121,7 +121,8 @@ func TestLoginPin(t *testing.T) {
 		t.Fatalf("admin should be unlocked after a PIN login: %v", st)
 	}
 	dev := d.must("GET", "/v1/me", nil)["id"].(string)
-	admin.must("POST", "/v1/admin/users/"+dev, map[string]any{"action": "reset_pin"})
+	testApp.cfg.OwnerPhones = []string{"+919999900001"}
+	admin.must("POST", "/v1/admin/users/"+dev, map[string]any{"reason": "Test account moderation", "action": "reset_pin"})
 	if s := start(d, "+919876500302"); s["step"] != "set_pin" {
 		t.Fatalf("after admin reset the person creates a new PIN: %v", s)
 	}

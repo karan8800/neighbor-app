@@ -211,7 +211,8 @@ func TestFoodDealEndToEnd(t *testing.T) {
 	}
 	admin := client("admin")
 	admin.login("+919999900001", 12.92, 77.64, "Whatever")
-	admin.must("PUT", "/v1/admin/config", map[string]any{"adminName": "Karan", "notice": "", "fee": 5, "adminUpi": "karan@okaxis"})
+	testApp.cfg.OwnerPhones = []string{"+919999900001"}
+	admin.must("PUT", "/v1/admin/config", map[string]any{"reason": "Test commission setup", "adminName": "Karan", "notice": "", "fee": 5, "adminUpi": "karan@okaxis"})
 	cook.must("POST", "/v1/posts/"+pid+"/pay", map[string]any{"role": "payee", "state": "confirmed"})
 	feed := cook.must("GET", "/v1/feed", nil)
 	pay := findPost(feed, pid)["pay"].(map[string]any)
@@ -288,14 +289,14 @@ func TestAdminAndAuthGuards(t *testing.T) {
 	}
 
 	// pause stops posting
-	admin.must("POST", "/v1/admin/users/"+uid, map[string]any{"action": "pause"})
+	admin.must("POST", "/v1/admin/users/"+uid, map[string]any{"reason": "Test account moderation", "action": "pause"})
 	if code, out := u.do("POST", "/v1/posts", map[string]any{"kind": "rent", "title": "Helmet", "price": 50, "dur": "3 hours"}); code != 403 || errCode(out) != "paused" {
 		t.Fatalf("paused user posted: %d %v", code, out)
 	}
-	admin.must("POST", "/v1/admin/users/"+uid, map[string]any{"action": "unpause"})
+	admin.must("POST", "/v1/admin/users/"+uid, map[string]any{"reason": "Test account moderation", "action": "unpause"})
 	out := u.must("POST", "/v1/posts", map[string]any{"kind": "rent", "title": "Helmet", "price": 50, "dur": "3 hours"})
 	// admin hides it: owner's feed no longer shows it
-	admin.must("POST", "/v1/admin/posts/"+out["id"].(string), map[string]any{"action": "hide"})
+	admin.must("POST", "/v1/admin/posts/"+out["id"].(string), map[string]any{"reason": "Test account moderation", "action": "hide"})
 	if findPost(u.must("GET", "/v1/feed", nil), out["id"].(string)) != nil {
 		t.Fatal("hidden post still visible")
 	}
@@ -394,7 +395,8 @@ func TestReceiverConfirmCompletesOrder(t *testing.T) {
 	owner.login("+919876500031", 12.9121, 77.6446, "Neha")
 	helperID := helper.login("+919876500032", 12.9150, 77.6400, "Ravi")
 	admin.login("+919999900001", 12.92, 77.64, "Boss")
-	admin.must("PUT", "/v1/admin/config", map[string]any{"adminName": "Karan", "notice": "", "fee": 10, "adminUpi": "karan@okaxis"})
+	testApp.cfg.OwnerPhones = []string{"+919999900001"}
+	admin.must("PUT", "/v1/admin/config", map[string]any{"reason": "Test commission setup", "adminName": "Karan", "notice": "", "fee": 10, "adminUpi": "karan@okaxis"})
 
 	pid := owner.must("POST", "/v1/posts", map[string]any{"kind": "rent", "title": "Helmet", "details": "", "price": 60, "dur": "1 day"})["id"].(string)
 	helper.must("PUT", "/v1/posts/"+pid+"/offer", map[string]any{"price": 0, "eta": 0})
@@ -464,9 +466,9 @@ func TestReceiverConfirmCompletesOrder(t *testing.T) {
 	if code, _ := stranger.do("GET", "/v1/people/"+helperID, nil); code != 404 {
 		t.Fatal("stranger should not see this profile")
 	}
-	ov := admin.must("GET", "/v1/admin/overview", nil)
-	fl := ov["fees"].([]any)
-	if len(fl) != 1 || fl[0].(map[string]any)["paid"] != true || fl[0].(map[string]any)["fee"].(float64) != 6 {
+	ov := admin.must("GET", "/v1/admin/payments", nil)
+	fl := ov["items"].([]any)
+	if len(fl) != 1 || fl[0].(map[string]any)["feePaid"] != true || fl[0].(map[string]any)["fee"].(float64) != 6 {
 		t.Fatalf("admin fee list wrong: %v", fl)
 	}
 }
