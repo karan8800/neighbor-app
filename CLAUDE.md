@@ -105,16 +105,20 @@ To install PostGIS on a fresh Ubuntu VM: `sudo apt-get install -y postgresql pos
    transaction with row locks where money or a deal's state is involved. Client checks only make screens
    friendlier.
 5. **Migrations only go forward.** Add `server/internal/db/migrations/00NN_<name>.sql` (next number; the
-   latest is `0015_session_nearby_location.sql`). Never edit an old migration because production has already run it. Use
+   latest is `0016_admin_security.sql`). Never edit an old migration because production has already run it. Use
    `IF NOT EXISTS` and avoid long table locks.
 6. **Tests must pass** (`make test-server`, with a real disposable PostGIS database; skipped tests fail). Add a test for every new endpoint or rule. Integration tests live
    in `server/internal/app/*_test.go` and use the helpers in `app_test.go`: `setup(t)` (a test server plus
    clients), `c.login`, `c.pin(step)`, `c.must`/`c.do`, `testPin` (`4826`), `memMail`, and fake
    Google/Razorpay servers in `google_test.go`/`razorpay_test.go`.
+   Use TDD for behavior changes: first reproduce the defect or desired rule with a failing test, then implement it.
+   Cover isolated logic with unit tests and API/database behavior with integration tests. After implementation,
+   independently try permission bypasses, invalid state changes and failure/race paths; report findings explicitly.
 7. **Errors users see are friendly.** Go handlers return `errf(status, code, message)`, `badRequest(msg)` or
    `conflict(msg)`. The message is shown to the user as-is.
 8. **Rate-limit anything expensive or abusable** with `a.rl.allow(key, burst, perMin)`. Audit admin actions
-   with `a.audit`. Notify watchers after a change with `a.changed(...)`, which sends a realtime update.
+   with `a.auditTx` in the same transaction as the change so audit failure rolls the change back.
+   Notify watchers after a change with `a.changed(...)`, which sends a realtime update.
 9. **Notifications:** queue new deal events with `a.enqueuePushTx(ctx, tx, users, pushNote{...})` inside
    the same transaction as the business change and handle its error. Chat messages are covered by the
    `messages_push` trigger. Device/session snapshots and retry acknowledgements are durable; delivery

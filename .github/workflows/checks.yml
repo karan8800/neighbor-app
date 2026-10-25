@@ -140,6 +140,19 @@ jobs:
           python3 tools/e2e_payment_order.py "$RUNNER_TEMP/browser-results/payment-order"
           python3 tools/e2e_reliability.py "$RUNNER_TEMP/browser-results/reliability"
           python3 tools/e2e_nearby.py "$RUNNER_TEMP/browser-results/nearby"
+          # Admin tests use an explicit owner only on this disposable local server.
+          kill "$server_pid"
+          wait "$server_pid" || true
+          OWNER_PHONES=+919999900001 DEV_SHOW_ADMIN_OTP=true "$RUNNER_TEMP/neighbor-browser-api" > "$RUNNER_TEMP/browser-results/admin-server.log" 2>&1 &
+          server_pid=$!
+          ready=false
+          for _ in $(seq 1 30); do
+            if curl --fail --silent "$NEIGHBOR_TEST_URL/healthz" > /dev/null; then ready=true; break; fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          test "$ready" = true || { cat "$RUNNER_TEMP/browser-results/admin-server.log"; exit 1; }
+          python3 tools/e2e_admin.py "$RUNNER_TEMP/browser-results/admin"
       - name: Preserve browser screenshots and local server log
         if: always()
         uses: actions/upload-artifact@v4

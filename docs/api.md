@@ -180,19 +180,31 @@ Delivery payload data includes `recipient` (the intended user's public ID), alon
 
 Delivery attempts are durable per device: two-minute leases, up to eight attempts, backoff/jitter and provider `Retry-After`, with a one-hour event-age limit. Successful devices are acknowledged independently, so one failing destination does not replay already-acknowledged destinations. FCM `UNREGISTERED` retires that token; configuration/authentication/transient errors retain it and retry within the limits. This is **at-least-once semantics with bounded retries**, not an exactly-once or guaranteed-delivery promise: provider acceptance followed by a lost acknowledgement can result in a duplicate retry, and already-accepted notifications cannot be recalled on logout. `{on: true}` is a registration acknowledgement, not a device-delivery receipt.
 
-## Admin (role admin; PIN-unlocked when a PIN is set)
+## Admin (authenticated staff; recent PIN unlock required)
 
-| Method | Path | Body |
+Permission checks are server-side. Explicit `OWNER_EMAILS` / `OWNER_PHONES` identities receive Owner access; existing admins default to Operations. See [ADMIN_CONTROL_CENTRE.md](ADMIN_CONTROL_CENTRE.md) and the unresolved shared-file/serialization findings in [ADMIN_VALIDATION.md](ADMIN_VALIDATION.md) before release.
+
+| Method | Path | Body / response |
 |---|---|---|
-| GET | `/admin/pin` | |
-| POST | `/admin/pin/unlock` | `{pin}` or `{recovery}` (recovery clears the PIN) |
-| PUT / DELETE | `/admin/pin` | `{pin}` set (returns a one-time recovery code) / turn off |
-| POST | `/admin/pin/lock` | |
-| GET | `/admin/overview` | stats, last 500 posts, users, payments ledger |
-| GET | `/admin/users/{id}` | one person's posts, deals, offers, earnings |
-| POST | `/admin/posts/{id}` | `{action: hide\|unhide\|close\|cancel\|edit\|delete, title, details}` |
-| POST | `/admin/users/{id}` | `{action: pause\|unpause\|dues_confirm\|make_admin\|remove_admin, amount}` |
-| PUT | `/admin/config` | `{adminName, notice, fee, adminUpi}` |
-| POST | `/admin/push` | `{title, body}`: an announcement pop-up to everyone with notifications on (6 per hour). Returns `{people}`. |
+| GET | `/admin/access` | role, permissions, current staff identity, ownerConfigured |
+| GET | `/admin/pin` | pinSet, dedicatedPinSet, unlocked |
+| POST | `/admin/pin/unlock` | `{pin}` or one-use `{recovery}`; separate panel PIN or account PIN fallback |
+| PUT / DELETE | `/admin/pin` | `{pin}` set separate panel PIN / remove it while retaining account PIN protection |
+| POST | `/admin/pin/lock` | Locks this session |
+| GET | `/admin/overview` | Global stats/byKind; financial totals only with view_finance; config/access |
+| GET | `/admin/users` | `q,role=all\|admin\|user,status=all\|active\|paused,limit,offset`; items,total,limit,offset |
+| GET | `/admin/users/{id}` | profile, paged posts/people, total,offers; earnings only for finance-capable owner |
+| GET | `/admin/posts` | `q,kind,status,limit,offset`; posts,people,total,limit,offset |
+| GET | `/admin/posts/{id}` | One order, people, paymentReview flag |
+| POST | `/admin/posts/{id}` | `{action: hide\|unhide\|close\|cancel\|edit\|archive,reason,title?,details?}` |
+| POST | `/admin/users/{id}` | `{action: pause\|unpause\|dues_confirm\|reset_pin\|set_role\|edit,reason,amount?,role?,nick?,area?}`; role=user\|support\|operations\|finance |
+| GET | `/admin/finance` | Paged receiver ledger; global financial aggregates |
+| GET | `/admin/payments` | `q,state,limit,offset`; payment/reference list |
+| GET | `/admin/payment-reviews` | Unresolved online captures, paginated; read-only reconciliation queue |
+| GET | `/admin/audit` | `q,limit,offset`; actor/action/target/reason/before-after/time |
+| PUT | `/admin/config` | `{adminName,notice,fee,adminUpi,reason}`; Owner only |
+| POST | `/admin/push` | `{title,body,reason}`; Owner only; returns `{people}`; existing broadcast limit |
 
-Every admin action is written to `audit_log`.
+Default page size 25; accepted range 1–100, non-negative offset; search up to 100 characters. Full contacts in customer profiles are returned only to Owner and access is audited. Other customer-capable staff receive masked profile contacts and cannot search the hidden phone/email values. The order payload still has the UPI disclosure documented in the validation report. JSON responses use Cache-Control:no-store.
+
+Mutation reasons must be 3–300 characters. Audits and mutations are atomic. `delete` returns 409 archive_required. Paid/claimed/unresolved-online orders cannot be cancelled/closed/edited; completed records remain history. Multi-leg admin cancellation returns 409 ride_plan instead of partially changing an itinerary. Changing roles and resetting PINs revoke sessions and pending authentication challenges. Customer contact/payout fields cannot be overwritten through admin edit.

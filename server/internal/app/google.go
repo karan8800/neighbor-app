@@ -159,6 +159,9 @@ func (a *App) verifyGoogle(ctx context.Context, raw string) (*googleClaims, erro
 }
 
 func (a *App) isAdminEmail(email string) bool {
+	if containsIdentity(a.cfg.OwnerEmails, email) {
+		return true
+	}
 	for _, e := range a.cfg.AdminEmails {
 		if e == email {
 			return true
@@ -231,8 +234,8 @@ func (a *App) googleLogin(w http.ResponseWriter, r *http.Request) error {
 	case err != nil:
 		return err
 	default:
-		if _, err := tx.ExecContext(ctx, `UPDATE users SET google_sub = $2, email = $3, role = CASE WHEN $4 = 'admin' THEN 'admin' ELSE role END, updated_at = now() WHERE id = $1`,
-			uid, c.Sub, c.Email, role); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET google_sub = $2, email = $3, role = CASE WHEN $4 = 'admin' AND (NOT admin_access_revoked OR $5) THEN 'admin' ELSE role END, updated_at = now() WHERE id = $1`,
+			uid, c.Sub, c.Email, role, containsIdentity(a.cfg.OwnerEmails, c.Email)); err != nil {
 			return err
 		}
 	}

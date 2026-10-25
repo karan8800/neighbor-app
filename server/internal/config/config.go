@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"net/mail"
 	"net/url"
 	"os"
 	"regexp"
@@ -20,6 +21,8 @@ type Config struct {
 	MaxDBConns     int      // pool size per instance
 	DevMode        bool     // prints OTPs to the log and returns them in the response; never enable in production
 	AdminPhones    []string // phone numbers (E.164) that become admin on login
+	OwnerPhones    []string // explicitly configured verified identities with owner permissions
+	OwnerEmails    []string // never inferred from legacy ADMIN_* values
 	AllowedOrigins []string // extra origins allowed to call the API (the site itself is always allowed)
 	WebDir         string   // folder with the website (served at /)
 	UploadDir      string   // where photos are stored (local disk; swap for S3 in production)
@@ -136,6 +139,13 @@ func Load() (Config, error) {
 			c.AdminPhones = append(c.AdminPhones, p)
 		}
 	}
+	var ownerErr error
+	if c.OwnerEmails, ownerErr = ownerIdentities("OWNER_EMAILS", true); ownerErr != nil {
+		return c, ownerErr
+	}
+	if c.OwnerPhones, ownerErr = ownerIdentities("OWNER_PHONES", false); ownerErr != nil {
+		return c, ownerErr
+	}
 	for _, o := range strings.Split(env("ALLOWED_ORIGINS", ""), ",") {
 		if o = strings.TrimSpace(o); o != "" {
 			c.AllowedOrigins = append(c.AllowedOrigins, o)
@@ -172,6 +182,33 @@ func Load() (Config, error) {
 }
 
 var androidReleaseRepoPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+
+var ownerPhonePattern = regexp.MustCompile(`^\+91[6-9][0-9]{9}$`)
+
+func ownerIdentities(key string, email bool) ([]string, error) {
+	var out []string
+	seen := map[string]bool{}
+	for _, raw := range strings.Split(env(key, ""), ",") {
+		value := strings.TrimSpace(raw)
+		if value == "" {
+			continue
+		}
+		if email {
+			value = strings.ToLower(value)
+			address, err := mail.ParseAddress(value)
+			if err != nil || address.Address != value || strings.ContainsAny(value, "\r\n\t ") {
+				return nil, errors.New(key + " must contain email addresses only, separated by commas")
+			}
+		} else if !ownerPhonePattern.MatchString(value) {
+			return nil, errors.New(key + " must contain verified Indian phone numbers in +91 format")
+		}
+		if !seen[value] {
+			out = append(out, value)
+			seen[value] = true
+		}
+	}
+	return out, nil
+}
 
 func validateAndroidRelease(repo, token string) error {
 	if repo == "" {

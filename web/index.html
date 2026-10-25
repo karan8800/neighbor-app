@@ -262,6 +262,24 @@ a.btn{text-decoration:none}
 .tbl .act{white-space:nowrap;text-align:right}
 .tbl .act .btn{margin-left:4px}
 .btn.danger{background:var(--food);color:#fff}
+.admin-top-actions{display:flex;gap:8px;justify-content:flex-end;margin:12px 0}
+.admin-wide #locBtn,.admin-wide #admBtn{display:none}
+.admin-tabs{display:flex;flex-wrap:wrap;gap:8px;padding:12px 0;border-block:1px solid var(--line);margin-bottom:18px}
+.admin-tabs .btn{min-height:40px}
+.admin-panel{min-width:0}.admin-panel .admin-section-title{margin-top:4px}
+.admin-list{display:grid;gap:12px;margin-top:12px;min-width:0}
+.admin-record{padding:14px;display:flex;flex-direction:column;gap:9px;min-width:0;overflow-wrap:anywhere}
+.admin-record-head{display:flex;align-items:start;justify-content:space-between;gap:10px}.admin-record-head>b,.admin-record-head>.linkish{min-width:0;text-align:left;overflow-wrap:anywhere}
+.admin-record-head .pill{flex-shrink:0}.admin-record .acts{flex-wrap:wrap}
+.admin-contact{display:flex;flex-direction:column;gap:3px;font-size:.9rem;overflow-wrap:anywhere}
+.admin-meta{font-size:.8rem;overflow-wrap:anywhere}.admin-footnote{font-size:.85rem;margin:14px 0}
+.admin-timeline{margin:0;padding-left:24px;font-size:.9rem}.admin-timeline li{padding:0 0 12px 4px;overflow-wrap:anywhere}
+.admin-filters{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}.admin-search{grid-column:1/-1}
+.admin-pager{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:16px 0;font-size:.85rem}
+.admin-subtitle{font-size:1.1rem;margin:20px 0 8px}.admin-audit-detail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.78rem;margin-top:8px}
+.admin-money .stat b{font-size:1.35rem;overflow-wrap:anywhere}.admin-record details summary{cursor:pointer;font-size:.9rem}
+@media(min-width:900px){.app.admin-wide{max-width:1080px}.admin-wide .admin-list{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-wide .stat-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.admin-wide .admin-filters{grid-template-columns:2fr 1fr 1fr}.admin-wide .admin-search{grid-column:auto}}
+@media(max-width:420px){.admin-top-actions{justify-content:flex-start}.admin-tabs{gap:6px}.admin-tabs .btn{padding:8px 10px}.admin-record-head{flex-wrap:wrap}.admin-panel .row{grid-template-columns:1fr}}
 .offers{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:color-mix(in srgb,var(--food) 7%,var(--surface));border:1px solid color-mix(in srgb,var(--food) 25%,var(--line))}
 .offers.none{color:var(--muted);font-size:.9rem;text-align:center}
 .off-h{font-size:.78rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--food)}
@@ -1201,6 +1219,7 @@ const clock = ms => { try { return new Date(ms).toLocaleTimeString("en-IN", { ho
 
 // ---------- state ----------
 const savedMe = cleanPerson(LS.get("me", {})) || {};
+let adminRequested = location.hash === '#admin';
 const S = {
   me: { id:null, nick: savedMe.nick || "", area: savedMe.area || "", lat: savedMe.lat ?? null, lng: savedMe.lng ?? null, upi: savedMe.upi || "", duesPaid: savedMe.duesPaid || 0 },
   savedProfile: { area: savedMe.area || "", lat: savedMe.lat ?? null, lng: savedMe.lng ?? null }, nearby: null,
@@ -1213,7 +1232,6 @@ const VIEWS = ["home","bike","food","rent","sell","chats","admin","about","caree
 let lastPostAt = 0, lastMsgAt = 0;
 
 function nameOf(id) {
-  if (isAdminId(id)) return S.cfg.adminName;
   const n = id === S.me.id ? (S.me.nick || "You") : (S.people.get(id)?.nick || "Neighbor");
   // nobody else can pass as the admin
   return id !== S.me.id && n.toLowerCase() === S.cfg.adminName.toLowerCase() ? n + " (member)" : n;
@@ -1294,7 +1312,7 @@ async function safe(fn, ctx = "") {
       if ((code === "unavailable" || code === "store_unavailable") && attempt === 0) { await sleep(400 + Math.random() * 600); continue; }
       if (code === "signed_out_elsewhere") { showLogin(SIGNED_OUT_MSG); return undefined; }
       if (code === "unauthorized") { showLogin(); return undefined; }
-      if (code === "admin_locked") { PIN.unlocked = false; pinLockSheet(); return undefined; }
+      if (code === "admin_locked") { PIN.unlocked = false; clearAdminState(); $('#admPanel')?.replaceChildren(); pinLockSheet(); return undefined; }
       if (code === "revoked") { S.canWrite = false; renderShell(); }
       if (e?.serverMessage && code !== "unavailable") { toast(e.serverMessage); return undefined; }
       if (code === "invalid_argument" || code === "transform_error") {
@@ -1391,6 +1409,7 @@ function applyFeed(f) {
   S.conn = "ok";
   if (Number.isFinite(f.serverTime) && f.serverTime > 0) S.skew = Math.max(-864e5, Math.min(864e5, f.serverTime - Date.now()));
   const me = f.me || {};
+  if (S.isAdmin && me.isAdmin !== true) { clearAdminState(); PIN.loaded = false; PIN.unlocked = false; if (S.view === 'admin') { closeSheet(); go('home'); } }
   S.isAdmin = me.isAdmin === true; S.paused = me.paused === true; S.baseCanWrite = true;
   const c = f.config || {}, admins = Array.isArray(f.admins) ? f.admins.filter(okId) : [];
   S.cfg = cleanCfg({ adminName: c.adminName, notice: c.notice, fee: c.fee, adminUpi: c.adminUpi, admins, adminId: admins[0] });
@@ -1418,7 +1437,7 @@ function applyFeed(f) {
   S.expiredRecent = new Set((Array.isArray(f.expiredRecent) ? f.expiredRecent : []).filter(okId));
   applyBlock();
   notifyChanges(prev, m);
-  if (S.mode !== "live") { S.mode = "live"; closeLoginIfOpen(); renderView(); connectWS(); if (S.isAdmin) loadPin(); pushSync(); setTimeout(pushOpenPending, 0); }
+  if (S.mode !== "live") { S.mode = "live"; closeLoginIfOpen(); renderView(); connectWS(); if (S.isAdmin) loadPin().then(() => { if (adminRequested && S.isAdmin && S.mode === 'live') { adminRequested = false; go('admin'); } }); else if (adminRequested) { adminRequested = false; toast('This account does not have admin access.'); } pushSync(); setTimeout(pushOpenPending, 0); }
   else refresh();
   if (S.view === "bike" && bikeTab === "seg") loadRides();
   if (!canDismiss() && !$(".scrim")) openLocSheet(true);
@@ -1495,8 +1514,7 @@ const api = {
   loadDrops: async () => {},
   adminPost: (key, act, extra = {}) => changed(http("POST", `/admin/posts/${encodeURIComponent(key)}`, { action: act, ...extra })),
   adminUser: (uid, act, extra = {}) => changed(http("POST", `/admin/users/${encodeURIComponent(uid)}`, { action: act, ...extra })),
-  adminDelete: key => api.adminPost(key, "delete"),
-  setCfg: (patch) => changed(http("PUT", "/admin/config", { adminName: patch.adminName, notice: patch.notice, fee: patch.fee, adminUpi: patch.adminUpi }))
+  setCfg: (patch) => changed(http("PUT", "/admin/config", { adminName: patch.adminName, notice: patch.notice, fee: patch.fee, adminUpi: patch.adminUpi, reason: patch.reason }))
 };
 const ASSETS_API = { upload: blob => http("POST", "/uploads?kind=photo", undefined, blob).then(r => ({ id: r.id })) };
 // kind: photo | pdf | voice; q: name (PDF) or dur (voice, seconds)
@@ -1507,7 +1525,7 @@ function renderShell() {
   const k = KINDS[S.view] ? S.view : null;
   document.documentElement.style.setProperty("--k", k ? kc(k) : "var(--accent)");
   $("#locBtn").innerHTML = `${ic("pin")}<span>${esc(S.me.area || "Set your area")}</span>`;
-  const mb = $("#meBtn"); mb.hidden = !S.me.id || S.mode !== "live"; mb.classList.toggle("due", feeDue() > 0); mb.textContent = (S.isAdmin ? S.cfg.adminName : S.me.nick || "?").trim().charAt(0).toUpperCase() || "?";
+  const mb = $("#meBtn"); mb.hidden = !S.me.id || S.mode !== "live"; mb.classList.toggle("due", feeDue() > 0); mb.textContent = (S.me.nick || "?").trim().charAt(0).toUpperCase() || "?";
   const ab = $("#admBtn"); ab.hidden = !S.isAdmin; ab.innerHTML = `${ic("shield")}Admin`; if (S.view === "admin") ab.setAttribute("aria-current", "page"); else ab.removeAttribute("aria-current");
   const tabs = [["home","Home","home"],["bike","Bike","bike"],["food","Food","food"],["rent","Rent","rent"],["sell","Market","sell"],["chats","Chats","chat"]];
   const unread = unreadCount();
@@ -1524,6 +1542,8 @@ function renderShell() {
 function go(v) {
   if (!VIEWS.includes(v) || (v === "admin" && !S.isAdmin)) v = "home";
   if (v === "admin" && !adminOk()) return pinLockSheet();
+  if (S.view === 'admin' && v !== 'admin') clearAdminState();
+  adminRequested = false;
   S.view = v;
   try { history.replaceState(null, "", v === "home" ? location.pathname : "#" + v); } catch {}
   renderView(); window.scrollTo(0, 0);
@@ -1532,8 +1552,9 @@ function go(v) {
 function renderView() {
   const v = S.view, el = $("#view");
   if (v === "admin" && !S.isAdmin) S.view = "home";
+  $('.app')?.classList.toggle('admin-wide', S.view === 'admin');
   if (S.view === "home") el.innerHTML = homeHTML();
-  else if (S.view === "admin") { el.innerHTML = adminHTML(); bindAdmin(); loadAdmin(); }
+  else if (S.view === "admin") { el.innerHTML = adminHTML(); loadAdmin(); }
   else if (v === "chats") el.innerHTML = `<section class="sec" style="--k:var(--accent)"><span class="ic">${ic("chat")}</span><div><h1>Chats</h1><p>Talk to your neighbors. Friendships start here.</p></div></section><div class="list" id="convs"></div>`;
   else if (v === "sell") el.innerHTML = marketHTML();
   else if (v === "about") el.innerHTML = aboutHTML();
@@ -3430,7 +3451,7 @@ function dueBanner() {
 }
 function accountSheet() {
   const due = feeDue();
-  showSheet(`<div class="sh-head"><div class="mid"><h3>${esc(S.isAdmin ? S.cfg.adminName : S.me.nick || "Your account")}</h3><p>${esc(S.me.phone || S.me.email || "")} · ${esc(S.me.area || "Area not set")}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+  showSheet(`<div class="sh-head"><div class="mid"><h3>${esc(S.me.nick || "Your account")}</h3><p>${esc(S.me.phone || S.me.email || "")} · ${esc(S.me.area || "Area not set")}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body"><div class="menu">
       <button data-act="history"><span>🧾</span><span class="mid">Order history<small>Bills for every order you made or delivered</small></span>${due ? `<span class="red-t num">₹${due} due</span>` : ""}</button>
       <button data-act="earnings"><span>💰</span><span class="mid">Your earnings<small>What you earned helping neighbors</small></span></button>
@@ -4033,300 +4054,354 @@ function routeSVG(start, pickup, drop, pickupLabel = "Pickup") {
   return svg + "</svg>";
 }
 
-// ---------- admin panel (artifact owner only) ----------
-const adminUI = { kind: "all", status: "all", q: "", confirm: null };
-const statusLabel = p => p.hidden ? "Hidden by you" : p.status === "open" ? (expired(p) ? "Expired" : "Open") : ({ accepted: "Confirmed", done: "Done", closed: "Removed" })[p.status];
-function adminHTML() {
-  return `<section class="sec" style="--k:var(--ink)"><span class="ic">${ic("shield")}</span><div><h1>Admin panel</h1><p>Signed in as ${esc(S.cfg.adminName)}. Only you can see this page.</p></div></section>
-  <div class="stat-grid num" id="admStats"></div>
-  <h2>Requests by section</h2><div class="card bars" id="admBars"></div>
-  <h2>All requests</h2>
-  <div class="filters">
-    <select id="fKind" aria-label="Filter by section"><option value="all">All sections</option>${Object.entries(KINDS).map(([k, K]) => `<option value="${k}">${K.short}</option>`).join("")}</select>
-    <select id="fStatus" aria-label="Filter by status"><option value="all">Any status</option><option value="open">Open</option><option value="accepted">Confirmed</option><option value="done">Done</option><option value="expired">Expired</option><option value="closed">Removed</option></select>
-    <input id="fQ" type="search" maxlength="60" placeholder="Search title, place or name" aria-label="Search requests">
-  </div>
-  <div class="tbl-wrap card"><table class="tbl"><thead><tr><th>Request</th><th>Posted by</th><th>Status</th><th>Posted</th><th></th></tr></thead><tbody id="admPosts"></tbody></table></div>
-  <h2>Neighbors</h2>
-  <div class="tbl-wrap card"><table class="tbl"><thead><tr><th>Name</th><th>Area</th><th>Requests</th><th>Status</th><th></th></tr></thead><tbody id="admPeople"></tbody></table></div>
-  <h2>Payments</h2>
-  <div class="stat-grid num" id="admPayStats"></div>
-  <div class="tbl-wrap card" style="margin-top:10px"><table class="tbl"><thead><tr><th>Receiver</th><th>Online</th><th>Cash</th><th>Fee earned</th><th>Paid to you</th><th></th></tr></thead><tbody id="admPay"></tbody></table></div>
-  <h2>App fee payments (per order)</h2>
-  <div class="tbl-wrap card" style="margin-top:10px"><table class="tbl"><thead><tr><th>Order</th><th>Earned by</th><th>Order ₹</th><th>App fee</th><th>Status</th><th>When</th></tr></thead><tbody id="admFees"></tbody></table></div>
-  <h2>Settings</h2>
-  <form class="ask card" id="admForm" novalidate>
-    <label class="field"><span>ADMIN NAME (SHOWN TO EVERYONE)</span><input id="aName" maxlength="30" required value="${esc(S.cfg.adminName)}"></label>
-    <div class="row"><label class="field"><span>COMMISSION ON ONLINE PAYMENTS (%)</span><input id="aFee" type="number" min="0" max="20" step="0.5" value="${S.cfg.fee}"></label>
-      <label class="field"><span>YOUR UPI ID FOR FEES</span><input id="aUpi" maxlength="100" autocapitalize="none" spellcheck="false" value="${esc(S.cfg.adminUpi)}" placeholder="neighbor@okaxis"></label></div>
-    <p class="muted" style="font-size:.85rem">Commission is charged only on online payments confirmed while your UPI ID is saved here, and it can only be paid to this UPI ID. Remove the UPI ID to pause commission.</p>
-    <label class="field"><span>NOTICE FOR EVERYONE (SHOWN ON HOME)</span><textarea id="aNotice" maxlength="200" placeholder="e.g. Please meet in a public place for your first ride.">${esc(S.cfg.notice)}</textarea></label>
-    <button class="btn full" type="submit">Save settings</button>
-  </form>
-  <h2>Send a notification</h2>
-  <form class="ask card" id="admPush" novalidate>
-    <label class="field"><span>TITLE</span><input id="apTitle" maxlength="60" placeholder="e.g. Diwali special"></label>
-    <label class="field"><span>MESSAGE</span><textarea id="apBody" maxlength="200" placeholder="e.g. No app fee on food orders this week!"></textarea></label>
-    <p class="muted" style="font-size:.85rem">Pops up on the phone or browser of everyone who turned notifications on. Send it only when it matters, so people keep them on.</p>
-    <button class="btn full" type="submit">Send to everyone</button>
-  </form>
-  <h2>Admin accounts</h2>
-  <div class="ask card" style="margin-top:0">
-    <div class="hist">${[...S.cfg.admins].map(id => `<div><span><b>${esc(S.cfg.adminName)}</b> ${id === S.me.id ? "(this account)" : "(admin)"}</span>
-      <span>${id !== S.me.id ? `<button class="btn sm ghost" data-act="adm-unadmin" data-uid="${esc(id)}">Remove</button>` : ""}</span></div>`).join("")}</div>
-    <p class="muted" style="font-size:.85rem">To make another account an admin, open that person from Neighbors and tap Make admin. Admin phone numbers in the server settings (ADMIN_PHONES) are always admins.</p>
-  </div>
-  <h2>Admin PIN</h2>
-  <div class="ask card" style="margin-top:0">
-    <div class="lock-row"><b>${ic("shield")} ${PIN.set ? "PIN lock is on" : "PIN lock is off"}</b>
-      <div class="acts">${PIN.set
-        ? `<button class="btn sm ghost" data-act="pin-change">Change PIN</button><button class="btn sm ghost" data-act="pin-off">Turn off</button><button class="btn sm ghost" data-act="pin-lock">Lock now</button>`
-        : `<button class="btn sm" data-act="pin-set">Set a PIN</button>`}</div></div>
-    <p class="muted" style="font-size:.85rem">With a PIN, the admin panel asks for it every time you open it and locks itself after ${PIN_IDLE_MIN} minutes without use. Only your account can ever be admin; the PIN protects your unlocked phone or laptop.</p>
-  </div>`;
+// ---------- admin policy helpers ----------
+function adminTabs(access) {
+  const allowed = new Set(access?.permissions || []);
+  return [['dashboard', null], ['customers', 'view_users'], ['orders', 'view_orders'],
+    ['payments', 'view_finance'], ['staff', 'manage_staff'], ['activity', 'view_audit'], ['settings', 'manage_settings']]
+    .filter(([, permission]) => !permission || allowed.has(permission)).map(([tab]) => tab);
 }
-function bindAdmin() {
-  $("#fKind").value = adminUI.kind; $("#fStatus").value = adminUI.status; $("#fQ").value = adminUI.q;
-  $("#fKind").addEventListener("change", e => { adminUI.kind = e.target.value; refreshAdmin(); });
-  $("#fStatus").addEventListener("change", e => { adminUI.status = e.target.value; refreshAdmin(); });
-  $("#fQ").addEventListener("input", e => { adminUI.q = e.target.value.slice(0, 60); refreshAdmin(); });
-  const f = $("#admForm");
-  f.addEventListener("submit", e => {
-    e.preventDefault();
-    busy(f.querySelector("button"), async () => {
-      const adminName = str($("#aName").value, 30); if (!adminName) { $("#aName").focus(); return toast("Admin name can't be empty"); }
-      const notice = str($("#aNotice").value, 200);
-      const feeRaw = Number($("#aFee").value);
-      if (!Number.isFinite(feeRaw) || feeRaw < 0 || feeRaw > 20) { $("#aFee").focus(); return toast("Commission must be between 0 and 20%"); }
-      const adminUpi = $("#aUpi").value.trim();
-      if (adminUpi && !okUpi(adminUpi)) { $("#aUpi").focus(); return toast(MESSAGES.badupi); }
-      if (await safe(() => api.setCfg({ adminName, notice, fee: Math.round(feeRaw * 10) / 10, adminUpi }), "cfg") !== undefined) {
-        toast("Settings saved");
-      }
-    });
-  });
-  const pf = $("#admPush");
-  pf.addEventListener("submit", e => {
-    e.preventDefault();
-    const title = str($("#apTitle").value, 60), body = str($("#apBody").value, 200);
-    if (!title) { $("#apTitle").focus(); return toast("Write a short title"); }
-    if (!body) { $("#apBody").focus(); return toast("Write the message"); }
-    busy(pf.querySelector("button"), async () => {
-      const r = await safe(() => http("POST", "/admin/push", { title, body }), "push");
-      if (r === undefined) return;
-      const n = Math.round(numIn(r?.people, 0, 1e9, 0));
-      toast(n ? `Sent to ${n} ${n === 1 ? "person" : "people"}` : "Nobody has notifications on yet");
-      if (n) { $("#apTitle").value = ""; $("#apBody").value = ""; }
-    });
-  });
+function adminPageQuery(state) {
+  const q = new URLSearchParams({ limit: '25', offset: String(Math.max(0, Math.floor(Number(state.offset) || 0))) });
+  for (const key of ['q', 'kind', 'status', 'role', 'state']) if (state[key]) q.set(key, String(state[key]).trim().slice(0, 100));
+  return q.toString();
+}
+function adminFilterChange(state, key, value) { return { ...state, [key]: value, offset: 0 }; }
+function adminPostActions(post, canManage) {
+  if (!canManage) return [];
+  const paid = ['paid', 'confirmed'].includes(post.pay?.state) || post.paymentReview === true;
+  const actions = ['edit', post.hidden ? 'unhide' : 'hide'];
+  if (post.status === 'open' && !paid) actions.push('close');
+  if (post.status === 'accepted' && !paid) actions.push('cancel');
+  if (['done', 'closed', 'expired'].includes(post.status) && !post.hidden) actions.push('archive');
+  return actions;
+}
+function createAdminRequestGate() {
+  let generation = 0;
+  return { begin: () => ++generation, current: ticket => ticket === generation, clear: () => { generation++; } };
+}
+// ---------- admin workspace ----------
+const adminUI = { tab: 'dashboard', filters: {}, overview: null, access: null, timer: null,
+  gate: createAdminRequestGate(), detailGate: createAdminRequestGate(), detail: null };
+const ADMIN_TABS = { dashboard: 'Overview', customers: 'Customers', orders: 'Orders', payments: 'Payments', staff: 'Staff', activity: 'Activity', settings: 'Settings' };
+const adminCan = permission => (adminUI.access?.permissions || []).includes(permission);
+const adminNumber = value => Math.max(0, Math.round(Number(value) || 0));
+const adminMoney = value => '₹' + adminNumber(value).toLocaleString('en-IN');
+const adminPersonName = id => adminUI.detailRecords?.people?.get(id)?.nick || S.admin?.people?.get(id)?.nick || S.admin?.users?.find(u => u.id === id)?.nick || (id === S.me.id ? S.me.nick : S.people.get(id)?.nick) || 'Neighbor';
+const adminPost = key => adminUI.postDetail?.id === key ? adminUI.postDetail : adminUI.detailRecords?.posts?.get(key) || S.admin?.posts?.get(key);
+const statusLabel = p => p.hidden ? 'Archived / hidden' : p.status === 'open' ? (expired(p) ? 'Expired' : 'Open') : ({ accepted: 'Confirmed', done: 'Completed', closed: 'Closed' })[p.status] || p.status;
+function clearAdminState() {
+  clearTimeout(adminUI.timer); clearTimeout(adminTimer); adminUI.gate.clear(); adminUI.detailGate.clear();
+  adminUI.access = null; adminUI.overview = null; adminUI.detail = null; adminUI.postDetail = null; adminUI.detailRecords = null;
+  adminUI.filters = {}; adminUI.tab = 'dashboard';
+  S.admin = null;
+}
+function adminHTML() {
+  return `<section class="sec" style="--k:var(--ink)"><span class="ic">${ic('shield')}</span><div><h1>Admin panel</h1><p id="admIdentity">Checking your access…</p></div></section>
+    <div class="admin-top-actions"><button class="btn sm ghost" data-act="adm-reload">Refresh</button><button class="btn sm ghost" data-act="pin-lock">Lock panel</button></div>
+    <nav class="admin-tabs" id="admTabs" aria-label="Admin sections"></nav>
+    <div id="admPanel" class="admin-panel" aria-live="polite"><div class="empty">Loading your workspace…</div></div>`;
 }
 let adminTimer = null;
-const scheduleAdmin = () => { clearTimeout(adminTimer); adminTimer = setTimeout(loadAdmin, 300); };
-const adminPost = key => S.admin?.posts.get(key) || S.posts.get(key);
-async function loadAdmin() {
-  if (!S.isAdmin || !adminOk()) return;
-  try {
-    const o = await http("GET", "/admin/overview");
-    const posts = new Map();
-    for (const d of Array.isArray(o.posts) ? o.posts : []) {
-      const p = cleanPost(d?.id, d); if (!p) continue;
-      p.pay = cleanPay(d.pay); p.hidden = d.hidden === true; p.offerCount = Math.round(numIn(d.offerCount, 0, 9999, 0));
-      posts.set(p.id, p);
-    }
-    for (const [id, d] of Object.entries(o.people || {})) {
-      const c = okId(id) ? cleanPerson(d) : null;
-      if (c && !S.people.has(id)) { c.rep = d?.rep || {}; S.people.set(id, c); }
-    }
-    const num = v => Math.round(numIn(v, 0, 1e9, 0));
-    S.admin = { posts, stats: o.stats || {}, careerInterest: o.careerInterest,
-      users: (Array.isArray(o.users) ? o.users : []).filter(u => okId(u?.id)).map(u => ({ id: u.id, nick: str(u.nick, 30), area: str(u.area, 60), isAdmin: u.isAdmin === true, paused: u.paused === true, phone: str(u.phone, 20), posts: num(u.posts) })),
-      ledger: (Array.isArray(o.ledger) ? o.ledger : []).filter(r => okId(r?.id)).map(r => ({ id: r.id, upi: okUpi(r.upi) ? r.upi : "", online: num(r.online), cash: num(r.cash), fees: num(r.fees), claimed: num(r.claimed), verified: num(r.verified) })),
-      fees: (Array.isArray(o.fees) ? o.fees : []).filter(r => okId(r?.by) && KINDS[r?.kind]).map(r => ({ post: str(r.post, 40), kind: r.kind, title: str(r.title, 90), by: r.by, amount: num(r.amount), fee: num(r.fee),
-        ref: typeof r.ref === "string" && /^[A-Za-z0-9]{0,30}$/.test(r.ref) ? r.ref : "", paid: r.paid === true, at: tsOk(r.at) })) };
-    refreshAdmin();
-  } catch (e) {
-    if (e.code === "admin_locked") { PIN.unlocked = false; pinLockSheet(); }
-    else toast(e.serverMessage || "Couldn't load the admin panel. Try again.");
+const scheduleAdmin = () => {
+  clearTimeout(adminTimer);
+  if (S.view === 'admin' && adminUI.tab !== 'settings') adminTimer = setTimeout(loadAdmin, 400);
+};
+function adminFilters() {
+  const tab = adminUI.tab;
+  if (!adminUI.filters[tab]) adminUI.filters[tab] = { q: '', offset: 0, kind: 'all', status: 'all', role: tab === 'staff' ? 'admin' : 'all', state: 'all', mode: 'orders' };
+  return adminUI.filters[tab];
+}
+function adminRemember(response, detail = false) {
+  if (!S.admin) S.admin = { posts: new Map(), people: new Map(), users: [] };
+  const records = detail ? { posts: new Map(), people: new Map() } : S.admin;
+  if (detail) adminUI.detailRecords = records;
+  for (const [id, d] of Object.entries(response.people || {})) {
+    const person = okId(id) ? cleanPerson(d) : null;
+    if (person) records.people.set(id, person);
   }
+  const posts = [];
+  for (const d of Array.isArray(response.posts) ? response.posts : []) {
+    const p = cleanPost(d?.id, d); if (!p) continue;
+    p.pay = cleanPay(d.pay); p.hidden = d.hidden === true;
+    p.paymentReview = d.paymentReview === true || response.paymentReview === true;
+    p.offerCount = adminNumber(d.offerCount);
+    records.posts.set(p.id, p); posts.push(p);
+  }
+  return posts;
 }
-function refreshAdmin() {
-  if (!$("#admStats")) return;
-  const A = S.admin;
-  if (!A) { $("#admStats").innerHTML = `<div class="stat"><b>…</b><span>Loading</span></div>`; return; }
-  const posts = [...A.posts.values()], st = A.stats;
-  const n = k => Math.round(numIn(st[k], 0, 1e9, 0));
-  $("#admStats").innerHTML = [["Neighbors", n("users")], ["Open requests", n("open")], ["Confirmed now", n("confirmed")], ["Completed", n("done")], ["Items for sale", n("forSale")], ["Conversations", n("conversations")], ["Want job updates", Math.round(numIn(A.careerInterest, 0, 1e9, 0))]]
-    .map(([l, v]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
-
-  const byKind = k => posts.filter(p => p.kind === k && p.status !== "closed");
-  const max = Math.max(1, ...Object.keys(KINDS).map(k => byKind(k).length));
-  $("#admBars").innerHTML = Object.keys(KINDS).map(k => {
-    const ps = byKind(k), o = ps.filter(p => p.status === "open").length, a = ps.filter(p => p.status === "accepted").length, d = ps.filter(p => p.status === "done").length;
-    const w = x => (x / max * 100).toFixed(1) + "%";
-    return `<div class="bar-row" style="--k:${kc(k)}"><span class="bl">${KINDS[k].short}</span>
-      <div class="bar" role="img" aria-label="${KINDS[k].short}: ${o} open, ${a} confirmed, ${d} done"><i style="width:${w(o)}"></i><i class="a" style="width:${w(a)}"></i><i class="d" style="width:${w(d)}"></i></div>
-      <span class="bn num">${ps.length}</span></div>`;
-  }).join("") + `<div class="bar-key"><span><i></i>Open</span><span><i class="a"></i>Confirmed</span><span><i class="d"></i>Done</span></div>`;
-
-  const q = adminUI.q.trim().toLowerCase();
-  const rows = posts.filter(p =>
-    (adminUI.kind === "all" || p.kind === adminUI.kind) &&
-    (adminUI.status === "all" || (adminUI.status === "expired" ? p.status === "open" && expired(p) : p.status === adminUI.status && !(p.status === "open" && expired(p)))) &&
-    (!q || [p.title, p.toName, p.area, p.details, nameOf(p.by)].join(" ").toLowerCase().includes(q))
-  ).sort((a, b) => b.at - a.at).slice(0, 200);
-  const paused = new Set(A.users.filter(u => u.paused).map(u => u.id));
-  $("#admPosts").innerHTML = rows.length ? rows.map(p => {
-    const pid = esc(p.id), title = p.kind === "bike" ? `${p.area || "Nearby"} → ${p.toName}` : p.title;
-    return `<tr style="--k:${kc(p.kind)}"><td><span class="kp">${KINDS[p.kind].short}</span><div class="t1">${esc(title)}</div><div class="t2 num">₹${p.price}</div></td>
-      <td><button class="linkish" data-act="adm-user" data-uid="${esc(p.by)}">${esc(nameOf(p.by))}</button>${adminTag(p.by)}${paused.has(p.by) ? ' <span class="pill bad">Paused</span>' : ""}<div class="t2">${esc(p.area)}</div></td>
-      <td><span class="pill ${p.status === "accepted" || p.status === "done" ? "ok" : ""}">${statusLabel(p)}</span>${p.helper ? `<div class="t2">with ${esc(nameOf(p.helper))}</div>` : ""}</td>
-      <td class="num">${ago(p.at)}</td><td class="act"><button class="btn sm" data-act="adm-manage" data-pid="${pid}">Manage</button></td></tr>`;
-  }).join("") : `<tr><td colspan="5" class="muted">No requests match these filters.</td></tr>`;
-
-  const L = A.ledger, sum = k => L.reduce((t, r) => t + r[k], 0), verified = L.reduce((t, r) => t + Math.min(r.verified, r.fees), 0);
-  $("#admPayStats").innerHTML = [["Online volume", "₹" + sum("online").toLocaleString("en-IN")], ["Cash volume", "₹" + sum("cash").toLocaleString("en-IN")],
-    ["Commission earned", "₹" + sum("fees").toLocaleString("en-IN")], ["Received by you", "₹" + verified.toLocaleString("en-IN")], ["Still owed", "₹" + Math.max(0, sum("fees") - verified).toLocaleString("en-IN")],
-    ["Commission now", S.cfg.adminUpi ? feeNow() + "%" : "Off (add UPI)"]].map(([l, v]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
-  $("#admPay").innerHTML = L.length ? L.map(r => {
-    const toVerify = Math.max(0, Math.min(r.claimed, r.fees) - r.verified);
-    return `<tr><td><span class="t1">${esc(nameOf(r.id))}</span>${adminTag(r.id)}<div class="t2">${esc(r.upi || "No UPI ID")}</div></td><td class="num">₹${r.online}</td><td class="num">₹${r.cash}</td><td class="num">₹${r.fees}</td>
-      <td class="num">₹${r.verified}${toVerify ? `<div class="t2">says paid ₹${toVerify} more</div>` : ""}</td>
-      <td class="act">${toVerify ? `<button class="btn sm" data-act="adm-dues" data-uid="${esc(r.id)}" data-amt="${Math.min(r.claimed, r.fees)}">Confirm ₹${toVerify} received</button>` : ""}</td></tr>`;
-  }).join("") : `<tr><td colspan="6" class="muted">No confirmed payments yet.</td></tr>`;
-
-  const F = A.fees || [];
-  $("#admFees").innerHTML = F.length ? F.map(r => `<tr style="--k:${kc(r.kind)}"><td><span class="kp">${KINDS[r.kind].short}</span><div class="t1">${esc(r.title)}</div></td>
-      <td><button class="linkish" data-act="adm-user" data-uid="${esc(r.by)}">${esc(nameOf(r.by))}</button></td><td class="num">₹${r.amount}</td><td class="num"><b>₹${r.fee}</b></td>
-      <td>${r.paid ? `<span class="pill ok">Paid · check UPI</span>${r.ref ? `<div class="t2 num">Ref ${esc(r.ref)}</div>` : ""}` : '<span class="pill bad">Not paid yet</span>'}</td><td class="num">${r.at ? ago(r.at) : ""}</td></tr>`).join("")
-    : `<tr><td colspan="6" class="muted">No app fees yet. They appear here when an online payment is confirmed.</td></tr>`;
-
-  $("#admPeople").innerHTML = A.users.length ? A.users.map(u => `<tr><td><button class="linkish" data-act="adm-user" data-uid="${esc(u.id)}">${esc(u.isAdmin ? S.cfg.adminName : u.nick || "New user")}</button>${u.isAdmin ? '<span class="pill adm-tag">Admin</span>' : ""}<div class="t2 num">${esc(u.phone)}</div></td>
-      <td>${esc(u.area || "Not set")}</td><td class="num">${u.posts}</td>
-      <td>${u.paused ? '<span class="pill bad">Paused</span>' : '<span class="pill">Active</span>'}</td>
-      <td class="act">${u.isAdmin || u.id === S.me.id ? "" : u.paused ? `<button class="btn sm ghost" data-act="adm-unblock" data-uid="${esc(u.id)}">Unpause</button>` : `<button class="btn sm ghost" data-act="adm-block" data-uid="${esc(u.id)}">Pause</button>`}</td></tr>`).join("")
-    : `<tr><td colspan="5" class="muted">No one has joined yet.</td></tr>`;
+function adminError(err, retry = 'adm-reload') {
+  if (err.code === 'admin_locked') {
+    PIN.unlocked = false; clearAdminState(); $('#admPanel')?.replaceChildren(); pinLockSheet(); return;
+  }
+  if (err.code === 'unauthorized' || err.code === 'signed_out_elsewhere') return showLogin(err.serverMessage);
+  const panel = $('#admPanel');
+  if (panel) panel.innerHTML = `<div class="empty" role="alert"><b>Couldn't load this section</b><p>${esc(err.serverMessage || 'Check your connection and try again.')}</p><button class="btn sm" data-act="${retry}">Try again</button></div>`;
 }
-async function adminAction(a) {
-  if (!S.isAdmin) return toast(MESSAGES.notadmin);
-  if (!adminOk()) return pinLockSheet();
-  const act = a.dataset.act, pid = a.dataset.pid, uid = a.dataset.uid;
-  if (act === "adm-manage") return adminPostSheet(pid);
-  if (act === "adm-user") return adminUserSheet(uid);
-  if (act === "adm-edit") return adminEditSheet(pid);
-  if (act === "adm-ask") { adminUI.confirm = pid; return refreshAdmin(); }
-  if (act === "adm-cancel") { adminUI.confirm = null; return refreshAdmin(); }
-  await busy(a, async () => {
-    const done = msg => { if (a.closest(".sheet")) closeSheet(); toast(msg); };
-    if (act === "adm-delete") { if (await safe(() => api.adminPost(pid, "delete"), "adm") !== undefined) done("Request deleted"); }
-    if (act === "adm-close") { if (await safe(() => api.adminPost(pid, "close"), "adm") !== undefined) done("Request closed"); }
-    if (act === "adm-canceldeal") { if (await safe(() => api.adminPost(pid, "cancel"), "adm") !== undefined) done("Deal cancelled. The request is open again."); }
-    if (act === "adm-remove" || act === "adm-restore") { if (await safe(() => api.adminPost(pid, act === "adm-remove" ? "hide" : "unhide"), "adm") !== undefined) done(act === "adm-remove" ? "Hidden from neighbors" : "Visible again"); }
-    if (act === "adm-unadmin" && okId(uid) && uid !== S.me.id) { if (await safe(() => api.adminUser(uid, "remove_admin"), "adm") !== undefined) { toast("No longer an admin"); renderView(); } }
-    if (act === "adm-resetpin" && okId(uid) && uid !== S.me.id) { if (await safe(() => api.adminUser(uid, "reset_pin"), "adm") !== undefined) toast(`${nameOf(uid)} will create a new PIN at their next login`); }
-    if (act === "adm-makeadmin" && okId(uid)) { if (await safe(() => api.adminUser(uid, "make_admin"), "adm") !== undefined) done(`${nameOf(uid)} is now an admin`); }
-    if (act === "adm-dues" && okId(uid)) { const amt = Math.round(numIn(a.dataset.amt, 0, 1e7, 0)); if (await safe(() => api.adminUser(uid, "dues_confirm", { amount: amt }), "adm") !== undefined) toast(`Recorded ₹${amt} total from ${nameOf(uid)}`); }
-    if ((act === "adm-block" || act === "adm-unblock") && okId(uid) && uid !== S.me.id) {
-      if (await safe(() => api.adminUser(uid, act === "adm-block" ? "pause" : "unpause"), "adm") !== undefined) { if (a.closest(".sheet")) adminUserSheet(uid); toast(act === "adm-block" ? `${nameOf(uid)} is paused` : `${nameOf(uid)} can post again`); }
-    }
+async function loadAdmin() {
+  clearTimeout(adminTimer);
+  if (!S.isAdmin || S.view !== 'admin') return;
+  if (PIN.loaded && PIN.unlocked && Date.now() >= PIN.expires) return lockAdmin('Admin panel locked after inactivity');
+  if (!adminOk()) { await loadPin(); if (!adminOk()) return pinLockSheet(); }
+  const ticket = adminUI.gate.begin(), auth = authGeneration, panel = $('#admPanel');
+  if (!panel) return;
+  panel.setAttribute('aria-busy', 'true');
+  if (!adminUI.overview) panel.innerHTML = '<div class="empty">Loading your workspace…</div>';
+  try {
+    const overview = await http('GET', '/admin/overview');
+    const access = overview.access || await http('GET', '/admin/access');
+    if (!adminUI.gate.current(ticket) || auth !== authGeneration || S.view !== 'admin') return;
+    adminUI.access = access; adminUI.overview = overview;
+    if (!adminTabs(access).includes(adminUI.tab)) adminUI.tab = 'dashboard';
+    $('#admIdentity').textContent = `Signed in as ${access.me?.nick || S.me.nick || 'Staff'} · ${access.role || 'Staff'}`;
+    drawAdminTabs(); await loadAdminSection(ticket);
+  } catch (err) { if (adminUI.gate.current(ticket) && auth === authGeneration) adminError(err); }
+  finally { if (adminUI.gate.current(ticket)) panel.removeAttribute('aria-busy'); }
+}
+function drawAdminTabs() {
+  const el = $('#admTabs'); if (!el) return;
+  el.innerHTML = adminTabs(adminUI.access).map(tab => `<button class="btn sm ${tab === adminUI.tab ? '' : 'ghost'}" data-act="adm-tab" data-tab="${tab}" ${tab === adminUI.tab ? 'aria-current="page"' : ''}>${ADMIN_TABS[tab]}</button>`).join('');
+}
+function adminStats(financial) {
+  return `<div class="stat-grid num admin-money">${[['Online volume', 'online'], ['Cash volume', 'cash'], ['App fees', 'fees'], ['Fees verified', 'verified'], ['Fees outstanding', 'outstanding'], ['Payments to review', 'pending']]
+    .map(([label, key]) => `<div class="stat"><b>${key === 'pending' ? adminNumber(financial?.[key]) : adminMoney(financial?.[key])}</b><span>${label}</span></div>`).join('')}</div>`;
+}
+function adminDashboard() {
+  const o = adminUI.overview, st = o.stats || {};
+  const tiles = [['Customers', 'users'], ['Open requests', 'open'], ['Confirmed orders', 'confirmed'], ['Completed', 'done'], ['Items for sale', 'forSale'], ['Conversations', 'conversations']];
+  const byKind = o.byKind || {}, counts = Object.entries(byKind);
+  return `${!adminUI.access.ownerConfigured ? '<div class="banner warn"><b>Owner setup is needed.</b> Full contacts and sensitive settings stay restricted until the owner login is configured on the server.</div>' : ''}
+    <p class="muted">Totals across the whole application. Search individual records in each section.</p>
+    <div class="stat-grid num" id="admStats">${tiles.map(([label, key]) => `<div class="stat"><b>${adminNumber(st[key]).toLocaleString('en-IN')}</b><span>${label}</span></div>`).join('')}</div>
+    <h2>Requests by section</h2><div class="admin-list">${counts.map(([kind, row]) => `<article class="card admin-record"><div class="admin-record-head"><b>${esc(KINDS[kind]?.label || kind)}</b><span class="pill">${adminNumber(row.open)} open</span></div><p class="muted">${adminNumber(row.accepted)} confirmed · ${adminNumber(row.done)} completed · ${adminNumber(row.closed)} closed</p></article>`).join('') || '<p class="muted">No requests yet.</p>'}</div>
+    ${adminCan('view_finance') ? `<h2>Payments across all orders</h2>${adminStats(o.financial)}` : ''}
+    <p class="muted admin-footnote">${adminNumber(o.careerInterest)} people have asked for career updates. Admin changes are recorded in Activity.</p>
+    ${adminLockCard()}`;
+}
+function adminLockCard() {
+  return `<div class="card admin-record"><b>Protected admin session</b><p class="muted">${PIN.dedicated ? 'Your separate admin PIN protects this panel.' : 'Your account PIN protects this panel.'} The panel locks after ${PIN_IDLE_MIN} minutes without use.</p><div class="acts"><button class="btn sm ghost" data-act="${PIN.dedicated ? 'pin-change' : 'pin-set'}">${PIN.dedicated ? 'Change admin PIN' : 'Add separate admin PIN'}</button><button class="btn sm ghost" data-act="pin-lock">Lock now</button></div></div>`;
+}
+function adminSelect(id, label, values, selected) {
+  return `<label class="field"><span>${label}</span><select id="${id}" data-admin-filter="${id.replace('admFilter_', '')}">${values.map(([value, title]) => `<option value="${value}" ${selected === value ? 'selected' : ''}>${title}</option>`).join('')}</select></label>`;
+}
+function adminToolbar() {
+  const tab = adminUI.tab, f = adminFilters();
+  if (tab === 'dashboard' || tab === 'settings') return '';
+  const label = tab === 'orders' ? 'Search order ID, title, customer or area' : tab === 'payments' ? 'Search order or payment reference' : tab === 'activity' ? 'Search action or target ID' : adminCan('view_contacts') ? 'Search name, phone, email or area' : 'Search name or area';
+  let filters = '';
+  if (tab === 'orders') filters = adminSelect('admFilter_kind', 'SECTION', [['all','All sections'], ...Object.entries(KINDS).map(([key, kind]) => [key, kind.short])], f.kind) + adminSelect('admFilter_status', 'STATUS', [['all','All statuses'],['open','Open'],['accepted','Confirmed'],['done','Completed'],['closed','Closed'],['expired','Expired']], f.status);
+  if (tab === 'customers') filters = adminSelect('admFilter_status', 'STATUS', [['all','All accounts'],['active','Active'],['paused','Paused']], f.status);
+  if (tab === 'payments') filters = adminSelect('admFilter_mode', 'VIEW', [['orders','Order payments'],['ledger','Receiver ledger'],['reviews','Payment review queue']], f.mode) + (f.mode === 'orders' ? adminSelect('admFilter_state', 'PAYMENT', [['all','All payments'],['paid','Marked paid'],['confirmed','Confirmed'],['notreceived','Not received']], f.state) : '');
+  return `<div class="admin-filters"><label class="field admin-search"><span>${label}</span><input id="admSearch" type="search" autocomplete="off" maxlength="100" placeholder="${label}" value="${esc(f.q)}" ${tab === 'payments' && f.mode !== 'orders' ? 'disabled' : ''}></label>${filters}</div>`;
+}
+function bindAdminFilters() {
+  $('#admSearch')?.addEventListener('input', e => {
+    adminUI.filters[adminUI.tab] = adminFilterChange(adminFilters(), 'q', e.target.value);
+    adminUI.gate.clear(); clearTimeout(adminUI.timer);
+    adminUI.timer = setTimeout(() => loadAdminRows(), 300);
   });
-  scheduleAdmin();
+  document.querySelectorAll('[data-admin-filter]').forEach(input => input.addEventListener('change', e => {
+    adminUI.filters[adminUI.tab] = adminFilterChange(adminFilters(), e.target.dataset.adminFilter, e.target.value);
+    if (e.target.dataset.adminFilter === 'mode') return loadAdminSection();
+    loadAdminRows();
+  }));
 }
-
-// ---------- admin: manage one request ----------
-function adminPostSheet(key) {
-  const p = adminPost(key); if (!p) return toast(MESSAGES.gone);
-  const k = esc(key), title = p.kind === "bike" ? `${p.area || "Nearby"} → ${p.toName}` : p.title;
-  const offers = Object.keys(p.offers).length, chats = Object.keys(p.threads).length;
-  const canCancel = p.status === "accepted" && p.pay?.state !== "confirmed";
-  const ownerInfo = S.admin?.users.find(x => x.id === p.by);
-  showSheet(`<div class="sh-head" style="--k:${kc(p.kind)}"><span class="ic-sm">${ic(p.kind)}</span><div class="mid"><h3>${esc(title)}</h3><p>${KINDS[p.kind].label} · ${statusLabel(p)}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
-    <div class="sh-body">
-      <dl class="kv">
-        <dt>Posted by</dt><dd><button class="linkish" data-act="adm-user" data-uid="${esc(p.by)}">${esc(nameOf(p.by))}</button></dd>
-        <dt>Posted</dt><dd class="num">${ago(p.at)} · ${esc(p.area || "No area")}</dd>
-        <dt>Price</dt><dd class="num">₹${p.price}</dd>
-        ${p.details ? `<dt>Details</dt><dd>${esc(p.details)}</dd>` : ""}
-        <dt>${p.kind === "food" ? "Offers" : "Offers to help"}</dt><dd class="num">${offers}${chats ? ` · ${chats} ${chats === 1 ? "chat" : "chats"}` : ""}</dd>
-        ${p.helper ? `<dt>${p.kind === "sell" ? "Buyer" : "Helper"}</dt><dd><button class="linkish" data-act="adm-user" data-uid="${esc(p.helper)}">${esc(nameOf(p.helper))}</button></dd>` : ""}
-        ${p.pay ? `<dt>Payment</dt><dd>₹${p.pay.amount} by ${p.pay.method === "upi" ? "UPI" : p.pay.method === "razorpay" ? "Razorpay" : "cash"} · ${p.pay.state === "confirmed" ? "confirmed" : p.pay.state === "paid" ? "marked paid" : "not received"}${p.pay.fee ? ` · fee ₹${p.pay.fee}` : ""}</dd>` : ""}
-        ${p.rating ? `<dt>Rating</dt><dd>${"★".repeat(p.rating.stars)}${"☆".repeat(5 - p.rating.stars)}</dd>` : ""}
-      </dl>
-      <div class="acts">
-        <button class="btn sm ghost" data-act="adm-edit" data-pid="${k}">Edit text</button>
-        ${p.status === "open" || p.status === "accepted" ? `<button class="btn sm ghost" data-act="adm-close" data-pid="${k}">Close request</button>` : ""}
-        ${canCancel ? `<button class="btn sm ghost" data-act="adm-canceldeal" data-pid="${k}">Cancel deal</button>` : ""}
-        ${!p.hidden ? `<button class="btn sm ghost" data-act="adm-remove" data-pid="${k}">Hide</button>` : `<button class="btn sm ghost" data-act="adm-restore" data-pid="${k}">Unhide</button>`}
-      </div>
-      <div class="lock-row" id="delRow"><span class="muted" style="font-size:.85rem">Delete removes it for everyone and can't be undone.</span>
-        <button class="btn sm ghost" data-act="adm-delask" data-pid="${k}">Delete…</button></div>
-    </div>`);
+async function loadAdminSection(ticket) {
+  const panel = $('#admPanel'); if (!panel) return;
+  if (adminUI.tab === 'dashboard') { panel.innerHTML = adminDashboard(); return; }
+  if (adminUI.tab === 'settings') { panel.innerHTML = adminSettingsHTML(); bindAdminSettings(); return; }
+  panel.innerHTML = `<h2 class="admin-section-title">${ADMIN_TABS[adminUI.tab]}</h2>${adminUI.tab === 'staff' ? '<p class="muted">Open a customer profile to grant a limited staff role. Owner access is controlled by the server configuration.</p>' : ''}${adminUI.tab === 'customers' ? `<p class="muted">${adminCan('view_contacts') ? 'Full customer contacts are available to your owner account. Contact access is recorded.' : 'Contact details are masked for your staff role.'}</p>` : ''}${adminToolbar()}<div id="admRows" aria-live="polite"></div><div id="admPager"></div>`;
+  bindAdminFilters(); await loadAdminRows(ticket);
 }
-function adminEditSheet(key) {
-  const p = adminPost(key); if (!p) return toast(MESSAGES.gone);
-  showSheet(`<div class="sh-head"><div class="mid"><h3>Edit text</h3><p>${esc(KINDS[p.kind].label)} by ${esc(nameOf(p.by))}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
-    <form class="sh-body" id="admEditForm" novalidate>
-      ${p.kind !== "bike" ? `<label class="field"><span>TITLE</span><input id="e_title" maxlength="80" required value="${esc(p.title)}"></label>` : ""}
-      <label class="field"><span>DETAILS</span><textarea id="e_details" maxlength="300">${esc(p.details)}</textarea></label>
-      <p class="privacy">The post will show "Edited by admin" so its owner knows what happened.</p>
-      <button class="btn full" type="submit">Save changes</button>
-    </form>`);
-  const f = $("#admEditForm");
-  f.addEventListener("submit", e => {
+async function loadAdminRows(existingTicket) {
+  const el = $('#admRows'); if (!el) return;
+  el.setAttribute('aria-busy','true');
+  const ticket = existingTicket ?? adminUI.gate.begin(), auth = authGeneration, tab = adminUI.tab, f = { ...adminFilters() };
+  el.innerHTML = '<div class="empty">Loading records…</div>'; $('#admPager').innerHTML = '';
+  const paymentPaths = { ledger: '/admin/finance', reviews: '/admin/payment-reviews', orders: '/admin/payments' };
+  const endpoint = { orders: '/admin/posts', activity: '/admin/audit', payments: paymentPaths[f.mode] || '/admin/payments' }[tab] || '/admin/users';
+  const query = tab === 'staff' ? { ...f, role: 'admin', status: 'all' } : f;
+  try {
+    const result = await http('GET', endpoint + '?' + adminPageQuery(query));
+    if (!adminUI.gate.current(ticket) || auth !== authGeneration || tab !== adminUI.tab || !adminOk() || !el.isConnected) return;
+    // Keep only the current page; private admin records never enter the public feed or local storage.
+    S.admin = { posts: new Map(), people: new Map(), users: [] };
+    const posts = adminRemember(result), items = Array.isArray(result.items) ? result.items : [];
+    if (tab === 'customers' || tab === 'staff') S.admin.users = items;
+    if (tab === 'orders') el.innerHTML = adminOrderRows(posts);
+    else if (tab === 'customers' || tab === 'staff') el.innerHTML = adminUserRows(items);
+    else if (tab === 'activity') el.innerHTML = adminAuditRows(items);
+    else el.innerHTML = f.mode === 'ledger' ? adminLedgerRows(items, result.financial) : f.mode === 'reviews' ? adminReviewRows(items) : adminPaymentRows(items);
+    $('#admPager').innerHTML = adminPager(result, 'adm-page');
+  } catch (err) {
+    if (!adminUI.gate.current(ticket) || auth !== authGeneration || !el.isConnected) return;
+    if (['admin_locked','unauthorized','signed_out_elsewhere'].includes(err.code)) return adminError(err);
+    el.innerHTML = `<div class="empty" role="alert"><b>Couldn't load records</b><p>${esc(err.serverMessage || 'Check your connection and try again.')}</p><button class="btn sm" data-act="adm-retry">Try again</button></div>`;
+  } finally { if (adminUI.gate.current(ticket)) { el.removeAttribute('aria-busy'); $('#admPanel')?.removeAttribute('aria-busy'); } }
+}
+function adminPager(result, action, uid = '') {
+  const total = adminNumber(result.total), offset = adminNumber(result.offset), limit = Math.max(1, adminNumber(result.limit) || 25);
+  return `<div class="admin-pager"><button class="btn sm ghost" data-act="${action}" data-uid="${esc(uid)}" data-offset="${Math.max(0,offset-limit)}" ${offset <= 0 ? 'disabled' : ''}>Previous</button><span class="muted num">${total ? Math.min(offset+1,total) : 0}–${Math.min(offset+limit,total)} of ${total}</span><button class="btn sm ghost" data-act="${action}" data-uid="${esc(uid)}" data-offset="${offset+limit}" ${offset+limit >= total ? 'disabled' : ''}>Next</button></div>`;
+}
+function adminUserRows(users) {
+  if (!users.length) return '<div class="empty">No customers match these filters.</div>';
+  return `<div class="admin-list">${users.map(u => `<article class="card admin-record"><div class="admin-record-head"><button class="linkish" data-act="adm-user" data-uid="${esc(u.id)}">${esc(u.nick || 'New user')}</button><span class="pill ${u.paused ? 'bad' : ''}">${u.paused ? 'Paused' : u.role === 'user' ? 'Customer' : esc(u.role || 'Staff')}</span></div><div class="admin-contact"><span>${esc(u.phone || 'Phone not provided')}</span><span>${esc(u.email || 'Email not provided')}</span></div><p class="muted">${esc(u.area || 'Area not set')} · ${adminNumber(u.posts)} requests</p><div class="acts"><button class="btn sm ghost" data-act="adm-user" data-uid="${esc(u.id)}">View customer</button></div></article>`).join('')}</div>`;
+}
+function adminOrderRows(posts) {
+  if (!posts.length) return '<div class="empty">No orders match these filters.</div>';
+  return `<div class="admin-list">${posts.map(p => `<article class="card admin-record"><div class="admin-record-head"><b>${esc(p.kind === 'bike' ? `${p.area} → ${p.toName}` : p.title)}</b><span class="pill">${esc(statusLabel(p))}</span></div><p>${esc(KINDS[p.kind]?.short || p.kind)} · <span class="num">${adminMoney(p.price)}</span></p><p class="muted">${esc(adminPersonName(p.by))}${p.helper ? ' · with ' + esc(adminPersonName(p.helper)) : ''}</p><p class="muted admin-meta">${esc(p.id)} · ${esc(fmtDT(p.at))}</p><div class="acts"><button class="btn sm ghost" data-act="adm-manage" data-pid="${esc(p.id)}">View order</button></div></article>`).join('')}</div>`;
+}
+function adminPaymentRows(items) {
+  if (!items.length) return '<div class="empty">No payments match these filters.</div>';
+  return `${adminStats(adminUI.overview?.financial)}<p class="muted admin-footnote">Volumes above cover all orders. Payment records below follow your search.</p><div class="admin-list">${items.map(r => `<article class="card admin-record"><div class="admin-record-head"><b>${esc(r.title || r.post)}</b><span class="pill ${r.review ? 'bad' : r.state === 'confirmed' ? 'ok' : ''}">${r.review ? 'Needs review' : esc(r.state)}</span></div><p><b class="num">${adminMoney(r.amount)}</b> · ${esc(r.method || '')} · fee ${adminMoney(r.fee)}</p><p class="muted">${esc(r.payerName || 'Customer')} → ${esc(r.payeeName || 'Receiver')}</p><dl class="kv"><dt>Order</dt><dd>${esc(r.post || '')}</dd>${r.ref ? `<dt>Reference</dt><dd>${esc(r.ref)}</dd>` : ''}${r.onlineOrderId ? `<dt>Online order</dt><dd>${esc(r.onlineOrderId)}</dd>` : ''}${r.onlinePaymentId ? `<dt>Online payment</dt><dd>${esc(r.onlinePaymentId)}</dd>` : ''}<dt>App fee</dt><dd>${r.feePaid ? 'Marked paid; verify receipt' : 'Not marked paid'}${r.feeRef ? ' · ' + esc(r.feeRef) : ''}</dd></dl>${adminCan('view_orders') ? `<button class="btn sm ghost" data-act="adm-manage" data-pid="${esc(r.post)}">View order</button>` : ''}</article>`).join('')}</div>`;
+}
+function adminLedgerRows(items, financial) {
+  return `${adminStats(financial)}<h3 class="admin-subtitle">Receiver ledger</h3><p class="muted">Confirm only amounts received in the app's collection account. This does not send or refund money.</p><div class="admin-list">${items.map(r => {
+    const pending = Math.max(0, Math.min(adminNumber(r.claimed),adminNumber(r.fees))-adminNumber(r.verified));
+    return `<article class="card admin-record"><b>${esc(r.nick || 'Receiver')}</b><p class="muted">${esc(r.upi || 'UPI not provided')}</p><dl class="kv"><dt>Online / cash</dt><dd>${adminMoney(r.online)} / ${adminMoney(r.cash)}</dd><dt>App fees</dt><dd>${adminMoney(r.fees)}</dd><dt>Verified</dt><dd>${adminMoney(r.verified)}</dd><dt>Claim awaiting check</dt><dd>${adminMoney(pending)}</dd></dl>${pending && adminCan('manage_finance') ? `<button class="btn sm ghost" data-act="adm-dues" data-uid="${esc(r.id)}" data-amt="${Math.min(adminNumber(r.claimed),adminNumber(r.fees))}">Confirm ${adminMoney(pending)} received</button>` : ''}</article>`;
+  }).join('') || '<div class="empty">No receiver payments yet.</div>'}</div>`;
+}
+function adminAuditRows(items) {
+  if (!items.length) return '<div class="empty">No activity matches this search.</div>';
+  return `<div class="admin-list">${items.map(r => `<article class="card admin-record"><div class="admin-record-head"><b>${esc(r.action || '')}</b><span class="muted admin-meta">${esc(fmtDT(r.at))}</span></div><p>${esc(r.actorName || r.actor || 'System')}</p><p class="muted admin-meta">Target: ${esc(r.target || 'Application')}</p>${r.detail?.reason ? `<p><b>Reason:</b> ${esc(r.detail.reason)}</p>` : ''}<details><summary>View recorded details</summary><pre class="admin-audit-detail">${esc(JSON.stringify(r.detail || {}, null, 2))}</pre></details></article>`).join('')}</div>`;
+}
+function adminReviewRows(items) {
+  return `<div class="banner warn"><b>Needs reconciliation</b> Check these payments with the payment provider before changing any financial records. This queue does not issue refunds.</div><div class="admin-list">${items.map(r => `<article class="card admin-record"><div class="admin-record-head"><b>${adminMoney(r.amount)}</b><span class="pill bad">Needs review</span></div><dl class="kv"><dt>Payment ID</dt><dd>${esc(r.paymentId || '')}</dd><dt>Provider order</dt><dd>${esc(r.orderId || '')}</dd><dt>App order</dt><dd>${esc(r.post || 'Not attached')}</dd><dt>Reason</dt><dd>${esc(r.reason || 'Payment requires review')}</dd><dt>Recorded</dt><dd>${esc(fmtDT(r.at))}</dd></dl></article>`).join('') || '<div class="empty">No unresolved payment reviews.</div>'}</div>`;
+}
+function adminOrderTimeline(p) {
+  const events = [{ label: 'Request created', at: p.at }];
+  if (p.dealAt) events.push({ label: 'Deal confirmed', at: p.dealAt });
+  for (const step of p.track || []) events.push({ label: (STAGES.find(s => s.id === step.s)?.label || step.s) + (step.note ? ': ' + step.note : ''), at: step.at });
+  if (p.pay?.at) events.push({ label: 'Payment ' + p.pay.state + ' · ' + adminMoney(p.pay.amount), at: p.pay.at });
+  return `${p.drop?.landmark ? `<div class="card admin-record"><b>Delivery landmark</b><p>${esc(p.drop.landmark)}</p></div>` : ''}<h3 class="admin-subtitle">Order timeline</h3><ol class="admin-timeline">${events.sort((a,b) => a.at-b.at).map(event => `<li><b>${esc(event.label)}</b><br><time class="muted admin-meta">${esc(fmtDT(event.at))}</time></li>`).join('')}</ol>`;
+}
+function refreshAdmin() { /* Realtime refreshes are scheduled, avoiding client-side page totals. */ }
+function adminSettingsHTML() {
+  const c = adminUI.overview?.config || S.cfg;
+  return `<h2 class="admin-section-title">App settings</h2><form class="ask card" id="admForm" novalidate><label class="field"><span>BUSINESS DISPLAY NAME</span><input id="aName" maxlength="30" required value="${esc(c.adminName || '')}"></label><p class="muted">Shown on notices and fee payments. Staff keep their own names.</p><div class="row"><label class="field"><span>ONLINE APP FEE (%)</span><input id="aFee" type="number" min="0" max="20" step="0.1" value="${Number(c.fee) || 0}"></label><label class="field"><span>APP FEE UPI ID</span><input id="aUpi" maxlength="100" autocapitalize="none" spellcheck="false" value="${esc(c.adminUpi || '')}"></label></div><p class="muted">Fee and collection changes apply according to the payment rules. They do not rewrite completed payments.</p><label class="field"><span>NOTICE ON HOME</span><textarea id="aNotice" maxlength="200">${esc(c.notice || '')}</textarea></label><button class="btn full" type="submit">Review settings</button></form>
+    <h2>Send an announcement</h2><form class="ask card" id="admPush" novalidate><label class="field"><span>TITLE</span><input id="apTitle" maxlength="60"></label><label class="field"><span>MESSAGE</span><textarea id="apBody" maxlength="200"></textarea></label><p class="muted">Sent to people with notifications enabled. Avoid personal or payment details in notifications.</p><button class="btn full" type="submit">Review announcement</button></form>${adminLockCard()}`;
+}
+function bindAdminSettings() {
+  $('#admForm')?.addEventListener('submit', e => {
     e.preventDefault();
-    const patch = { details: str($("#e_details").value, 300), adminEdited: true };
-    if (p.kind !== "bike") { patch.title = str($("#e_title").value, 80); if (!patch.title) { $("#e_title").focus(); return toast("Title can't be empty"); } }
-    busy(f.querySelector("button"), async () => {
-      if (await safe(() => api.adminPost(key, "edit", { title: patch.title || "", details: patch.details }), "adm") !== undefined) { closeSheet(); toast("Saved"); }
+    const adminName = str($('#aName').value,30), notice = str($('#aNotice').value,200), fee = Number($('#aFee').value), adminUpi = $('#aUpi').value.trim();
+    if (!adminName) return toast('Enter a business display name');
+    if (!Number.isFinite(fee) || fee < 0 || fee > 20) return toast('App fee must be between 0 and 20%');
+    if (adminUpi && !okUpi(adminUpi)) return toast(MESSAGES.badupi);
+    adminConfirm('Save app settings', `Display name: ${adminName}. Online fee: ${fee}%. Collection UPI: ${adminUpi || 'not set'}. Notice: ${notice || 'none'}.`, reason => http('PUT','/admin/config',{adminName,notice,fee:Math.round(fee*10)/10,adminUpi,reason}));
+  });
+  $('#admPush')?.addEventListener('submit', e => {
+    e.preventDefault(); const title = str($('#apTitle').value,60), body = str($('#apBody').value,200);
+    if (!title || !body) return toast('Write a title and message');
+    adminConfirm('Send announcement', `${title}: ${body}. This will be sent to everyone with notifications enabled.`, reason => http('POST','/admin/push',{title,body,reason}), result => `Announcement queued for ${adminNumber(result.people)} people`);
+  });
+}
+function adminConfirm(title, description, perform, success = 'Change saved') {
+  const auth = authGeneration;
+  adminUI.detailGate.clear();
+  showSheet(`<div class="sh-head"><div class="mid"><h3>${esc(title)}</h3><p>Review before confirming</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div><form class="sh-body" id="admConfirmForm" novalidate><p>${esc(description)}</p><label class="field"><span>REASON FOR THIS CHANGE</span><textarea id="admReason" required minlength="5" maxlength="300" placeholder="Explain the customer request or issue"></textarea></label><p class="muted">Your account, reason and changes will be recorded in Activity.</p><div class="acts"><button class="btn ghost" type="button" data-act="close-sheet">Go back</button><button class="btn" type="submit">Confirm change</button></div></form>`);
+  const form = $('#admConfirmForm');
+  form.addEventListener('submit', e => {
+    e.preventDefault(); const reason = str($('#admReason').value,300);
+    if (reason.length < 5) { $('#admReason').focus(); return toast('Add a clear reason (at least 5 characters)'); }
+    busy(form.querySelector('[type=submit]'), async () => {
+      if (auth !== authGeneration || !adminOk()) return pinLockSheet();
+      const result = await safe(() => perform(reason),'admin');
+      if (result === undefined || auth !== authGeneration) return;
+      closeSheet(); toast(typeof success === 'function' ? success(result) : success); scheduleFeed(); await loadAdmin();
     });
   });
 }
-// ---------- admin: one person's full history ----------
-async function adminUserSheet(uid) {
-  if (!okId(uid)) return;
-  let o;
-  try { o = await http("GET", `/admin/users/${encodeURIComponent(uid)}`); }
-  catch (e) { if (e.code === "admin_locked") { PIN.unlocked = false; return pinLockSheet(); } return toast(e.serverMessage || MESSAGES.gone); }
-  for (const [id, d] of Object.entries(o.people || {})) { const c = okId(id) ? cleanPerson(d) : null; if (c) { c.rep = d?.rep || {}; S.people.set(id, c); } }
-  const posts = (Array.isArray(o.posts) ? o.posts : []).map(d => { const p = cleanPost(d?.id, d); if (p) { p.pay = cleanPay(d.pay); p.hidden = d.hidden === true; } return p; }).filter(Boolean);
-  const mine = posts.filter(p => p.by === uid).sort((a, b) => b.at - a.at);
-  const helped = posts.filter(p => p.helper === uid && (p.status === "accepted" || p.status === "done")).sort((a, b) => b.at - a.at);
-  const rated = helped.filter(p => p.rating), avg = rated.length ? rated.reduce((t, p) => t + p.rating.stars, 0) / rated.length : null;
-  const ee = o.earnings || {}, num = v => Math.round(numIn(v, 0, 1e9, 0));
-  const e = { online: num(ee.online), cash: num(ee.cash), fees: num(ee.fees), verified: num(ee.verified) };
-  const u = S.admin?.users.find(x => x.id === uid) || {}, info = S.people.get(uid);
-  const isAdm = u.isAdmin || isAdminId(uid), blocked = !!u.paused, self = uid === S.me.id;
-  const byKind = Object.keys(KINDS).map(k => `${KINDS[k].short} ${mine.filter(p => p.kind === k).length}`).join(" · ");
-  const row = p => `<div><span><b>${KINDS[p.kind].short}</b> ${esc(p.kind === "bike" ? "→ " + p.toName : p.title)}</span><span class="num">${statusLabel(p)} · ₹${p.price}</span></div>`;
-  showSheet(`<div class="sh-head">${av(uid)}<div class="mid"><h3>${esc(isAdm ? S.cfg.adminName : (u.nick || info?.nick || "New user"))}${isAdm ? '<span class="pill adm-tag">Admin</span>' : ""}</h3><p>${esc(u.phone || "")} · ${esc(info?.area || u.area || "Area not set")}${blocked ? " · Paused" : ""}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
-    <div class="sh-body">
-      <div class="stats num"><div><b>${mine.length}</b><span>requests</span></div><div><b>${helped.length}</b><span>times helped</span></div><div><b>${avg ? "★ " + avg.toFixed(1) : "None"}</b><span>rating</span></div></div>
-      <dl class="kv">
-        <dt>By section</dt><dd class="num">${byKind}</dd>
-        <dt>Offers made</dt><dd class="num">${num(o.offers)}</dd>
-        <dt>UPI ID</dt><dd>${esc(info?.upi || "Not added")}</dd>
-        <dt>Received</dt><dd class="num">₹${e.online} online · ₹${e.cash} cash</dd>
-        <dt>NeighborDoor fee</dt><dd class="num">₹${e.fees} earned for you · ₹${e.verified} received · ₹${Math.max(0, e.fees - e.verified)} owed</dd>
-      </dl>
-      <h3 style="font-size:1rem">Their requests</h3>
-      <div class="hist">${mine.slice(0, 30).map(row).join("") || `<p class="muted">None yet.</p>`}</div>
-      <h3 style="font-size:1rem">Deals where they helped</h3>
-      <div class="hist">${helped.slice(0, 30).map(row).join("") || `<p class="muted">None yet.</p>`}</div>
-      ${self || isAdm ? "" : `${blocked ? `<button class="btn full ghost" data-act="adm-unblock" data-uid="${esc(uid)}">Unpause</button>` : `<button class="btn full ghost" data-act="adm-block" data-uid="${esc(uid)}">Pause</button>`}
-        <button class="btn full ghost" data-act="adm-makeadmin" data-uid="${esc(uid)}">Make admin</button>`}
-      ${self ? "" : `<button class="btn full ghost" data-act="adm-resetpin" data-uid="${esc(uid)}">Reset login PIN</button>`}
-    </div>`);
+async function adminAction(a) {
+  if (!S.isAdmin || !adminOk()) return pinLockSheet();
+  const act = a.dataset.act, uid = a.dataset.uid, pid = a.dataset.pid;
+  if (act === 'adm-tab') {
+    if (!adminTabs(adminUI.access).includes(a.dataset.tab)) return;
+    clearTimeout(adminUI.timer); adminUI.gate.clear(); adminUI.tab = a.dataset.tab; drawAdminTabs(); return loadAdminSection();
+  }
+  if (act === 'adm-reload') return loadAdmin();
+  if (act === 'adm-retry') return loadAdminRows();
+  if (act === 'adm-page') { adminFilters().offset = adminNumber(a.dataset.offset); return loadAdminRows(); }
+  if (act === 'adm-history-page') return adminUserSheet(uid,adminNumber(a.dataset.offset));
+  if (act === 'adm-user' && adminCan('view_users')) return adminUserSheet(uid);
+  if (act === 'adm-manage' && adminCan('view_orders')) return adminPostSheet(pid);
+  if (act === 'adm-edit' && adminCan('manage_orders')) return adminEditSheet(pid);
+  if (act === 'adm-user-edit' && adminCan('manage_users')) return adminUserEditSheet(uid);
+  if (act === 'adm-role' && adminCan('manage_staff')) return adminRoleSheet(uid);
+  const postActions = { 'adm-close':['close','Close request','Close this open request? Existing records will remain available.'], 'adm-canceldeal':['cancel','Cancel deal','Cancel this unpaid deal using its booking rules? Food stock and ride availability will be updated by the server.'], 'adm-remove':['hide','Hide request','Hide this request from nearby customers? Payment and order records stay available.'], 'adm-restore':['unhide','Show request','Make this request visible again according to its status?'], 'adm-archive':['archive','Archive order','Archive this finished order from customer listings? Payment and audit records will be retained.'] };
+  if (postActions[act] && adminCan('manage_orders') && okId(pid)) {
+    const [action,title,description] = postActions[act];
+    return adminConfirm(title, description, reason => api.adminPost(pid,action,{reason}));
+  }
+  if (['adm-block','adm-unblock'].includes(act) && adminCan('manage_users') && okId(uid)) {
+    const pause = act === 'adm-block';
+    return adminConfirm(pause ? 'Pause customer' : 'Unpause customer', pause ? 'Pause posting and messaging for this customer? Their records will remain available.' : 'Allow this customer to post and message again?', reason => api.adminUser(uid,pause ? 'pause' : 'unpause',{reason}));
+  }
+  if (act === 'adm-resetpin' && adminCan('manage_staff') && okId(uid)) return adminConfirm('Reset customer login PIN','All current sessions for this customer will end. Confirm their identity before resetting their login PIN.',reason => api.adminUser(uid,'reset_pin',{reason}));
+  if (act === 'adm-dues' && adminCan('manage_finance') && okId(uid)) {
+    const amount = adminNumber(a.dataset.amt);
+    return adminConfirm('Confirm app fee receipt', `Record a total of ${adminMoney(amount)} received from this receiver? Check the actual collection account first.`, reason => api.adminUser(uid,'dues_confirm',{amount,reason}));
+  }
 }
+async function adminPostSheet(key) {
+  if (!okId(key)) return;
+  const ticket = adminUI.detailGate.begin(), auth = authGeneration;
+  showSheet('<div class="sh-body"><p>Loading order…</p></div>', () => adminUI.detailGate.clear());
+  try {
+    const result = await http('GET',`/admin/posts/${encodeURIComponent(key)}`);
+    if (!adminUI.detailGate.current(ticket) || auth !== authGeneration || !adminOk()) return;
+    const p = adminRemember(result,true)[0]; if (!p) throw new Error('Missing order');
+    adminUI.postDetail = p;
+    const actions = adminPostActions(p,adminCan('manage_orders'));
+    const buttons = { edit:['adm-edit','Edit text'], hide:['adm-remove','Hide'], unhide:['adm-restore','Show again'], close:['adm-close','Close request'], cancel:['adm-canceldeal','Cancel deal'], archive:['adm-archive','Archive order'] };
+    showSheet(`<div class="sh-head"><div class="mid"><h3>${esc(p.kind === 'bike' ? `${p.area} → ${p.toName}` : p.title)}</h3><p>${esc(KINDS[p.kind]?.label || p.kind)} · ${esc(statusLabel(p))}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div><div class="sh-body"><dl class="kv"><dt>Order ID</dt><dd>${esc(key)}</dd><dt>Customer</dt><dd>${adminCan('view_users') ? `<button class="linkish" data-act="adm-user" data-uid="${esc(p.by)}">${esc(adminPersonName(p.by))}</button>` : esc(adminPersonName(p.by))}</dd>${p.helper ? `<dt>Helper / receiver</dt><dd>${esc(adminPersonName(p.helper))}</dd>` : ''}<dt>Created</dt><dd>${esc(fmtDT(p.at))}</dd><dt>Area</dt><dd>${esc(p.area || 'Not set')}</dd><dt>Price</dt><dd>${adminMoney(p.price)}</dd>${p.details ? `<dt>Details</dt><dd>${esc(p.details)}</dd>` : ''}<dt>Offers</dt><dd>${p.offerCount}</dd>${p.pay ? `<dt>Payment</dt><dd>${adminMoney(p.pay.amount)} · ${esc(p.pay.method)} · ${esc(p.pay.state)}</dd>` : ''}</dl>${adminOrderTimeline(p)}${p.paymentReview || ['paid','confirmed'].includes(p.pay?.state) ? '<div class="banner warn">Payment exists or needs review. Closing and cancelling are restricted to protect the booking and payment record.</div>' : ''}<div class="acts">${actions.map(action => `<button class="btn sm ghost" data-act="${buttons[action][0]}" data-pid="${esc(key)}">${buttons[action][1]}</button>`).join('')}</div><p class="muted">Order and payment history are kept. Each change requires a reason.</p></div>`);
+  } catch (err) { if (adminUI.detailGate.current(ticket) && auth === authGeneration) { closeSheet(); if (err.code === 'admin_locked') return adminError(err); toast(err.serverMessage || 'Could not load this order. Try again.'); } }
+}
+function adminEditSheet(key) {
+  const p = adminPost(key); if (!p) return toast('Open the order again to edit it.');
+  showSheet(`<div class="sh-head"><div class="mid"><h3>Edit order text</h3><p>Prices and payment records stay protected</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div><form class="sh-body" id="admEditForm" novalidate>${p.kind !== 'bike' ? `<label class="field"><span>TITLE</span><input id="e_title" maxlength="80" required value="${esc(p.title)}"></label>` : ''}<label class="field"><span>DETAILS</span><textarea id="e_details" maxlength="300">${esc(p.details)}</textarea></label><button class="btn full" type="submit">Review changes</button></form>`);
+  $('#admEditForm').addEventListener('submit', e => {
+    e.preventDefault(); const title = p.kind === 'bike' ? p.title : str($('#e_title').value,80), details = str($('#e_details').value,300);
+    if (p.kind !== 'bike' && !title) return toast('Enter a title');
+    adminConfirm('Save order text', `${title}. ${details || 'No details'}. The order will show that it was edited by an admin.`,reason => api.adminPost(key,'edit',{title,details,reason}));
+  });
+}
+async function adminUserSheet(uid, offset = 0) {
+  if (!okId(uid)) return;
+  const ticket = adminUI.detailGate.begin(), auth = authGeneration;
+  showSheet('<div class="sh-body"><p>Loading customer…</p></div>', () => adminUI.detailGate.clear());
+  try {
+    const result = await http('GET',`/admin/users/${encodeURIComponent(uid)}?limit=25&offset=${offset}`);
+    if (!adminUI.detailGate.current(ticket) || auth !== authGeneration || !adminOk()) return;
+    const posts = adminRemember(result,true), u = result.profile || {};
+    adminUI.detail = u;
+    const safeToManage = uid !== S.me.id && u.role === 'user';
+    showSheet(`<div class="sh-head"><div class="mid"><h3>${esc(u.nick || 'New customer')}</h3><p>${esc(u.role || 'Customer')} · ${u.paused ? 'Paused' : 'Active'}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div><div class="sh-body"><dl class="kv"><dt>Customer ID</dt><dd>${esc(uid)}</dd><dt>Phone</dt><dd>${esc(u.phone || 'Not provided')}</dd><dt>Email</dt><dd>${esc(u.email || 'Not provided')}</dd><dt>Area</dt><dd>${esc(u.area || 'Not set')}</dd><dt>Joined</dt><dd>${esc(fmtDT(u.createdAt))}</dd><dt>UPI ID</dt><dd>${esc(u.upi || 'Not provided')}</dd><dt>Requests / offers</dt><dd>${adminNumber(u.posts)} / ${adminNumber(result.offers)}</dd></dl>${result.earnings && adminCan('view_finance') ? `<p class="muted">Received ${adminMoney(result.earnings.online)} online and ${adminMoney(result.earnings.cash)} in cash. App fees: ${adminMoney(result.earnings.fees)}.</p>` : ''}<div class="acts">${adminCan('manage_users') && safeToManage ? `<button class="btn sm ghost" data-act="adm-user-edit" data-uid="${esc(uid)}">Edit profile</button><button class="btn sm ghost" data-act="${u.paused ? 'adm-unblock' : 'adm-block'}" data-uid="${esc(uid)}">${u.paused ? 'Unpause' : 'Pause'}</button>` : ''}${adminCan('manage_staff') && uid !== S.me.id && u.role !== 'owner' ? `<button class="btn sm ghost" data-act="adm-role" data-uid="${esc(uid)}">Change staff access</button><button class="btn sm ghost" data-act="adm-resetpin" data-uid="${esc(uid)}">Reset login PIN</button>` : ''}</div><h3 class="admin-subtitle">Order history</h3><p class="muted">Requests posted and deals joined, newest first.</p>${adminOrderRows(posts)}${adminPager(result,'adm-history-page',uid)}</div>`);
+  } catch (err) { if (adminUI.detailGate.current(ticket) && auth === authGeneration) { closeSheet(); if (err.code === 'admin_locked') return adminError(err); toast(err.serverMessage || 'Could not load this customer. Try again.'); } }
+}
+function adminUserEditSheet(uid) {
+  const u = adminUI.detail; if (!u || u.id !== uid) return;
+  showSheet(`<div class="sh-head"><div class="mid"><h3>Edit customer profile</h3><p>${esc(u.nick || uid)}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div><form class="sh-body" id="admUserEdit"><label class="field"><span>NAME</span><input id="admCustomerName" maxlength="30" value="${esc(u.nick || '')}" required></label><label class="field"><span>AREA LABEL</span><input id="admCustomerArea" maxlength="60" value="${esc(u.area || '')}" required></label><p class="muted">This corrects the display label, not GPS coordinates. Login contacts and payout details require the customer's verified flow.</p><button class="btn full" type="submit">Review changes</button></form>`);
+  $('#admUserEdit').addEventListener('submit',e => { e.preventDefault(); const nick = str($('#admCustomerName').value,30), area = str($('#admCustomerArea').value,60); if (!nick || !area) return toast('Enter a name and area'); adminConfirm('Save customer profile',`Name: ${nick}. Area label: ${area}.`,reason => api.adminUser(uid,'edit',{nick,area,reason})); });
+}
+function adminRoleSheet(uid) {
+  const u = adminUI.detail; if (!u || u.id !== uid) return;
+  showSheet(`<div class="sh-head"><div class="mid"><h3>Staff access</h3><p>${esc(u.nick || uid)}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div><form class="sh-body" id="admRoleForm"><label class="field"><span>ROLE</span><select id="admRole">${[['user','Customer — no admin access'],['support','Support — view customers and orders'],['operations','Operations — manage customers and orders'],['finance','Finance — payments and fee receipts']].map(([role,label]) => `<option value="${role}" ${u.role === role ? 'selected' : ''}>${label}</option>`).join('')}</select></label><p class="muted">Staff contacts remain masked. Only the configured owner can grant staff access or change app settings.</p><button class="btn full" type="submit">Review access change</button></form>`);
+  $('#admRoleForm').addEventListener('submit',e => { e.preventDefault(); const role = $('#admRole').value; adminConfirm('Change staff access',`${u.nick || uid} will have the ${role} role. Their current sessions will need to sign in again.`,reason => api.adminUser(uid,'set_role',{role,reason})); });
+}
+
 
 // ---------- admin PIN lock (checked by the server) ----------
 const PIN_IDLE_MIN = 15;
-const PIN = { set: false, unlocked: false, loaded: false };
-const adminOk = () => S.isAdmin && PIN.loaded && (!PIN.set || PIN.unlocked);
+const PIN = { set: false, dedicated: false, unlocked: false, loaded: false, expires: 0 };
+const adminOk = () => S.isAdmin && PIN.loaded && PIN.unlocked && Date.now() < PIN.expires;
 async function loadPin() {
-  try { const r = await http("GET", "/admin/pin"); PIN.set = r.pinSet === true; PIN.unlocked = r.unlocked === true; PIN.loaded = true; }
+  const auth = authGeneration;
+  try { const r = await http("GET", "/admin/pin"); if (auth !== authGeneration || !S.isAdmin) return; PIN.set = r.pinSet === true; PIN.dedicated = r.dedicatedPinSet === true; PIN.unlocked = r.unlocked === true; PIN.loaded = true; PIN.expires = Date.now() + PIN_IDLE_MIN * 60000; }
   catch (e) { PIN.loaded = false; if (e.code !== "forbidden") toast("Couldn't check your admin lock. Try again in a moment."); }
 }
 function lockAdmin(msg) {
-  PIN.unlocked = false; http("POST", "/admin/pin/lock", {}).catch(() => {});
+  PIN.unlocked = false; clearAdminState(); http("POST", "/admin/pin/lock", {}).catch(() => {});
   if (S.view === "admin") { closeSheet(); go("home"); }
   if (msg) toast(msg);
 }
@@ -4334,15 +4409,16 @@ function pinLockSheet() {
   if (!S.isAdmin) return;
   if (!PIN.loaded) { if (pinLockSheet.busy) return; pinLockSheet.busy = true; loadPin().then(() => { pinLockSheet.busy = false; if (PIN.loaded) go("admin"); }); return; }
   if (adminOk()) return go("admin");
-  showSheet(`<div class="sh-head"><span class="ic-sm" style="--k:var(--ink)">${ic("shield")}</span><div class="mid"><h3>Admin panel locked</h3><p>Enter your admin PIN</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+  clearAdminState(); $('#admPanel')?.replaceChildren();
+  showSheet(`<div class="sh-head"><span class="ic-sm" style="--k:var(--ink)">${ic("shield")}</span><div class="mid"><h3>Admin panel locked</h3><p>${PIN.dedicated ? 'Enter your separate admin PIN' : 'Enter your account PIN'}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <form class="sh-body" id="pinForm" novalidate>
       <label class="field" id="pinWrap"><span>PIN</span><input id="pinIn" class="pin-in" type="password" inputmode="numeric" autocomplete="off" maxlength="8"></label>
       <label class="field" id="recWrap" hidden><span>RECOVERY CODE</span><input id="recIn" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="ABCD-EFGH-JKLM"></label>
       <button class="btn full" type="submit" id="pinBtn">Unlock</button>
-      <button class="btn full ghost" type="button" id="pinForgot">Forgot PIN? Use recovery code</button>
+      ${PIN.dedicated ? '<button class="btn full ghost" type="button" id="pinForgot">Forgot admin PIN? Use recovery code</button>' : '<p class="muted">Forgot your account PIN? Log out and use the recovery option on the login screen.</p><button class="btn full ghost" type="button" data-act="logout">Log out</button>'}
     </form>`);
   let recMode = false;
-  $("#pinForgot").addEventListener("click", () => { recMode = !recMode; $("#pinWrap").hidden = recMode; $("#recWrap").hidden = !recMode; $("#pinForgot").textContent = recMode ? "Use my PIN instead" : "Forgot PIN? Use recovery code"; (recMode ? $("#recIn") : $("#pinIn")).focus(); });
+  $("#pinForgot")?.addEventListener("click", () => { recMode = !recMode; $("#pinWrap").hidden = recMode; $("#recWrap").hidden = !recMode; $("#pinForgot").textContent = recMode ? "Use my PIN instead" : "Forgot admin PIN? Use recovery code"; (recMode ? $("#recIn") : $("#pinIn")).focus(); });
   setTimeout(() => $("#pinIn")?.focus(), 50);
   const f = $("#pinForm");
   f.addEventListener("submit", e => {
@@ -4352,33 +4428,30 @@ function pinLockSheet() {
       if (!recMode && !/^\d{4,8}$/.test(body.pin)) return toast("The PIN is 4 to 8 digits");
       try { await http("POST", "/admin/pin/unlock", body); }
       catch (err) { if (!recMode) $("#pinIn").value = ""; return toast(err.serverMessage || "That PIN is wrong"); }
-      if (recMode) { PIN.set = false; toast("PIN removed. Set a new one in Admin settings."); }
-      PIN.unlocked = true; closeSheet(); go("admin");
+      await loadPin();
+      if (recMode) toast('Separate admin PIN recovered. Your account PIN remains protected.');
+      closeSheet(); go("admin");
     });
   });
 }
-function pinSetSheet(mode) { // set | change | off
-  showSheet(`<div class="sh-head"><span class="ic-sm" style="--k:var(--ink)">${ic("shield")}</span><div class="mid"><h3>${mode === "off" ? "Turn off PIN" : mode === "change" ? "Change PIN" : "Set an admin PIN"}</h3><p>4 to 8 digits</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+function pinSetSheet(mode) { // A separate PIN never changes the account login PIN.
+  if (!['set','change'].includes(mode)) return;
+  showSheet(`<div class="sh-head"><span class="ic-sm" style="--k:var(--ink)">${ic("shield")}</span><div class="mid"><h3>${mode === "change" ? "Change admin PIN" : "Set an admin PIN"}</h3><p>4 to 8 digits. Your account PIN stays unchanged.</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <form class="sh-body" id="pinSetForm" novalidate>
-      ${mode === "off" ? `<label class="field"><span>CURRENT PIN</span><input id="pOld" class="pin-in" type="password" inputmode="numeric" autocomplete="off" maxlength="8"></label>` : ""}
-      ${mode !== "off" ? `<label class="field"><span>NEW PIN</span><input id="pNew" class="pin-in" type="password" inputmode="numeric" autocomplete="off" maxlength="8"></label>
-        <label class="field"><span>REPEAT NEW PIN</span><input id="pNew2" class="pin-in" type="password" inputmode="numeric" autocomplete="off" maxlength="8"></label>` : ""}
-      <button class="btn full" type="submit">${mode === "off" ? "Turn off" : "Save PIN"}</button>
+      <label class="field"><span>NEW PIN</span><input id="pNew" class="pin-in" type="password" inputmode="numeric" autocomplete="off" maxlength="8"></label>
+      <label class="field"><span>REPEAT NEW PIN</span><input id="pNew2" class="pin-in" type="password" inputmode="numeric" autocomplete="off" maxlength="8"></label>
+      <button class="btn full" type="submit">Save admin PIN</button>
     </form>`);
   const f = $("#pinSetForm");
   f.addEventListener("submit", e => {
     e.preventDefault();
     busy(f.querySelector("button"), async () => {
-      if (mode === "off") {
-        try { await http("DELETE", "/admin/pin", { pin: $("#pOld").value }); } catch (err) { return toast(err.serverMessage || "Current PIN is wrong"); }
-        PIN.set = false; closeSheet(); renderView(); return toast("PIN lock turned off");
-      }
       const a1 = $("#pNew").value, a2 = $("#pNew2").value;
       if (!/^\d{4,8}$/.test(a1)) return toast("Use 4 to 8 digits");
       if (a1 !== a2) return toast("The two PINs don't match");
       let r;
       try { r = await http("PUT", "/admin/pin", { pin: a1 }); } catch (err) { return toast(err.serverMessage || "Couldn't save the PIN. Try again."); }
-      PIN.set = true; PIN.unlocked = true;
+      PIN.set = true; PIN.dedicated = true; PIN.unlocked = true; PIN.expires = Date.now() + PIN_IDLE_MIN * 60000;
       const code = str(r.recoveryCode, 20);
       showSheet(`<div class="sh-head"><div class="mid"><h3>Save your recovery code</h3><p>Shown only once</p></div></div>
         <div class="sh-body"><p>If you forget your PIN, this code unlocks the admin panel. Write it down or keep it in your password manager.</p>
@@ -4406,7 +4479,7 @@ function openLocSheet(first = false) {
   let chosen = haveSavedLoc() ? { ...saved, how: "saved" } : null, selection = 0, closed = false;
   showSheet(`<div class="sh-head"><div class="mid"><h3>${first ? "Hello, Neighbor!" : "Your profile"}</h3><p>${first ? `You'll only see people within ${RADIUS} km` : `Logged in as ${esc(S.me.phone || S.me.email || "")}`}</p></div>${first ? "" : '<button class="x" data-act="close-sheet" aria-label="Close">×</button>'}</div>
     <form class="sh-body" id="locForm" novalidate>
-      <label class="field"><span>${S.isAdmin ? "YOUR NAME (ADMIN, CHANGE IT IN THE ADMIN PANEL)" : "YOUR NAME (NEIGHBORS SEE THIS)"}</span><input id="l_nick" required maxlength="30" autocomplete="given-name" value="${esc(S.isAdmin ? S.cfg.adminName : S.me.nick)}" placeholder="e.g. Aman" ${S.isAdmin ? "readonly" : ""}></label>
+      <label class="field"><span>YOUR NAME (NEIGHBORS SEE THIS)</span><input id="l_nick" required maxlength="30" autocomplete="given-name" value="${esc(S.me.nick)}" placeholder="e.g. Aman"></label>
       <div class="field"><span>SAVED AREA</span><button type="button" class="gps-btn" id="l_gps">${ic("pin")} Use my current location</button></div>
       <div class="field"><span id="l_areaLbl">OR SEARCH YOUR AREA</span><div class="combo"><input id="l_area" maxlength="60" aria-labelledby="l_areaLbl" placeholder="Type your area, sector or colony"></div></div>
       <div class="gps-st" id="l_gpsSt"></div>
@@ -4457,6 +4530,7 @@ async function saveMe(draft) {
   return result;
 }
 async function logout() {
+  clearAdminState(); PIN.loaded = false; PIN.unlocked = false;
   authGeneration++; S.mode = "auth"; nearbyController.stop(); resetPushSession();
   try { await http("POST", "/auth/logout", {}); } catch {}
   try { localStorage.removeItem("neighbor:me"); } catch {}
@@ -4954,9 +5028,8 @@ document.addEventListener("click", e => {
   if (act === "route") return routeSheet(pid);
   if (act === "photo") return lightbox([a.dataset.img]);
   if (act === "vplay") return voiceToggle(a.dataset.id, a.closest(".m-voice")?.dataset.d);
-  if (act === "adm-delask") { const row = $("#delRow"); if (row) row.innerHTML = `<span class="warn-t" style="color:var(--food);font-weight:700">Delete for everyone?</span><span class="acts"><button class="btn sm danger" data-act="adm-delete" data-pid="${esc(pid)}">Yes, delete</button><button class="btn sm ghost" data-act="close-sheet">Cancel</button></span>`; return; }
   if (act.startsWith("adm-")) return adminAction(a);
-  if (act === "pin-set" || act === "pin-change" || act === "pin-off") { if (!adminOk()) return pinLockSheet(); return pinSetSheet(act.slice(4)); }
+  if (act === "pin-set" || act === "pin-change") { if (!adminOk()) return pinLockSheet(); return pinSetSheet(act.slice(4)); }
   if (act === "pin-lock") return lockAdmin("Admin panel locked");
   if (act === "copy") {
     const t = a.dataset.copy || "";
@@ -5203,6 +5276,7 @@ async function googleButton(el, onCredential, text = "continue_with") {
   } catch { el.innerHTML = `<p class="muted" style="font-size:.85rem;text-align:center">Google sign-in couldn't load. Use your phone number below.</p>`; return false; }
 }
 function showLogin(msg = "") {
+  clearAdminState(); PIN.loaded = false; PIN.unlocked = false;
   const wasLive = S.mode === "live";
   authGeneration++; S.nearby = null; nearbyController.stop();
   S.mode = "auth"; S.me.id = null; wsStop = true; if (ws) { try { ws.close(); } catch {} ws = null; }
@@ -5408,6 +5482,9 @@ async function boot() {
   } catch {}
   renderShell(); renderView(); authConfig();
   await loadFeed();
+  for (const event of ['pointerdown','keydown']) document.addEventListener(event, () => { if (S.view === 'admin' && adminOk()) PIN.expires = Date.now() + PIN_IDLE_MIN * 60000; }, {passive:true});
+  setInterval(() => { if (S.view === 'admin' && PIN.unlocked && Date.now() >= PIN.expires) lockAdmin('Admin panel locked after inactivity'); }, 30000);
+  window.addEventListener('hashchange', () => { if (location.hash === '#admin') { if (S.mode === 'live') go('admin'); else adminRequested = true; } });
   setInterval(() => { if (S.mode === "live" && !document.hidden) loadFeed(); }, 45000);
   document.addEventListener("visibilitychange", () => { void nearbyController.sync(); if (!document.hidden && S.mode === "live") { loadFeed(); connectWS(); } });
   window.addEventListener("online", () => { void nearbyController.sync(); });

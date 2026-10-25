@@ -313,7 +313,8 @@ func TestPushNotifications(t *testing.T) {
 	if code, _ := asha.do("POST", "/v1/admin/push", map[string]any{"title": "Hi", "body": "x"}); code != 403 {
 		t.Fatalf("non-admin broadcast: %d", code)
 	}
-	if out := admin.must("POST", "/v1/admin/push", map[string]any{"title": "Diwali offer", "body": "No app fee this week!"}); out["people"].(float64) != 2 {
+	testApp.cfg.OwnerPhones = []string{"+919999900001"}
+	if out := admin.must("POST", "/v1/admin/push", map[string]any{"reason": "Test announcement", "title": "Diwali offer", "body": "No app fee this week!"}); out["people"].(float64) != 2 {
 		t.Fatalf("broadcast people: %v", out)
 	}
 	flush()

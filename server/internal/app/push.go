@@ -481,11 +481,19 @@ func (a *App) deletePushDevice(w http.ResponseWriter, r *http.Request) error {
 
 // POST /v1/admin/push {title, body}: an announcement to everyone who has notifications on.
 func (a *App) adminPush(w http.ResponseWriter, r *http.Request) error {
+	if err := a.requireAdminPermission(r, "manage_settings"); err != nil {
+		return err
+	}
 	var in struct {
-		Title string `json:"title"`
-		Body  string `json:"body"`
+		Reason string `json:"reason"`
+		Title  string `json:"title"`
+		Body   string `json:"body"`
 	}
 	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	reason, err := adminReason(in.Reason)
+	if err != nil {
 		return err
 	}
 	ctx, u := r.Context(), currentUser(r)
@@ -497,7 +505,15 @@ func (a *App) adminPush(w http.ResponseWriter, r *http.Request) error {
 		return errf(http.StatusTooManyRequests, "rate_limited", "That's a lot of announcements. Try again in a while.")
 	}
 	data, _ := json.Marshal(map[string]string{"type": "news"})
-	res, err := a.db.ExecContext(ctx, `
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := a.requireAdminPermissionTx(r, tx, "manage_settings"); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `
 		INSERT INTO push_outbox (user_id, kind, title, body, tag, data)
 		SELECT DISTINCT d.user_id, 'news', $1, $2, 'news', $3::jsonb FROM push_devices d
 		JOIN sessions s ON s.token_hash = d.session_hash
@@ -506,11 +522,16 @@ func (a *App) adminPush(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	n, _ := res.RowsAffected()
+	if err := a.auditTx(r, tx, "admin.push.broadcast", "", map[string]any{"title": title, "people": n, "reason": reason}); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
 	if n > 0 {
 		a.kickPush()
 		_, _ = a.db.ExecContext(ctx, `SELECT pg_notify($1, '')`, pushChannel)
 	}
-	a.audit(r, "push_broadcast", "", map[string]any{"title": title, "people": n})
 	return ok(w, map[string]any{"people": n})
 }
 

@@ -430,11 +430,12 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   /// The name to show for a person. Nobody else can pass as the admin.
   String nameOf(String? id) {
     if (id == null) return 'Neighbor';
-    if (isAdminId(id)) return config.adminName;
     final n = id == me.id
         ? (me.nick.isEmpty ? 'You' : me.nick)
         : (people[id]?.nick.isNotEmpty == true ? people[id]!.nick : 'Neighbor');
-    return id != me.id && n.toLowerCase() == config.adminName.toLowerCase()
+    return id != me.id &&
+            !isAdminId(id) &&
+            n.toLowerCase() == config.adminName.toLowerCase()
         ? '$n (member)'
         : n;
   }

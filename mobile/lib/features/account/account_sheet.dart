@@ -78,9 +78,7 @@ class _AccountSheetState extends State<_AccountSheet> {
     final me = s.me;
     final due = s.feeDue;
     final gid = _googleClientId ?? '';
-    final title = me.isAdmin
-        ? s.config.adminName
-        : (me.nick.isNotEmpty ? me.nick : 'Your account');
+    final title = me.nick.isNotEmpty ? me.nick : 'Your account';
     final sub = [
       me.login,
       me.area.isNotEmpty ? me.area : 'Area not set',
