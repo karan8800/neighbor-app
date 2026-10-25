@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"math"
 	"net/http"
 	"strings"
@@ -166,123 +165,6 @@ func (a *App) adminUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	out["user"], out["offers"], out["earnings"] = pub, offers, e
 	return ok(w, out)
-}
-
-func (a *App) adminPostAction(w http.ResponseWriter, r *http.Request) error {
-	var in struct {
-		Action  string `json:"action"` // hide | unhide | close | cancel | edit | delete
-		Title   string `json:"title"`
-		Details string `json:"details"`
-	}
-	if err := readJSON(r, &in); err != nil {
-		return err
-	}
-	ctx := r.Context()
-	tx, err := a.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	p, err := loadPost(ctx, tx, chi.URLParam(r, "id"), true)
-	if err != nil {
-		return err
-	}
-	switch in.Action {
-	case "hide", "unhide":
-		_, err = tx.ExecContext(ctx, `UPDATE posts SET hidden = $2, updated_at = now() WHERE id = $1`, p.ID, in.Action == "hide")
-	case "close":
-		if p.Status != "open" && p.Status != "accepted" {
-			return conflict("state", "This request is already finished.")
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE posts SET status = 'closed', updated_at = now() WHERE id = $1`, p.ID)
-	case "cancel":
-		if p.Status != "accepted" {
-			return conflict("state", "There's no deal to cancel.")
-		}
-		if err := a.blockIfPaid(ctx, tx, p.ID); err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, `DELETE FROM payments WHERE post_id = $1`, p.ID); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE posts SET status = 'open', helper_id = NULL, deal_at = NULL, updated_at = now() WHERE id = $1`, p.ID)
-	case "edit":
-		title, details := clean(in.Title, 80), clean(in.Details, 300)
-		if p.Kind != "bike" && title == "" {
-			return badRequest("Title can't be empty.")
-		}
-		if p.Kind == "bike" {
-			title = p.Title
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE posts SET title = $2, details = $3, admin_edited = TRUE, updated_at = now() WHERE id = $1`, p.ID, title, details)
-	case "delete":
-		_, err = tx.ExecContext(ctx, `DELETE FROM posts WHERE id = $1`, p.ID)
-	default:
-		return badRequest("Unknown action.")
-	}
-	if err != nil {
-		return err
-	}
-	users := a.interested(ctx, p.ID, true) // before commit, while the post still exists
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	a.audit(r, "admin.post."+in.Action, p.PublicID, nil)
-	a.publish(context.WithoutCancel(ctx), event{Type: "changed", Post: p.PublicID, Users: users})
-	return ok(w, nil)
-}
-
-func (a *App) adminUserAction(w http.ResponseWriter, r *http.Request) error {
-	var in struct {
-		Action string `json:"action"` // pause | unpause | dues_confirm | reset_pin | make_admin | remove_admin
-		Amount int    `json:"amount"`
-	}
-	if err := readJSON(r, &in); err != nil {
-		return err
-	}
-	ctx, me := r.Context(), currentUser(r)
-	var id int64
-	var pub, role string
-	if err := a.db.QueryRowContext(ctx, `SELECT id, public_id, role FROM users WHERE public_id = $1`, chi.URLParam(r, "id")).Scan(&id, &pub, &role); err != nil {
-		return errNotFound
-	}
-	var err error
-	switch in.Action {
-	case "pause", "unpause":
-		if role == "admin" {
-			return badRequest("Admins can't be paused.")
-		}
-		// paused users keep their session: they can still browse and settle payments
-		_, err = a.db.ExecContext(ctx, `UPDATE users SET paused = $2, updated_at = now() WHERE id = $1`, id, in.Action == "pause")
-	case "dues_confirm":
-		e, eerr := a.earnings(ctx, id)
-		if eerr != nil {
-			return eerr
-		}
-		if in.Amount < 0 || in.Amount > e.Fees {
-			return badRequest("That amount is more than this person owes.")
-		}
-		_, err = a.db.ExecContext(ctx, `UPDATE users SET dues_verified = $2 WHERE id = $1`, id, in.Amount)
-	case "reset_pin": // the person creates a new PIN at their next login
-		_, err = a.db.ExecContext(ctx, `UPDATE users SET pin_hash = '', recovery_hash = '', pin_fails = 0, pin_locked_until = NULL, updated_at = now() WHERE id = $1`, id)
-	case "make_admin":
-		_, err = a.db.ExecContext(ctx, `UPDATE users SET role = 'admin', paused = FALSE, updated_at = now() WHERE id = $1`, id)
-	case "remove_admin":
-		if id == me.ID {
-			return badRequest("You can't remove yourself as admin.")
-		}
-		_, err = a.db.ExecContext(ctx, `UPDATE users SET role = 'user', updated_at = now() WHERE id = $1`, id)
-	default:
-		return badRequest("Unknown action.")
-	}
-	if err != nil {
-		return err
-	}
-	if strings.HasSuffix(in.Action, "_admin") {
-		a.invalidateConfig()
-	}
-	a.audit(r, "admin.user."+in.Action, pub, map[string]any{"amount": in.Amount})
-	return ok(w, nil)
 }
 
 func (a *App) adminConfig(w http.ResponseWriter, r *http.Request) error {
