@@ -67,5 +67,24 @@ class AndroidReleaseTest(unittest.TestCase):
             with self.subTest(previous=old), self.assertRaises(ValueError):
                 release.check_previous(current, old)
 
+    def test_ci_build_number_overrides_only_source_build_number(self):
+        badging = self.badging.replace("versionCode='8'", "versionCode='1007'")
+        self.assertEqual(self.build(badging=badging, build_number='1007')['version_code'], 1007)
+        for args in (dict(build_number='1007'), dict(badging=badging, build_number='1008'),
+                     dict(badging=badging.replace('1.4.0', '1.4.1'), build_number='1007')):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                self.build(**args)
+
+    def test_build_numbers_are_positive_bounded_and_stable_across_retries(self):
+        self.assertEqual(release.automatic_build_number('7'), '1007')
+        self.assertEqual(release.automatic_build_number('7'), '1007')
+        self.assertEqual(release.automatic_build_number('2099999000'), '2100000000')
+        for number in ('', '0', '-1', '1.0', 'true', '2099999001'):
+            with self.subTest(number=number), self.assertRaises(ValueError):
+                release.automatic_build_number(number)
+        for number in ('', '0', '-1', '1.0', '2100000001'):
+            with self.subTest(number=number), self.assertRaises(ValueError):
+                self.build(build_number=number)
+
 
 if __name__ == '__main__': unittest.main()

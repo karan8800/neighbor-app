@@ -183,7 +183,22 @@ def android_preflight(root: Path, mode: str, api_base: str, require_push: bool, 
     need(lock.is_file() and "packages:" in lock.read_text(encoding="utf-8-sig") and "sdks:" in lock.read_text(encoding="utf-8-sig"), "Commit mobile/pubspec.lock, then run flutter pub get --enforce-lockfile.")
     validate_api_base(api_base, production=mode == "production")
     firebase = validate_firebase(mobile / "firebase/google-services.json", require_push)
-    bundled = mobile / "android-keys/neighbor-test.p12"
+    validate_signing_key(root, env, production=mode == "production")
+    if mode == "production":
+        signing_lineage(env)
+    print(f"Android preflight passed: version {version.group(0).split(':', 1)[1].strip()}, mode {mode}, Firebase {'configured' if firebase else 'not configured (push unavailable)' }.")
+
+
+def signing_lineage(env: dict[str, str]) -> Path:
+    lineage = Path(env.get("NEIGHBOR_SIGNING_LINEAGE", "").strip()).expanduser()
+    need(lineage.is_absolute() and lineage.is_file() and lineage.stat().st_size > 0,
+         "NEIGHBOR_SIGNING_LINEAGE must be an absolute path to the existing persisted signing lineage.")
+    return lineage
+
+
+def validate_signing_key(root: Path, env: dict[str, str], *, production: bool) -> tuple[Path | None, bytes | None, bytes | None]:
+    """Return verified certificate bytes without exposing any keystore passwords."""
+    bundled = root / "mobile/android-keys/neighbor-test.p12"
     need(bundled.is_file(), "Bundled test keystore is missing.")
     upload = env.get("NEIGHBOR_UPLOAD_KEYSTORE", "").strip()
     if upload:
@@ -191,15 +206,17 @@ def android_preflight(root: Path, mode: str, api_base: str, require_push: bool, 
         need(key.is_absolute() and key.is_file(), "NEIGHBOR_UPLOAD_KEYSTORE must be an absolute path to an existing private keystore.")
         for name in ("NEIGHBOR_UPLOAD_STORE_PASSWORD", "NEIGHBOR_UPLOAD_KEY_ALIAS", "NEIGHBOR_UPLOAD_KEY_PASSWORD"):
             need(bool(env.get(name, "").strip()), f"Missing signing setting: {name}.")
-        if mode == "production":
+        if production:
             need(hashlib.sha256(key.read_bytes()).digest() != hashlib.sha256(bundled.read_bytes()).digest(), "The bundled public test key cannot sign a production build.")
             cert_env = {**env, "NEIGHBOR_TEST_STORE_PASSWORD": "neighbor-test-key"}
             private_cert = signing_certificate(key, env["NEIGHBOR_UPLOAD_KEY_ALIAS"], "NEIGHBOR_UPLOAD_STORE_PASSWORD", cert_env)
             test_cert = signing_certificate(bundled, "neighbor", "NEIGHBOR_TEST_STORE_PASSWORD", cert_env)
             need(private_cert != test_cert, "The bundled public test certificate cannot sign a production build, even in a renamed keystore.")
+            return key, private_cert, test_cert
+        return key, None, None
     else:
-        need(mode != "production", "Production build requires a private upload keystore; test-key fallback is forbidden.")
-    print(f"Android preflight passed: version {version.group(0).split(':', 1)[1].strip()}, mode {mode}, Firebase {'configured' if firebase else 'not configured (push unavailable)' }.")
+        need(not production, "Production build requires a private upload keystore; test-key fallback is forbidden.")
+    return None, None, None
 
 
 def main() -> int:

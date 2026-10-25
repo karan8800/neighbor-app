@@ -1,6 +1,6 @@
 # NeighborDoor: complete project handoff
 
-**Status:** 25 October 2026. GitHub documentation baseline: v30; historical deployed lineage: v28/v29. Earlier fixes through Android **1.3.0+7** were pushed by the owner to `fix/verified-app-fixes` at `d7f68970`; main remains `3e3f18b9` and the live web content matches main. Current local updater work targets Android **1.4.0+8** and has not been pushed, published or deployed. See [APP_UPDATES.md](APP_UPDATES.md) for distribution/signing prerequisites and [APP_UPDATE_VALIDATION.md](APP_UPDATE_VALIDATION.md) for checks and remaining rollout work. [AUTO_LOCATION_VALIDATION.md](AUTO_LOCATION_VALIDATION.md) and [RELIABILITY_VALIDATION.md](RELIABILITY_VALIDATION.md) record the earlier phases. The app is called **NeighborDoor** (it was "Neighbor" until v27).
+**Status:** 25 October 2026. Earlier fixes and the Android updater were merged in PR #1 at main **38aed4a049eb0e55f004893e9c83e35b6850d13a**; GitHub checks passed and Render identifies that commit as live. The owner reports users installed **1.4.0+8 TEST-ONLY**. The local private-signed **1.5.0+1000**, Android 9+, passed the old-app migration, synthetic-data preservation, old-key rejection and next-private-version installation checks. Firebase and Google Android certificate registrations are complete with owner approval. GitHub signing secrets, Render distribution and automatic release publication are not activated at this checkpoint. See [PRODUCTION_RELEASE_VALIDATION.md](PRODUCTION_RELEASE_VALIDATION.md) for evidence and limits, and [APP_UPDATES.md](APP_UPDATES.md) for setup and migration. [APP_UPDATE_VALIDATION.md](APP_UPDATE_VALIDATION.md), [AUTO_LOCATION_VALIDATION.md](AUTO_LOCATION_VALIDATION.md) and [RELIABILITY_VALIDATION.md](RELIABILITY_VALIDATION.md) record the earlier fixes. The app is called **NeighborDoor** (it was "Neighbor" until v27).
 **Owner:** Karan Kumar · GitHub `karan8800` · repo `karan8800/neighbor-app` (private) · live at <https://neighbor-app.onrender.com>.
 
 > **Detailed reference:** every feature, rule, limit, algorithm, API field and screen is in [`docs/SPEC.md`](SPEC.md)
@@ -28,10 +28,10 @@ Ye cheezein **Claude account se alag hain**. Claude account delete karne se ye *
 | Code + website + app + docs | GitHub `karan8800/neighbor-app` | aapka GitHub |
 | Live website/API | Render (`neighbor-app`) | Render (GitHub se login) |
 | Database | Neon | Neon (GitHub se login) |
-| Google login setup | Google Cloud project "Neighbor" | aapka Google account |
-| App notifications | Firebase project (same "Neighbor" project) | aapka Google account |
+| Google login setup | Google Cloud project "Neighbor" (`neighbor-512300`) | aapka Google account |
+| App notifications | Firebase project `neighbor-59693` (separate from Google login) | aapka Google account |
 | Online payments | Razorpay Dashboard | aapka Razorpay account |
-| Android APK | GitHub → Actions → Artifacts | aapka GitHub |
+| Android APK | Customer builds: private GitHub Releases, delivered through the backend; Actions artifacts are for validation | aapka GitHub |
 
 **Purana account delete karne se pehle sirf ek baat pakki karo:** ye v26 GitHub pe push ho chuka ho. GitHub pe repo kholo, upar file list mein
 `CLAUDE.md` dikh rahi ho, to sab safe hai.

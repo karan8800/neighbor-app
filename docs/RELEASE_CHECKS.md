@@ -1,6 +1,6 @@
 # NeighborDoor checks before a release
 
-The earlier fixes and checks were pushed to `fix/verified-app-fixes` at `d7f68970`; this does not prove a merge or deployment. The subsequent Android updater changes are local until explicitly delivered. They do not buy or enable a map, notification, payment, or other service. See [APP_UPDATES.md](APP_UPDATES.md) for the separate customer APK publication process and signing prerequisite.
+Earlier fixes and the updater were merged in PR #1 at `38aed4a`; Render identifies that commit as live. The current Android 9+ production-signing and automatic-publication work must still be delivered and configured before it can publish updates. These changes do not buy or enable a map, notification, payment, or other service. See [APP_UPDATES.md](APP_UPDATES.md) for the one-time migration and publication setup.
 
 ## Automatic checks
 
@@ -13,7 +13,7 @@ The earlier fixes and checks were pushed to `fix/verified-app-fixes` at `d7f6897
 | Browser | Playwright **1.64.1** with Chromium, a separate disposable PostGIS database and local DEV_MODE server. Runs `e2e_payment_order.py`, `e2e_reliability.py` and `e2e_nearby.py` on real browser screens; screenshots and the local server log are retained. Geo responses/failures are mocked and no paid-provider credentials are used. |
 | Android | Flutter **3.44.0**, Java **17**, the committed `pubspec.lock` with `--enforce-lockfile`, fatal analyzer warnings/infos, all Flutter tests, and a release-mode APK build. Ordinary runs require no private signing or provider credentials. |
 
-Quality-check workflow tokens have `contents: read` only. The explicit Android publication workflow gives only its final publish job `contents: write`. Checkout does not persist credentials. Jobs have time limits; a newer commit cancels older checks on the same ref. The Android job receives no secrets when called by the ordinary Quality checks workflow. Go JSON results, browser evidence and APK build metadata/checksums are retained for 14 days. Native updater tests run with `:app:testReleaseUnitTest -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false`, explicitly enabling the release test variant under AGP 9.
+Quality-check workflow tokens have `contents: read` only. The Android publication workflow runs on main pushes or manual recovery and gives only its final publish job `contents: write`. Checkout does not persist credentials. Jobs have time limits; a newer commit cancels older standalone checks on the same ref. Publication is serialized without cancelling an active release. The Android job receives no secrets when called by ordinary Quality checks. Go JSON results, browser evidence and APK build metadata/checksums are retained for 14 days. Native updater tests run with `:app:testReleaseUnitTest -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false`, explicitly enabling the release test variant under AGP 9.
 
 After these files are eventually pushed and the workflow has run, the repository owner should make **Quality gate** a required status check in the GitHub branch rule for `main` and require pull requests. Repository settings cannot be enforced by workflow YAML alone; that rule has **not** been changed here. Render auto-deploy settings also remain unchanged, so a green check must be required before merging into its deployment branch.
 
@@ -55,16 +55,17 @@ The preparation script saves and restores the committed lockfile around `flutter
 
 An ordinary CI APK is named **neighbordoor-android-TEST-ONLY-...** and includes `BUILD_INFO.txt` and `SHA256SUMS.txt`. It uses the existing **public bundled test key** so existing development installs can be updated. `--release` describes compiler optimization; it does **not** make that signing key suitable for a production release. Never distribute this artifact as a production release.
 
-Only build a production candidate for a commit whose **Quality gate** has passed. A production candidate is an **explicit manual** run of **NeighborDoor Android checks**, with `production` enabled. It builds an artifact; it does not publish an app or deploy the server. Before that run, the repository owner supplies these GitHub Actions **secrets**, without committing or sharing their values in chat:
+Only build a production candidate for a commit whose **Quality gate** has passed. **Publish Android update** does this automatically for main pushes before invoking the private-signed build and publication. A manual **NeighborDoor Android checks** run with `production` enabled produces an artifact only. Configure these GitHub Actions **secrets**, without committing or sharing their values in chat:
 
 - `NEIGHBOR_UPLOAD_KEYSTORE_BASE64` — base64 encoding of a private upload keystore.
 - `NEIGHBOR_UPLOAD_STORE_PASSWORD`.
 - `NEIGHBOR_UPLOAD_KEY_ALIAS`.
 - `NEIGHBOR_UPLOAD_KEY_PASSWORD`.
+- `NEIGHBOR_SIGNING_LINEAGE_BASE64` — the persisted old-test-to-private signing lineage, never a newly regenerated lineage per build.
 
-Set the non-secret repository **variable** `NEIGHBOR_API_BASE` explicitly to the deployed HTTPS origin. Production preflight rejects HTTP, credentials in URLs, paths/query strings, local/private IP addresses, a missing key, a copy of the bundled test key, and a repacked keystore containing its public test certificate. The Android Gradle configuration also refuses to fall back to the bundled key when a configured private keystore is missing. The temporary CI key file is removed after the job.
+Set repository **variables** `NEIGHBOR_API_BASE` to the deployed HTTPS origin and `NEIGHBOR_RELEASE_CERT_SHA256` to the private signing certificate fingerprint. Production preflight rejects HTTP, credentials in URLs, paths/query strings, local/private IP addresses, a missing key/lineage, a copy of the bundled test key, and a repacked keystore containing its public test certificate. Gradle refuses to fall back to the bundled key when the configured private keystore is missing. Final signing verifies minimum SDK 28, the exact lineage/capabilities, actual package/version and private signer, then creates a v3-only APK. Temporary CI key and lineage files are removed after the job.
 
-For a local production candidate, set `NEIGHBOR_BUILD_MODE=production`, the absolute `NEIGHBOR_UPLOAD_KEYSTORE` path and the three password/alias environment variables. Run production preflight before building:
+For a local production candidate, set `NEIGHBOR_BUILD_MODE=production`, absolute `NEIGHBOR_UPLOAD_KEYSTORE` and `NEIGHBOR_SIGNING_LINEAGE` paths, `NEIGHBOR_RELEASE_CERT_SHA256`, and the three password/alias environment variables. Run production preflight before building, then run `tools/sign_android_release.py` against the APK with the pinned SDK tools, as the workflow does:
 
 ```bash
 python3 tools/check_release.py android --mode production --api-base https://your-real-api-host

@@ -1,12 +1,15 @@
 name: Publish Android update
 
-# Publishing is explicit. A source push runs checks; it never distributes an unreviewed APK.
+# Every main push publishes only after quality checks and private-key verification.
+# Re-run a failed run to resume its immutable candidate; manual runs recover/setup releases.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       notes:
         description: Short release notes shown with the update (maximum 2000 characters)
-        required: true
+        required: false
         type: string
 
 permissions:
@@ -17,24 +20,51 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  quality:
+  prepare:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      build_number: ${{ steps.version.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: version
+        name: Allocate a retry-stable Android build number
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          from tools.android_release import automatic_build_number
+          print('build_number=' + automatic_build_number(os.environ['GITHUB_RUN_NUMBER']))
+          PY
+
+  quality:
+    needs: prepare
     uses: ./.github/workflows/checks.yml
 
   production:
-    needs: quality
+    needs: [prepare, quality]
     uses: ./.github/workflows/android.yml
     with:
       production: true
       require_push: false
+      build_number: ${{ needs.prepare.outputs.build_number }}
     secrets:
       NEIGHBOR_UPLOAD_KEYSTORE_BASE64: ${{ secrets.NEIGHBOR_UPLOAD_KEYSTORE_BASE64 }}
       NEIGHBOR_UPLOAD_STORE_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_STORE_PASSWORD }}
       NEIGHBOR_UPLOAD_KEY_ALIAS: ${{ secrets.NEIGHBOR_UPLOAD_KEY_ALIAS }}
       NEIGHBOR_UPLOAD_KEY_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_KEY_PASSWORD }}
+      NEIGHBOR_SIGNING_LINEAGE_BASE64: ${{ secrets.NEIGHBOR_SIGNING_LINEAGE_BASE64 }}
 
   publish:
-    needs: [quality, production]
+    needs: [prepare, quality, production]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -42,11 +72,13 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      RELEASE_NOTES: ${{ inputs.notes }}
+      RELEASE_NOTES: ${{ inputs.notes || 'This update includes the latest NeighborDoor features, fixes and reliability improvements.' }}
       EXPECTED_CERTIFICATE: ${{ vars.NEIGHBOR_RELEASE_CERT_SHA256 }}
+      RELEASE_BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -71,30 +103,11 @@ jobs:
           grep -Fx "Commit: $GITHUB_SHA" BUILD_INFO.txt
           mv app-release.apk neighbordoor.apk
           python3 -c 'import os,pathlib; pathlib.Path("notes.txt").write_text(os.environ["RELEASE_NOTES"],encoding="utf-8")'
-          # An API failure must not be mistaken for the first release.
-          gh api "repos/$GH_REPO/releases?per_page=1" > releases.json
-          previous=()
-          if gh api "repos/$GH_REPO/releases/latest" > latest.json 2> latest-error.txt; then
-            tag=$(python3 -c 'import json; print(json.load(open("latest.json"))["tag_name"])')
-            mkdir previous
-            gh release download "$tag" --pattern android-update.json --dir previous
-            previous=(--previous previous/android-update.json)
-          else
-            grep -q 'HTTP 404' latest-error.txt || { cat latest-error.txt; exit 1; }
-          fi
           tools="$ANDROID_HOME/build-tools/36.0.0"
           test -x "$tools/apksigner" && test -x "$tools/aapt"
-          python3 ../tools/android_release.py --apk neighbordoor.apk --apksigner "$tools/apksigner" --aapt "$tools/aapt" --expected-certificate "$EXPECTED_CERTIFICATE" --notes-file notes.txt --output android-update.json "${previous[@]}"
-      - name: Publish complete assets atomically through a draft release
+          python3 ../tools/android_release.py --apk neighbordoor.apk --apksigner "$tools/apksigner" --aapt "$tools/aapt" --expected-certificate "$EXPECTED_CERTIFICATE" --notes-file notes.txt --build-number "$RELEASE_BUILD_NUMBER" --output android-update.json
+      - name: Resume or publish a complete immutable release
         shell: bash
         run: |
           set -euo pipefail
-          cd release
-          tag=$(python3 -c 'import json; m=json.load(open("android-update.json")); print("android-v%s-%s" % (m["version_name"],m["version_code"]))')
-          # Never overwrite a version already handed to users, even after an interrupted attempt.
-          if gh release view "$tag" > /dev/null 2>&1; then
-            echo 'This release already exists. Inspect any incomplete draft or increment the app build number.'
-            exit 1
-          fi
-          gh release create "$tag" --target "$GITHUB_SHA" --draft --title "NeighborDoor $tag" --notes-file notes.txt neighbordoor.apk android-update.json
-          gh release edit "$tag" --draft=false --latest
+          python3 tools/publish_android_release.py --apk release/neighbordoor.apk --manifest release/android-update.json --sha "$GITHUB_SHA"

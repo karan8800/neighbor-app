@@ -39,7 +39,9 @@ class ReleaseChecksTest(unittest.TestCase):
     def private_key_env(self):
         key = self.root / "private-keystore.p12"
         key.write_bytes(b"private key placeholder")
-        return {"NEIGHBOR_UPLOAD_KEYSTORE": str(key), "NEIGHBOR_UPLOAD_KEY_ALIAS": "upload", "NEIGHBOR_UPLOAD_STORE_PASSWORD": "store-secret", "NEIGHBOR_UPLOAD_KEY_PASSWORD": "key-secret"}
+        lineage = self.root / "release.lineage"
+        lineage.write_bytes(b"persisted lineage placeholder")
+        return {"NEIGHBOR_UPLOAD_KEYSTORE": str(key), "NEIGHBOR_UPLOAD_KEY_ALIAS": "upload", "NEIGHBOR_UPLOAD_STORE_PASSWORD": "store-secret", "NEIGHBOR_UPLOAD_KEY_PASSWORD": "key-secret", "NEIGHBOR_SIGNING_LINEAGE": str(lineage)}
 
     def test_ordinary_ci_needs_no_provider_or_signing_secrets(self):
         self.android()
@@ -106,6 +108,15 @@ class ReleaseChecksTest(unittest.TestCase):
     def test_separate_private_certificate_passes_production_preflight(self):
         with patch.object(checks, "signing_certificate", side_effect=[b"private certificate", b"test certificate"]):
             self.android(mode="production", env=self.private_key_env())
+
+    def test_production_requires_persisted_absolute_lineage(self):
+        env = self.private_key_env()
+        for value in ("", "release.lineage", str(self.root / "missing.lineage"), str(self.root)):
+            with self.subTest(value=value):
+                env["NEIGHBOR_SIGNING_LINEAGE"] = value
+                with patch.object(checks, "signing_certificate", side_effect=[b"private certificate", b"test certificate"]):
+                    with self.assertRaisesRegex(checks.CheckFailed, "NEIGHBOR_SIGNING_LINEAGE"):
+                        self.android(mode="production", env=env)
 
     def test_production_api_rejects_http_credentials_and_local_targets(self):
         for url in ("http://neighbor-app.onrender.com", "https://localhost", "https://127.0.0.1", "https://10.0.0.1", "https://user:secret@api.company.com", "https://api.company.com/v1", "https://api.company.com?key=secret", "https://example.com", "https://api.company.com:0"):
@@ -187,8 +198,19 @@ class AndroidPreparationTest(unittest.TestCase):
         self.assertEqual(first, self.gradle.read_text(encoding="utf-8"))
         self.assertIn('if (production && upload.isNullOrEmpty())', first)
         self.assertIn('if (!uploadFile.isFile)', first)
-        self.assertIn('minSdk = maxOf(24, flutter.minSdkVersion)', first)
+        self.assertIn('minSdk = maxOf(28, flutter.minSdkVersion)', first)
+        self.assertIn('NEIGHBOR_SIGNING_LINEAGE', first)
+        self.assertEqual(first.count('import java.io.File\n'), 1)
+        self.assertIn('!File(lineage).isAbsolute', first)
+        self.assertNotIn('java.io.File(lineage)', first)
         self.assertEqual(first.count('create("neighbor")'), 1)
+
+    def test_preparation_upgrades_previously_generated_android_7_project(self):
+        self.prepare()
+        self.gradle.write_text(self.gradle.read_text(encoding="utf-8").replace(
+            'minSdk = maxOf(28, flutter.minSdkVersion)', 'minSdk = maxOf(24, flutter.minSdkVersion)'), encoding="utf-8")
+        self.prepare()
+        self.assertIn('minSdk = maxOf(28, flutter.minSdkVersion)', self.gradle.read_text(encoding="utf-8"))
 
     def test_updater_uses_private_cache_provider_and_registers_native_bridge_once(self):
         self.prepare()
@@ -203,6 +225,19 @@ class AndroidPreparationTest(unittest.TestCase):
         activity = (self.app / 'src/main/kotlin/com/aitainment/neighbor/MainActivity.kt').read_text(encoding='utf-8')
         self.assertEqual(activity.count('NeighborUpdater(this,'), 1)
         self.assertIn('neighbor_alerts', activity)
+
+    def test_unused_androidx_receiver_permission_is_removed_by_manifest_merger(self):
+        import xml.etree.ElementTree as ET
+        self.prepare()
+        self.prepare()
+        manifest = ET.parse(self.app / 'src/main/AndroidManifest.xml').getroot()
+        android_name = '{http://schemas.android.com/apk/res/android}name'
+        merger_node = '{http://schemas.android.com/tools}node'
+        for element in ('permission', 'uses-permission'):
+            markers = [node for node in manifest.findall(element)
+                       if node.get(android_name) == '${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION']
+            self.assertEqual(len(markers), 1)
+            self.assertEqual(markers[0].get(merger_node), 'remove')
 
     def test_removing_firebase_source_clears_generated_configuration(self):
         firebase = {"project_info": {"project_number": "123456", "project_id": "neighbor-test"}, "client": [{"client_info": {"mobilesdk_app_id": "1:123456:android:abc123", "android_client_info": {"package_name": "com.aitainment.neighbor"}}, "api_key": [{"current_key": "public-test-api-key"}]}]}

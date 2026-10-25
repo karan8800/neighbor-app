@@ -14,12 +14,15 @@ def need(cond, what):
     if not cond:
         sys.exit(f"patch_android: couldn't apply '{what}'. The Flutter template changed; update tool/patch_android.py.")
 
-# ---- build.gradle.kts: minimum Android 7 (API 24), explicit signing mode
+# ---- build.gradle.kts: Android 9+ (API 28) supports the release signing lineage.
 # Update this block on every run, including already-generated projects.
 g = read(gradle)
+if not re.search(r'^import java\.io\.File\s*$', g, re.M):
+    g = 'import java.io.File\n\n' + g
+g, n = re.subn(r"minSdk\s*=\s*(?:flutter\.minSdkVersion|maxOf\(\d+,\s*flutter\.minSdkVersion\))",
+               "minSdk = maxOf(28, flutter.minSdkVersion)", g)
+need(n == 1, "minSdk")
 if 'signingConfigs.getByName("neighbor")' not in g:
-    g, n = re.subn(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = maxOf(24, flutter.minSdkVersion)", g)
-    need(n == 1, "minSdk")
     g, n = re.subn(r"    buildTypes \{\n", '    signingConfigs {\n    }\n\n    buildTypes {\n        debug {\n            signingConfig = signingConfigs.getByName("neighbor")\n        }\n', g, count=1)
     need(n == 1, "signingConfigs")
     g, n = re.subn(r'signingConfig = signingConfigs\.getByName\("debug"\)',
@@ -33,6 +36,13 @@ signing = '''    signingConfigs {
             val production = System.getenv("NEIGHBOR_BUILD_MODE") == "production"
             if (production && upload.isNullOrEmpty()) {
                 throw GradleException("Production signing requires NEIGHBOR_UPLOAD_KEYSTORE")
+            }
+            if (production) {
+                val lineage = System.getenv("NEIGHBOR_SIGNING_LINEAGE")?.trim()
+                if (lineage.isNullOrEmpty() || !File(lineage).isAbsolute || !file(lineage).isFile) {
+                    throw GradleException("Production signing requires the persisted NEIGHBOR_SIGNING_LINEAGE file")
+                }
+                // The verified v3 lineage is applied after the Flutter build by sign_android_release.py.
             }
             if (!upload.isNullOrEmpty()) {
                 val uploadFile = file(upload)
@@ -66,6 +76,21 @@ write(gradle, g)
 
 # ---- AndroidManifest.xml: name, icon, permissions, no cloud backup of the login, links the app opens
 m = read(manifest)
+# AndroidX contributes this signature permission even when its private-receiver
+# compatibility code is unused. Retaining it blocks migration from the old public
+# certificate on Android 9 unless that certificate keeps permission capability.
+# Release signing checks every built DEX and the merged APK permissions before
+# allowing this removal; a future dependency that needs it must fail the release.
+if 'xmlns:tools=' not in m:
+    m, n = re.subn(r'<manifest\b', '<manifest xmlns:tools="http://schemas.android.com/tools"', m, count=1)
+    need(n == 1, 'manifest merger namespace')
+receiver_permission = '${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+for element in ('permission', 'uses-permission'):
+    marker = f'    <{element} android:name="{receiver_permission}" tools:node="remove"/>\n'
+    if marker.strip() not in m:
+        m, n = re.subn(r'    <application', marker + '    <application', m, count=1)
+        need(n == 1, 'unused AndroidX receiver permission removal')
+write(manifest, m)
 if "android.permission.RECORD_AUDIO" not in m:
     perms = '''    <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
