@@ -12,6 +12,7 @@ import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import '../chats/chat_api.dart';
 import '../chats/chat_screen.dart';
+import '../share/share_sheet.dart';
 import 'food_card.dart';
 import 'food_common.dart';
 import 'food_order_attempt.dart';
@@ -216,6 +217,8 @@ class DishCard extends StatelessWidget {
                           child: const Text('Sold out', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
                         ),
                       ),
+                    if (canSharePost(p, s.me.id, expired: s.expired(p)))
+                      Positioned(right: 2, bottom: 2, child: ShareButton(postId: p.id, compact: true, onPhoto: true)),
                   ]),
                 ),
                 Padding(
@@ -441,6 +444,7 @@ class _DishSheetState extends State<_DishSheet> {
               ]),
             ]),
           ),
+          if (canSharePost(p, s.me.id, expired: s.expired(p))) ShareButton(postId: p.id, compact: true),
         ]),
         gap16,
         if (p.photos.isNotEmpty) ...[

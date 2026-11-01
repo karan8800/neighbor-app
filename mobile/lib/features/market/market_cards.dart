@@ -8,6 +8,7 @@ import '../../ui/widgets.dart';
 import '../chats/chat_screen.dart';
 import '../deals/deal_bits.dart';
 import '../deals/offers.dart';
+import '../share/share_sheet.dart';
 import 'item_sheet.dart';
 
 /// When the listing was posted or last renewed.
@@ -79,6 +80,8 @@ class MarketCard extends StatelessWidget {
             if (p.photos.length > 1)
               Positioned(left: 8, bottom: 8, child: _Tag('${p.photos.length}', Colors.black54, icon: Icons.photo_camera_outlined)),
             Positioned(right: 2, top: 2, child: SaveHeart(postId: p.id, filled: true)),
+            if (canSharePost(p, s.me.id, expired: s.expired(p)))
+              Positioned(right: 2, bottom: 2, child: ShareButton(postId: p.id, compact: true, onPhoto: true)),
           ]),
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
@@ -231,6 +234,7 @@ class MyItemCard extends StatelessWidget {
                     color: c.sell,
                     onPressed: w ? () => act({'action': 'renew'}, 'Renewed. It stays live for 30 more days.') : null,
                   ),
+                if (canSharePost(p, s.me.id, expired: ex)) ShareButton(postId: p.id),
                 if (chats > 0) small('Chats', () => openChat(context, postId: p.id, helperId: ''), icon: Icons.chat_bubble_outline_rounded),
                 AsyncButton(label: 'Sold', small: true, expand: false, outlined: true, onPressed: w ? () => act({'action': 'close'}, "Congrats, it's sold! 🎉") : null),
                 AsyncButton(label: 'Remove', small: true, expand: false, outlined: true, onPressed: w ? () => act({'action': 'close'}, 'Listing removed') : null),

@@ -13,6 +13,7 @@ import '../account/person_sheet.dart';
 import '../chats/chat_screen.dart';
 import '../deals/offers.dart';
 import '../rent/post_rules.dart';
+import '../share/share_sheet.dart';
 import 'saved.dart';
 
 /// Ask the Market screen to show "Your purchases" (Buy tab, scrolled to the top).
@@ -169,6 +170,7 @@ class _ItemSheet extends StatelessWidget {
               Text('${cat.emoji} ${cat.label} · ${mine ? 'Your listing' : '${fmtKm(dist)} away'}', style: TextStyle(color: c.muted)),
             ]),
           ),
+          if (canSharePost(p, me, expired: s.expired(p))) ShareButton(postId: p.id, compact: true),
           if (!mine) SaveHeart(postId: p.id),
         ]),
         gap16,

@@ -9,6 +9,7 @@ import '../../core/models.dart';
 import '../../core/store.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import '../share/share_sheet.dart';
 import 'food_card.dart';
 import 'food_common.dart';
 
@@ -97,6 +98,7 @@ class _MyDishCard extends StatelessWidget {
               ActRow(children: [
                 AsyncButton(small: true, expand: false, outlined: true, label: 'Update plates', onPressed: w ? () => _stockSheet(context, p) : null),
                 AsyncButton(small: true, expand: false, outlined: true, label: 'Remove', onPressed: w ? () => _remove(context, p) : null),
+                if (canSharePost(p, s.me.id, expired: s.expired(p))) ShareButton(postId: p.id),
               ]),
           ]),
         ),

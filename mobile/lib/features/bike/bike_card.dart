@@ -9,6 +9,7 @@ import '../../ui/widgets.dart';
 import '../chats/chat_screen.dart';
 import '../deals/offers.dart';
 import '../deals/pay_panel.dart';
+import '../share/share_sheet.dart';
 import 'bike_bits.dart';
 
 /// A ride request or a confirmed ride (the website's postCard for bike posts, incl. segmented legs).
@@ -67,6 +68,7 @@ class BikeCard extends StatelessWidget {
             btn('Choose someone else', w ? () => postAction(context, p, 'reopen', 'Your request is visible to neighbors again') : null),
         ],
         if (p.status == 'open') btn('Remove', w ? () => postAction(context, p, 'close', 'Request removed') : null),
+        if (canSharePost(p, me, expired: s.expired(p))) ShareButton(postId: p.id),
       ] else ...[
         if (p.status == 'open' && !s.expired(p))
           p.offers.containsKey(me)

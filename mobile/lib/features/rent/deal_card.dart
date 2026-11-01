@@ -9,6 +9,7 @@ import '../../ui/widgets.dart';
 import '../chats/chat_screen.dart';
 import '../deals/offers.dart';
 import '../deals/pay_panel.dart';
+import '../share/share_sheet.dart';
 
 /// The website's `statusPill` for a rent request or a marketplace deal.
 class WebStatusPill extends StatelessWidget {
@@ -91,6 +92,7 @@ class DealCard extends StatelessWidget {
             outlined: true,
             onPressed: w ? () => owner('close', sell ? "Congrats, it's sold!" : 'Request removed') : null));
       }
+      if (canSharePost(p, me, expired: s.expired(p))) acts.add(ShareButton(postId: p.id));
     } else {
       if (p.status == 'open' && !sell && !s.expired(p)) {
         acts.add(p.offers[me] != null

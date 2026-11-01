@@ -132,6 +132,18 @@ Clients invalidate old search and reverse-lookup responses immediately after que
 
 Private file responses use `Cache-Control: private, no-store`; public listing photos retain immutable caching. MIME, PDF download disposition and audio byte-range support remain unchanged. Old signed links also use ordinary file permissions on each redemption.
 
+## Sharing
+
+| Method | Path | Body | Who |
+|---|---|---|---|
+| POST | `/share` | `{post}` or `{trip}` → `{url, title, text}`; `url` is relative (`/s/{id}`, or `/s/{id}?k=…` for requests and trips) | market items (`sell`) and home-food listings (`dish`): any signed-in user; open requests (`food`, `rent`, `bike`) and trips: the owner only (403 `owner_only`; someone else's trip is 404). Not shareable: dish orders and segmented ride legs. Closed/expired → 409 `closed`. 20 per 30 s per user. |
+
+Public routes outside `/v1` (no login, `X-Robots-Tag: noindex`, rate-limited per IP):
+
+- `GET /s/{id}` — server-rendered preview page with Open Graph tags (chat apps show it as a card). Shows the label, title, price, coarse area, the poster's **first name**, facts and details; never a phone number, full name, exact location or delivery details. Requests and trips need the owner's HMAC key `k`; without it the page is a 404. A closed item keeps a "no longer available" page; hidden items are 404. Buttons: **Open in NeighborDoor** (`/#p={id}`) and **Get the Android app** (`/download`).
+- `GET /s/{id}/image` — the first public photo of a live `sell`/`dish` listing (the card image); 404 otherwise.
+- `GET /download` — 302 to the latest published APK (`/v1/app-update/apk/...`), or to `/` when none is published.
+
 ## Ready-food orders
 
 `POST /posts/{id}/order` accepts `{items: [{i, qty}], mode: "pickup"|"delivery", drop, note, requestId}`.
