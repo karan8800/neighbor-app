@@ -11,3 +11,6 @@ uploads/
 *.prof
 __pycache__/
 /.test-results/
+# personal Claude Code settings stay on each computer
+.claude/settings.local.json
+.test-results-local.json

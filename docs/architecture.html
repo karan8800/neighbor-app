@@ -1,0 +1,406 @@
+<title>NeighborDoor Architecture</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,600&display=swap">
+<style>
+  /* Layout: one reading column with a sticky section bar; each diagram sits in its own scrollable plate. */
+  :root {
+    --bg: #f6f7f4;
+    --surface: #ffffff;
+    --fg: #1d2420;
+    --muted: #5b665f;
+    --line: #d9ded8;
+    --accent: #1f7a5a;
+    --accent-soft: #e3f1ea;
+    --display: "Fraunces", Georgia, "Times New Roman", serif;
+    --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121614; --surface: #1a201d; --fg: #e6ebe7; --muted: #9aa69f; --line: #2c3530;
+      --accent: #5cc79c; --accent-soft: #1d3329; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #121614; --surface: #1a201d; --fg: #e6ebe7; --muted: #9aa69f; --line: #2c3530;
+    --accent: #5cc79c; --accent-soft: #1d3329; color-scheme: dark;
+  }
+  body { background: var(--bg); color: var(--fg); font: 16px/1.6 var(--body); }
+  body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+  .wrap { max-width: 980px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  header.top { padding-block: 40px 24px; }
+  .eyebrow { font: 500 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+  h1 { font: 600 clamp(30px, 5vw, 44px)/1.1 var(--display); margin: 12px 0 12px; text-wrap: balance; }
+  h2 { font: 600 26px/1.2 var(--display); margin: 0 0 8px; text-wrap: balance; }
+  h3 { font: 600 16px/1.3 var(--body); margin: 20px 0 6px; }
+  p { margin: 0 0 12px; max-width: 68ch; }
+  .lede { color: var(--muted); font-size: 17px; }
+  code { font: 14px var(--mono); background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; }
+  nav.sections { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-block: 1px solid var(--line); }
+  nav.sections .wrap { display: flex; gap: 6px; overflow-x: auto; padding-block: 10px; }
+  nav.sections a { flex: none; font: 500 14px var(--body); color: var(--fg); text-decoration: none; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); }
+  nav.sections a:hover, nav.sections a:focus-visible { border-color: var(--accent); color: var(--accent); outline: none; }
+  main .wrap { display: grid; gap: 48px; padding-block: 32px 64px; }
+  section { display: grid; gap: 8px; scroll-margin-top: 72px; min-width: 0; }
+  .plate { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-x: auto; min-width: 0; }
+  .plate pre.mermaid { margin: 0; background: transparent; font: 14px var(--mono); color: var(--fg); white-space: pre; }
+  .plate svg { max-width: none; height: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font: 500 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  td code { white-space: nowrap; }
+  .table-scroll { overflow-x: auto; }
+  ul.facts { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 72ch; }
+  footer { color: var(--muted); font-size: 14px; padding-block: 0 48px; }
+  @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<header class="top"><div class="wrap">
+  <div class="eyebrow">Engineering map · updated 1 Nov 2026</div>
+  <h1>NeighborDoor Architecture</h1>
+  <p class="lede">How the website, the Android app, the Go server and the Neon database fit together, and how a request, a deal and a payment move through them. Neighbors within 3 km help each other with rides, food, renting and second-hand items.</p>
+</div></header>
+
+<nav class="sections" aria-label="Sections"><div class="wrap">
+  <a href="#system">System</a>
+  <a href="#login">Login</a>
+  <a href="#deal">Deal states</a>
+  <a href="#payment">Payments</a>
+  <a href="#realtime">Live updates</a>
+  <a href="#classes">Class diagram</a>
+  <a href="#data">Database</a>
+  <a href="#code">Where code lives</a>
+</div></nav>
+
+<main><div class="wrap">
+
+<section id="system">
+  <h2>System</h2>
+  <p>One Go server on Render serves the website, the JSON API, live updates and the payment pages. It keeps all data in Neon PostgreSQL with PostGIS for distances. Every rule about money, permissions and deal state is decided on the server.</p>
+  <div class="plate"><pre class="mermaid">
+flowchart LR
+  subgraph Clients
+    W["Website (web/index.html)"]
+    A["Android app (Flutter)"]
+  end
+  subgraph Render["Render: one Go server (server/cmd/api)"]
+    API["JSON API /v1"]
+    WS["Live updates /v1/ws"]
+    PAY["Checkout page and Razorpay webhook"]
+    BG["Background jobs: sweeper, push worker, file janitor"]
+    ST["Website files and policy pages"]
+  end
+  DB[("Neon PostgreSQL + PostGIS")]
+  W -- "HTTPS, session cookie" --> API
+  A -- "HTTPS, bearer token" --> API
+  W -. WebSocket .-> WS
+  A -. WebSocket .-> WS
+  W --> ST
+  API --> DB
+  BG --> DB
+  PAY --> DB
+  DB -- "NOTIFY / LISTEN" --> WS
+  API --> G["Google sign-in"]
+  API --> GEO["Photon / OpenStreetMap search"]
+  PAY <--> RZ["Razorpay Route"]
+  BG --> PUSH["FCM (Android) and Web Push"]
+  API --> MAIL["Resend / Brevo email"]
+  API -.-> SMS["MSG91 SMS (not set up yet)"]
+  GH["GitHub main + Quality checks"] -- deploy --> Render
+  GH -- "signed APK" --> REL["Private GitHub releases"]
+  A -. "Update Now" .-> API
+  </pre></div>
+</section>
+
+<section id="login">
+  <h2>Login</h2>
+  <p>A person signs in with a phone code or Google, then their 4-digit login PIN. One account is active on one device: a new login signs the old device out at once.</p>
+  <div class="plate"><pre class="mermaid">
+sequenceDiagram
+  actor U as Person
+  participant C as Website or app
+  participant S as Go server
+  participant D as Database
+  U->>C: Phone number or Google account
+  C->>S: Ask for a login code
+  S->>D: Save the code (hashed, rate-limited)
+  S-->>U: SMS code (shown on screen in DEV_MODE)
+  C->>S: Verify the code
+  S->>D: Create a short login ticket
+  C->>S: Login PIN
+  S->>D: Check PIN, lock after repeated wrong tries
+  S->>D: New session, revoke other devices
+  S-->>C: Session cookie (web) or token (app)
+  S--)C: Old device receives signed_out
+  </pre></div>
+</section>
+
+<section id="deal">
+  <h2>Deal states</h2>
+  <p>Every request is a row in <code>posts</code>. Its <code>status</code> moves through four states. Each change writes a row to <code>deal_events</code> in the same transaction, recording who made it: the person, an admin, Razorpay or the sweeper.</p>
+  <div class="plate"><pre class="mermaid">
+stateDiagram-v2
+  [*] --> open: request posted
+  [*] --> accepted: home-food order placed
+  open --> accepted: owner chooses a helper
+  open --> closed: owner removes it, or time runs out (sweeper)
+  accepted --> open: reopen (no payment yet)
+  accepted --> done: marked done, or payment confirmed
+  accepted --> closed: cancelled (unpaid)
+  done --> [*]
+  closed --> [*]
+  </pre></div>
+</section>
+
+<section id="payment">
+  <h2>Payments</h2>
+  <p>Amounts always come from the server. Cash and UPI are declared by the payer and confirmed by the receiver; the app fee then becomes the receiver's dues. Online payments go through Razorpay Route, which sends the receiver's share straight to their account and keeps the commission. Every change is appended to <code>payment_ledger</code>, which can't be edited or deleted.</p>
+  <h3>Cash or UPI</h3>
+  <div class="plate"><pre class="mermaid">
+sequenceDiagram
+  actor P as Payer
+  actor R as Receiver
+  participant S as Go server
+  participant D as Database
+  P->>S: I paid by UPI (reference)
+  S->>D: payments state = paid
+  R->>S: Money received
+  S->>D: state = confirmed, fee set, deal done
+  Note over D: payment_ledger and deal_events rows written by triggers
+  R->>S: I've paid my dues
+  S->>D: Orders covered are marked fee paid, dues total raised
+  </pre></div>
+  <h3>Online (Razorpay Route)</h3>
+  <div class="plate"><pre class="mermaid">
+sequenceDiagram
+  actor P as Payer
+  participant S as Go server
+  participant Z as Razorpay
+  participant D as Database
+  P->>S: Pay online
+  S->>Z: Create order (price, transfer = price minus commission)
+  S->>D: rzp_orders row bound to this exact deal
+  S-->>P: Signed checkout link /pay/order
+  P->>Z: Pays in Razorpay checkout
+  Z-->>S: Signature (verify) and webhook
+  S->>S: Check HMAC signature
+  S->>Z: Re-fetch the payment and capture
+  S->>D: finishOnline: payment confirmed, deal done
+  Note over S,D: If the deal changed meanwhile, the payment goes to a review queue instead
+  </pre></div>
+</section>
+
+<section id="realtime">
+  <h2>Live updates and notifications</h2>
+  <p>After a change the server sends a small database <code>NOTIFY</code>. Every server instance listens and forwards it over WebSocket to the people involved, whose screens then reload their feed. Phone notifications go through a durable outbox with retries.</p>
+  <div class="plate"><pre class="mermaid">
+sequenceDiagram
+  participant S as Go server (handler)
+  participant D as Database
+  participant H as Realtime hub
+  participant C as Open screens
+  participant W as Push worker
+  participant F as FCM / Web Push
+  S->>D: Business change and push_outbox row (one transaction)
+  S->>D: NOTIFY changed
+  D-->>H: LISTEN delivers the event
+  H-->>C: changed (post id) over WebSocket
+  C->>S: Reload /v1/feed
+  D->>W: Due deliveries, claimed with a lease
+  W->>F: Send notification
+  F-->>W: Accepted, or retry later (up to 8 tries within 1 hour)
+  </pre></div>
+</section>
+
+<section id="classes">
+  <h2>Class diagram (Go server)</h2>
+  <p>Go has structs rather than classes. These are the main types in <code>server/internal/app</code> and how they relate.</p>
+  <div class="plate"><pre class="mermaid">
+classDiagram
+  class App {
+    db: sql.DB
+    cfg: config.Config
+    rl: limiter
+    hub: Hub
+    push: pushState
+    sms: SMSSender
+    mail: Mailer
+    Routes() Handler
+    Start(ctx)
+    begin(ctx, source) Tx
+    changed(ctx, postID, publicID, near)
+    enqueuePushTx(ctx, tx, users, note)
+    auditTx(r, tx, action, target, detail)
+  }
+  class Config {
+    DatabaseURL
+    DevMode
+    OwnerPhones
+    Razorpay keys
+    FCM account
+  }
+  class Hub {
+    conns: user id to live connections
+    listen(ctx)
+    deliver(event)
+  }
+  class wsConn {
+    send: channel
+    sess: session hash
+    kicked: channel
+  }
+  class event {
+    Type: changed, message, kick
+    Post
+    Users
+  }
+  class user {
+    ID
+    PublicID
+    Phone
+    Name
+    Role
+    AdminScope
+    Paused
+  }
+  class session {
+    TokenHash
+    AdminUnlocked
+  }
+  class postRow {
+    ID
+    PublicID
+    Kind: bike, food, rent, sell, dish
+    Status: open, accepted, done, closed
+    Price
+    HelperID
+    DealAt
+    Extra: postExtra
+  }
+  class postExtra {
+    per-kind fields
+    Seg: ride leg
+    Items: dishes
+  }
+  class limiter {
+    allow(key, burst, perMin) bool
+  }
+  App --> Config
+  App --> Hub
+  App --> limiter
+  Hub "1" --> "*" wsConn
+  Hub ..> event : delivers
+  App ..> user : currentUser(r)
+  App ..> session : currentSession(r)
+  App ..> postRow : loadPost(ctx, tx, id)
+  postRow --> postExtra
+  </pre></div>
+</section>
+
+<section id="data">
+  <h2>Database</h2>
+  <p>The main tables in Neon. Migrations in <code>server/internal/db/migrations</code> only go forward (latest <code>0017_deal_events_ledger</code>). Dotted lines are history tables without foreign keys, so history outlives cleaned-up posts.</p>
+  <div class="plate"><pre class="mermaid">
+erDiagram
+  users ||--o{ sessions : "logs in"
+  users ||--o{ posts : creates
+  users ||--o{ offers : makes
+  posts ||--o{ offers : receives
+  posts ||--o| payments : "paid by"
+  posts ||--o{ messages : chat
+  posts ||--o{ track_updates : "cooking steps"
+  posts ||--o{ rzp_orders : "online checkout"
+  users ||--o{ trips : drives
+  users ||--o{ ride_wants : "saved search"
+  users ||--o{ uploads : files
+  users ||--o{ push_devices : phones
+  push_outbox ||--o{ push_deliveries : "per device"
+  posts ||..o{ deal_events : "status history"
+  payments ||..o{ payment_ledger : "money history"
+  users ||..o{ audit_log : "admin actions"
+  users {
+    bigint id
+    text public_id
+    text phone
+    geography loc
+    text role
+    int dues_claimed
+  }
+  posts {
+    bigint id
+    text kind
+    text status
+    int price
+    jsonb extra
+    bigint helper_id
+    timestamptz expires_at
+  }
+  payments {
+    bigint post_id
+    text method
+    text state
+    int amount
+    int fee
+    timestamptz fee_paid_at
+  }
+  deal_events {
+    text from_status
+    text to_status
+    bigint actor_id
+    text source
+  }
+  payment_ledger {
+    text entry
+    int amount
+    int fee
+    int balance
+    bigint actor_id
+  }
+  </pre></div>
+</section>
+
+<section id="code">
+  <h2>Where code lives</h2>
+  <div class="table-scroll"><table>
+    <thead><tr><th>Area</th><th>Files</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td>Server start</td><td><code>server/cmd/api</code></td><td>Config, database, migrations, HTTP server</td></tr>
+      <tr><td>Router and security</td><td><code>app.go</code></td><td>Routes, CSP and security headers, CSRF, rate limits, <code>begin</code></td></tr>
+      <tr><td>Login</td><td><code>auth.go</code>, <code>google.go</code>, <code>loginpin.go</code></td><td>Phone code, Google, PIN, sessions, dues</td></tr>
+      <tr><td>Deals</td><td><code>posts.go</code>, <code>feed.go</code></td><td>Requests, offers, choose/done/reopen, payments, chat, the feed</td></tr>
+      <tr><td>Food, market, rides</td><td><code>dish.go</code>, <code>market.go</code>, <code>rides.go</code>, <code>rideplan.go</code></td><td>Home food, second-hand items, shared ride matching</td></tr>
+      <tr><td>Money</td><td><code>razorpay.go</code></td><td>Payout accounts, online orders, verify, webhook, <code>finishOnline</code></td></tr>
+      <tr><td>Live and push</td><td><code>hub.go</code>, <code>push*.go</code></td><td>WebSocket hub, NOTIFY/LISTEN, notification outbox and retries</td></tr>
+      <tr><td>Admin</td><td><code>admin*.go</code></td><td>Roles (Owner, Operations, Support, Finance), audited actions</td></tr>
+      <tr><td>Background jobs</td><td><code>sweep.go</code>, <code>files.go</code></td><td>Expiry, purges, unused-file cleanup</td></tr>
+      <tr><td>Website</td><td><code>web/index.html</code></td><td>The whole website in one file</td></tr>
+      <tr><td>Android</td><td><code>mobile/lib</code></td><td>Flutter app with the same features and rules</td></tr>
+      <tr><td>Checks</td><td><code>.github/workflows</code>, <code>*_test.go</code></td><td>Quality gate on every PR: Go race tests, web, Android, browser</td></tr>
+    </tbody>
+  </table></div>
+  <ul class="facts">
+    <li>Distances use PostGIS <code>ST_DWithin</code> on <code>geography</code> points; the nearby radius is 3 km.</li>
+    <li>Prices are whole rupees stored as integers, with amount, fee, commission and transfer kept separately.</li>
+    <li>The sweeper runs every 30 seconds; expired requests older than 90 days are purged hourly.</li>
+  </ul>
+</section>
+
+</div></main>
+
+<footer><div class="wrap">Source of truth: <code>docs/HANDOFF.md</code>, <code>docs/SPEC.md</code> and the code. Update this page when the architecture changes.</div></footer>
+
+<script>
+  // Artifact viewers draw these diagrams themselves; when the file is opened directly in a browser, load Mermaid.
+  setTimeout(function () {
+    if (document.querySelector("pre.mermaid svg") || window.mermaid) return;
+    var s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js";
+    s.onload = function () {
+      var dark = matchMedia("(prefers-color-scheme: dark)").matches;
+      window.mermaid.initialize({ startOnLoad: false, theme: dark ? "dark" : "neutral" });
+      window.mermaid.run({ querySelector: "pre.mermaid" });
+    };
+    document.head.appendChild(s);
+  }, 800);
+</script>

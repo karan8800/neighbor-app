@@ -6,6 +6,8 @@ change anything. The complete project history, the setup of every outside accoun
 formulas, API fields and screens) is [`docs/SPEC.md`](docs/SPEC.md) and its parts in `docs/spec/`. Read the parts that
 touch your task. `docs/spec/07-known-issues.md` records the backlog found on 21 October 2026;
 the validation reports linked from `docs/HANDOFF.md` record subsequent verified fixes.
+Then read [`.claude/README.md`](.claude/README.md): owner decisions, roadmap and the project skills in
+`.claude/skills/` (use `neighbordoor-change` for every change).
 
 ## The owner
 

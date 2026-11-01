@@ -1,0 +1,49 @@
+# .claude — project record for every Claude session
+
+Read this after `CLAUDE.md`. It records **decisions the code can't show**, the roadmap, and how Claude is set up
+for this repo. Keep it short and current: when a decision changes, edit the line and add the date.
+
+## What lives here
+
+| Path | Purpose |
+|---|---|
+| `settings.json` | Shared project settings. Blocks reading/editing `.env`, Firebase service-account keys and Android keystores (CLAUDE.md rule 1). Allows a few read-only commands. |
+| `settings.local.json` | Personal settings on one PC only (git-ignored). |
+| `skills/neighbordoor-change/` | Required workflow for any change: branch → failing test → fix → full checks → docs → PR → Hinglish report. |
+| `skills/run-server-tests/` | Running the Go suite on Karan's Windows PC (Docker PostGIS, Linux `-race`, pitfalls). |
+| `skills/add-migration/` | Safe forward-only schema changes, history tables, testing on existing data. |
+| `../docs/architecture.html` | One web page with the architecture, request/deal/payment flows and the class/data diagram. Also published as a private Claude artifact: <https://claude.ai/artifact/2Ynf8iEYLQdGKaFJtXwhYu> (republish after edits). |
+
+## Decisions (newest first)
+
+- **2026-11-01 — Database stays Neon + our own login.** Supabase, Supabase Auth/JWT, sqlc rewrite, connection
+  pooler (breaks LISTEN/NOTIFY realtime) and PostHog/Mixpanel were considered and rejected. A pasted generic
+  "marketplace" schema (`server/migrations/001_init.sql`) was deleted. Good ideas from it are adopted gradually
+  as migrations (see the database principles in `CLAUDE.md`).
+- **2026-11-01 — History is append-only.** Migration 0017 added `deal_events` and `payment_ledger`, written by
+  triggers. Base for growth numbers and the CRM.
+- **2026-11-01 — Roadmap order:** 1) make the database best-practice, 2) the owner's feature changes,
+  3) only then the CRM. Don't start CRM work early.
+- **2026-11-01 — CRM (customer-care tool) plan:**
+  - A separate browser tool for support agents (Karan's friends). The admin panel stays Owner/admin only;
+    Karan can open both. Build on the existing admin roles (Owner, Operations, Support, Finance).
+  - Agent accounts are created only by an admin; login with a second factor (Google login is the free option;
+    SMS OTP needs a paid DLT provider).
+  - Customer app: Help → Start chat only, **no in-app calling**. A customer can ask for a call back; the agent
+    calls from the CRM using the company care number.
+  - Tickets with issue/reference IDs. Agents may *request* refunds; only Owner/Finance approve. Everything audited.
+- **2026-11-01 — Claude plugins:** `caveman` (auto-activates terse English every session, conflicts with the
+  "simple Hinglish" rule; its CLI sends usage stats) and `claude-mem` (by default sends session content to a
+  hosted service; auto-installs Bun/uv) were **not** enabled for the project pending Karan's decision.
+  Project memory is this file + `CLAUDE.md` + skills, which every session loads.
+
+## Backlog status
+
+`docs/spec/07-known-issues.md` is the backlog. Fixed so far: A1, A2 (already fixed earlier), A3 (PR #4).
+Suggested next: A4–A6, then B1 (reopen deletes payment — now at least recorded in `payment_ledger`).
+
+## Owner-side checks still open
+
+- Neon backup / point-in-time-restore retention: confirm in the Neon console and try one restore to a branch.
+- GitHub → Settings → Branches: make **Quality gate** a required check on `main`, so a red build can't merge.
+- Pending items in `docs/HANDOFF.md` §12 (SMS provider, Forgot-PIN email domain, Razorpay Route test, Play Store).
