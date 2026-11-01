@@ -134,9 +134,18 @@ func TestRazorpayRoute(t *testing.T) {
 		t.Fatalf("feed should say Ravi can be paid online")
 	}
 
-	// only the payer can start it; the order sends price minus the 5% commission to Ravi
+	// only the payer can start it; with no admin UPI there is no commission, so Ravi gets it all
 	if code, _ := payee.do("POST", "/v1/posts/"+pid+"/pay/online", nil); code != 403 {
 		t.Fatal("payee started a payment")
+	}
+	free := rz.orders[payer.must("POST", "/v1/posts/"+pid+"/pay/online", nil)["orderId"].(string)]
+	if tr := free["transfers"].([]any)[0].(map[string]any); tr["amount"].(float64) != 10000 {
+		t.Fatalf("commission charged without an admin UPI: %v", free)
+	}
+
+	// once the admin saves a UPI ID the 5% commission applies, and the old fee-free order isn't reused
+	if _, err := testApp.db.Exec(`UPDATE app_config SET admin_upi = 'karan@okaxis' WHERE id = 1`); err != nil {
+		t.Fatal(err)
 	}
 	start := payer.must("POST", "/v1/posts/"+pid+"/pay/online", nil)
 	orderID := start["orderId"].(string)

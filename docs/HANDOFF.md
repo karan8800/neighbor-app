@@ -347,7 +347,8 @@ See `docs/security.md` for the full list and the known gaps.
 
 **Cash / UPI (works today).** The payer marks "paid" with a method and reference, and the receiver confirms or says "not received". The
 server computes the commission at confirmation. For cash/UPI it becomes the receiver's **dues**. They pay those to the admin's UPI
-(`POST /posts/{id}/fee` or `/me/dues`), and the admin confirms (`dues_confirm`).
+(`POST /posts/{id}/fee` or `/me/dues`), and the admin confirms (`dues_confirm`). `/me/dues` marks the orders it
+covers as fee-paid; `/posts/{id}/fee` refuses (409 `feepaid`) a fee that an earlier dues payment already covers.
 
 **Online: Razorpay Route.** The code is finished and tested, but it is **waiting for Razorpay to enable Route**.
 
@@ -355,7 +356,8 @@ server computes the commission at confirmation. For cash/UPI it becomes the rece
    The server calls `POST /v2/accounts` (type route, individual) and sets the settlement account. NeighborDoor stores only a masked
    destination (for example "UPI ra****@okaxis") and the status.
 2. **Buyer pays:** the buyer taps **Pay ₹X online**. `POST /v1/posts/{id}/pay/online` creates (or reuses) a Razorpay order with
-   `transfers: [{account: payee, amount: price − commission}]`, in paise. The commission is `round(price × fee% / 100)`.
+   `transfers: [{account: payee, amount: price − commission}]`, in paise. The commission is `round(price × fee% / 100)`,
+   and 0 while the admin has no UPI ID saved (the same rule as cash/UPI).
 3. The app or website opens `/pay/{order}?k=…`, a 30-minute signed link to a server page that runs Razorpay checkout.js.
 4. **Confirmation:** after payment, `POST /v1/rzp/verify` checks HMAC(order|payment, key secret), re-fetches the payment, checks the
    order id and amount, and captures it. The webhook `/hooks/razorpay` (HMAC of the body with the webhook secret; events
@@ -559,6 +561,7 @@ Early versions (v1–v17) built the core. Their database steps match migrations 
 | Local reliability phase | App 1.2.3+6: safe map/search/GPS async state, validated geo responses/cache, 0014 per-device/session notification leases/retries, atomic deal-event queueing, acknowledged registration/cleanup, strict PR/push/browser/APK gates and production signing preflight. Not pushed/deployed; final build/device/provider validation is recorded separately. |
 | Automatic-location phase | App 1.3.0+7: private session nearby location, foreground-only GPS, saved-home separation, manual override and stale-request fencing across web/Flutter/server; consistent nearby discovery and booking checks; migration0015 and location regression checks. Included with earlier fixes in pushed branch d7f68970, not merged/deployed; see AUTO_LOCATION_VALIDATION.md. |
 | Local updater phase | App 1.4.0+8: Update Now/Later, private GitHub release metadata/download proxy, streamed APK download, native package/version/hash/signer validation, explicit Android install permission and confirmation, and a gated production publication workflow. Not pushed/published/deployed; old public test signer migration and real-device sign-off remain. See APP_UPDATE_VALIDATION.md and APP_UPDATES.md. |
+| Payment fee fixes | Backlog A1: the online (Razorpay Route) commission is 0 while the admin has no UPI ID, like cash/UPI; an unpaid checkout is reused only with the same commission. A3: "I've paid my dues" marks the covered orders fee-paid and can't be claimed twice by quick taps; an order fee already covered by dues isn't charged again. A2 checked: already fixed by the exact-deal payment checks. Server only; no migration, env var or app change. |
 
 ### 14. Troubleshooting
 
