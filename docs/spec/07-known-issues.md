@@ -2,14 +2,12 @@
 
 These came out of a full read of the code on 21 Oct 2026. **None of them is fixed yet.** Each one should be confirmed
 in the code, fixed with a test, and then deleted from this list. They are ordered by how much they matter.
+A1, A2 and A3 have since been fixed (see the version history in `docs/HANDOFF.md`).
 
 ## A. Money and security (fix first)
 
 | # | Issue | Where |
 |---|---|---|
-| A1 | **The online commission ignores the "no admin UPI = no fee" rule.** `payOnline` uses `cfg.FeePct`; every other place uses `feePctNow()` (0 while the admin UPI is empty). | `razorpay.go: payOnline` |
-| A2 | **Double payment is possible.** `finishOnline` doesn't check that the deal is still with the same payee, or that a cash/UPI payment wasn't confirmed meanwhile (unpaid orders are reused for 6 h, pay links last 30 min). The `payments` row is overwritten. | `razorpay.go: finishOnline` |
-| A3 | **App fees can be paid twice.** `POST /me/dues` raises `dues_claimed` without marking orders `fee_paid_at`, so the order history still says "Pay now" and `payFee` adds the same fee again. | `auth.go: claimDues`, `posts.go: payFee` |
 | A4 | **Duplicate Razorpay linked accounts.** The "already has an account" check in `setPayout` isn't inside a transaction or lock, so two quick PUTs can create two. | `razorpay.go: setPayout` |
 | A5 | **The Razorpay v2 account calls may not match Razorpay's real Route onboarding** (stakeholder/product-configuration steps; `created` treated as ready). They are tested only against the fake. Test in Razorpay **test mode** before going live. | `razorpay.go: setPayout, rzpReady` |
 | A6 | **The client IP can be spoofed.** With `TRUST_PROXY=true`, `clientIP` takes the *leftmost* `X-Forwarded-For` value, which the client controls, so per-IP limits can be dodged. Use the rightmost address that isn't a proxy. | `app.go: clientIP` |

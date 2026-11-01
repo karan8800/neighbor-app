@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -229,6 +230,54 @@ func TestFoodDealEndToEnd(t *testing.T) {
 		t.Fatal("claiming more dues than owed should fail")
 	}
 	cook.must("POST", "/v1/me/dues", map[string]any{"amount": 7})
+	// the dues payment covers this order: it no longer asks for its fee, and paying it again is refused
+	if pay := findPost(cook.must("GET", "/v1/feed", nil), pid)["pay"].(map[string]any); pay["feePaid"] != true {
+		t.Fatalf("dues payment didn't mark the order's fee paid: %v", pay)
+	}
+	if code, out := cook.do("POST", "/v1/posts/"+pid+"/fee", map[string]any{"ref": "123456"}); code != 409 || errCode(out) != "feepaid" {
+		t.Fatalf("fee paid twice: %d %v", code, out)
+	}
+	if code, _ := cook.do("POST", "/v1/me/dues", map[string]any{"amount": 7}); code != 400 {
+		t.Fatal("the same dues were claimed twice")
+	}
+	if e := cook.must("GET", "/v1/feed", nil)["earnings"].(map[string]any); e["claimed"].(float64) != 7 {
+		t.Fatalf("claimed dues wrong: %v", e)
+	}
+	// older data: dues were claimed before orders got marked; paying the fee must not charge it again
+	if _, err := testApp.db.Exec(`UPDATE payments SET fee_paid_at = NULL, fee_ref = '' WHERE post_id = (SELECT id FROM posts WHERE public_id = $1)`, pid); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := cook.do("POST", "/v1/posts/"+pid+"/fee", map[string]any{"ref": "123456"}); code != 409 || errCode(out) != "feepaid" {
+		t.Fatalf("already-claimed fee charged again: %d %v", code, out)
+	}
+	if pay := findPost(cook.must("GET", "/v1/feed", nil), pid)["pay"].(map[string]any); pay["feePaid"] != true {
+		t.Fatalf("covered fee should now show as paid: %v", pay)
+	}
+	if e := cook.must("GET", "/v1/feed", nil)["earnings"].(map[string]any); e["claimed"].(float64) != 7 {
+		t.Fatalf("claimed dues changed: %v", e)
+	}
+	// quick repeated taps: only one claim of the same dues goes through
+	if _, err := testApp.db.Exec(`UPDATE users SET dues_claimed = 0 WHERE public_id = $1`, cookID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testApp.db.Exec(`UPDATE payments SET fee_paid_at = NULL, fee_ref = '' WHERE post_id = (SELECT id FROM posts WHERE public_id = $1)`, pid); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	var wins atomic.Int32
+	for range 5 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if code, _ := cook.do("POST", "/v1/me/dues", map[string]any{"amount": 7}); code == 200 {
+				wins.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if e := cook.must("GET", "/v1/feed", nil)["earnings"].(map[string]any); wins.Load() != 1 || e["claimed"].(float64) != 7 {
+		t.Fatalf("parallel dues claims: %d succeeded, earnings %v", wins.Load(), e)
+	}
 
 	// already completed by the payment; rating only by owner
 	if code, _ := asha.do("POST", "/v1/posts/"+pid+"/actions", map[string]any{"action": "done"}); code != 409 {

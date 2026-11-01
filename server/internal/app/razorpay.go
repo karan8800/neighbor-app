@@ -321,19 +321,20 @@ func (a *App) payOnline(w http.ResponseWriter, r *http.Request) error {
 	if !rzpReady(account, status) {
 		return conflict("payee_offline", "This neighbor hasn't set up online payments yet. Pay by UPI or cash.")
 	}
-	// Reuse only this exact deal; an old Route order still transfers to its original receiver.
+	// same fee rule as cash/UPI: no commission while the admin has no UPI ID saved
+	cfg, err := readConfig(ctx, tx)
+	if err != nil {
+		return err
+	}
+	commission := int(math.Round(float64(p.Price) * cfg.feePctNow() / 100))
+	commission = max(0, min(commission, p.Price-1))
+	transfer := p.Price - commission
+	// Reuse only this exact deal and fee; an old Route order still transfers to its original receiver.
 	var orderID string
 	err = tx.QueryRowContext(ctx, `SELECT order_id FROM rzp_orders WHERE post_id = $1 AND payer_id = $2 AND amount = $3
-		AND payee_id = $4 AND deal_at = $5 AND status = 'created' AND created_at > now() - interval '6 hours' ORDER BY created_at DESC LIMIT 1`,
-		p.ID, u.ID, p.Price, p.payeeID(), p.DealAt.Time).Scan(&orderID)
+		AND payee_id = $4 AND deal_at = $5 AND commission = $6 AND status = 'created' AND created_at > now() - interval '6 hours' ORDER BY created_at DESC LIMIT 1`,
+		p.ID, u.ID, p.Price, p.payeeID(), p.DealAt.Time, commission).Scan(&orderID)
 	if errors.Is(err, sql.ErrNoRows) {
-		cfg, cerr := readConfig(ctx, tx)
-		if cerr != nil {
-			return cerr
-		}
-		commission := int(math.Round(float64(p.Price) * cfg.FeePct / 100))
-		commission = max(0, min(commission, p.Price-1))
-		transfer := p.Price - commission
 		order, oerr := a.rzp(ctx, http.MethodPost, "/v1/orders", map[string]any{
 			"amount":   p.Price * 100,
 			"currency": "INR",

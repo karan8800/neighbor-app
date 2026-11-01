@@ -688,18 +688,46 @@ func (a *App) claimDues(w http.ResponseWriter, r *http.Request) error {
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	u := currentUser(r)
-	e, err := a.earnings(r.Context(), u.ID)
+	ctx, u := r.Context(), currentUser(r)
+	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	due := e.Fees - e.Claimed
+	defer tx.Rollback()
+	// lock the unpaid fees before the user row, the same order payFee uses, so the two can't deadlock
+	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM payments WHERE payee_id = $1 AND state = 'confirmed' AND fee > 0 AND fee_paid_at IS NULL ORDER BY post_id FOR UPDATE`, u.ID); err != nil {
+		return err
+	}
+	due, err := duesLeft(ctx, tx, u.ID)
+	if err != nil {
+		return err
+	}
 	if in.Amount <= 0 || in.Amount > due {
 		return badRequest("That amount doesn't match what you owe.")
 	}
-	if _, err := a.db.ExecContext(r.Context(), `UPDATE users SET dues_claimed = dues_claimed + $2 WHERE id = $1`, u.ID, in.Amount); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET dues_claimed = dues_claimed + $2 WHERE id = $1`, u.ID, in.Amount); err != nil {
+		return err
+	}
+	// mark the oldest orders this amount fully covers, so they no longer say "Pay now"
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE payments p SET fee_paid_at = now(), fee_ref = 'dues', updated_at = now()
+		FROM (SELECT post_id, SUM(fee) OVER (ORDER BY COALESCE(confirmed_at, updated_at), post_id) AS run
+		      FROM payments WHERE payee_id = $1 AND state = 'confirmed' AND fee > 0 AND fee_paid_at IS NULL) c
+		WHERE p.post_id = c.post_id AND c.run <= $2`, u.ID, in.Amount); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	a.audit(r, "dues.claimed", u.PublicID, map[string]any{"amount": in.Amount})
 	return ok(w, nil)
+}
+
+// duesLeft is the app fee a payee still owes; call it with the user's fee rows locked.
+func duesLeft(ctx context.Context, tx *sql.Tx, uid int64) (int, error) {
+	var fees, claimed int
+	err := tx.QueryRowContext(ctx, `
+		SELECT COALESCE((SELECT SUM(fee) FROM payments WHERE payee_id = $1 AND state = 'confirmed'), 0), dues_claimed
+		FROM users WHERE id = $1 FOR UPDATE`, uid).Scan(&fees, &claimed)
+	return fees - claimed, err
 }

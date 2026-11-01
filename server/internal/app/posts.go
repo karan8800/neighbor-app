@@ -766,6 +766,21 @@ func (a *App) payFee(w http.ResponseWriter, r *http.Request) error {
 	if paidAt.Valid {
 		return conflict("feepaid", "You've already paid the app fee for this order.")
 	}
+	// an earlier "I've paid my dues" may already cover this fee; mark it paid instead of charging it twice
+	due, err := duesLeft(ctx, tx, u.ID)
+	if err != nil {
+		return err
+	}
+	if due < fee {
+		if _, err := tx.ExecContext(ctx, `UPDATE payments SET fee_paid_at = now(), fee_ref = 'dues', updated_at = now() WHERE post_id = $1`, p.ID); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		a.changed(context.WithoutCancel(ctx), p.ID, p.PublicID, false)
+		return conflict("feepaid", "Your earlier dues payment already covers this app fee.")
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE payments SET fee_paid_at = now(), fee_ref = $2, updated_at = now() WHERE post_id = $1`, p.ID, ref); err != nil {
 		return err
 	}

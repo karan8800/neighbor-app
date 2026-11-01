@@ -61,7 +61,7 @@ No provider credentials, GitHub account, app login or paid distribution service 
 | GET | `/me` | |
 | PATCH | `/me` | `{nick, area, lat, lng, upi}`; location stored rounded to ~100 m |
 | PUT | `/me/nearby` | Session-only nearby area; required `{context, revision, mode}` and optional coordinates as below |
-| POST | `/me/dues` | `{amount}`: "I've paid my commission"; can't exceed what is owed |
+| POST | `/me/dues` | `{amount}`: "I've paid my commission"; can't exceed what is owed. Marks the oldest unpaid order fees the amount fully covers as paid (`feePaid`) |
 | GET | `/feed` | Everything the person may see: nearby open posts (3 km), their own posts and deals, people, config, earnings |
 | GET | `/ws` | WebSocket. Server sends `{type:"changed", post}` and `{type:"message", post, hid, msg}` |
 
@@ -152,7 +152,8 @@ Its seat remains reserved and chat remains available until the passenger sends
 on receiver confirmation or a verified online capture.
 
 `POST /posts/{id}/pay/online` returns `{orderId, amount, url}`. Checkout reuse requires the same
-post, payer, receiver, price and accepted-deal timestamp. Changing/reopening a deal invalidates
+post, payer, receiver, price, accepted-deal timestamp and commission. The commission follows the
+same rule as cash/UPI: 0 while the admin has no UPI ID saved. Changing/reopening a deal invalidates
 its old checkout. A pending cash/UPI declaration returns 409 `payment_pending` until the receiver
 confirms or marks it not received. `/pay/{order}?k=...` and `POST /rzp/verify` also check that the
 checkout still belongs to the current deal before initiating capture (`checkout_changed` on conflict).
