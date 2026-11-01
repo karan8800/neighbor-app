@@ -168,6 +168,7 @@ func (a *App) Routes() http.Handler {
 				r.Post("/trips/{id}/offer", h(a.offerTrip))
 				r.Get("/posts/{id}/messages", h(a.listMessages))
 				r.Post("/posts/{id}/messages", h(a.sendMessage))
+				r.Post("/share", h(a.share))
 				r.Post("/uploads", h(a.upload))
 				r.Post("/uploads/{id}/link", h(a.fileLink))
 				r.Get("/push/config", h(a.pushConfig))
@@ -206,6 +207,11 @@ func (a *App) Routes() http.Handler {
 	// online payments: Razorpay checkout page and Razorpay's webhook (outside /v1: no app headers)
 	r.Get("/pay/{order}", a.payPage)
 	r.Post("/hooks/razorpay", h(a.rzpWebhook))
+
+	// shared cards: public preview pages and the app download (outside /v1: opened by any browser or chat app)
+	r.Get("/s/{id}", a.sharePage)
+	r.Get("/s/{id}/image", a.shareImage)
+	r.Get("/download", a.downloadApp)
 
 	// the website
 	r.Handle("/*", a.static())

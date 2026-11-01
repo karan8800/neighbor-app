@@ -781,6 +781,14 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .mk-bd .pill{align-self:flex-start;font-size:.72rem;padding:1px 8px;margin-top:3px}
 .mk-save{position:absolute;right:6px;top:6px;width:34px;height:34px;border-radius:50%;border:0;background:rgba(255,255,255,.9);display:grid;place-items:center;font-size:1rem;padding:0;box-shadow:0 1px 3px rgba(0,0,0,.2)}
 .sh-head .mk-save{position:static;flex:none;background:var(--bg);border:1px solid var(--line);box-shadow:none;width:38px;height:38px}
+.mk-share{position:absolute;right:6px;top:46px;width:34px;height:34px;border-radius:50%;border:0;background:rgba(255,255,255,.9);color:#1d1d1d;display:grid;place-items:center;padding:0;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.mk-share svg.i,.x.sh-share svg.i{width:18px;height:18px}
+.x.sh-share{color:var(--ink);padding:0}
+.share-url{font-size:.85rem;color:var(--muted)}
+.tr-acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.card.flash{animation:cardflash 2s ease}
+@keyframes cardflash{0%,55%{box-shadow:0 0 0 3px var(--k,var(--accent))}100%{box-shadow:0 0 0 0 transparent}}
+@media (prefers-reduced-motion: reduce){.card.flash{animation:none;outline:3px solid var(--k,var(--accent))}}
 .mk-new{display:flex;align-items:center;gap:14px;width:100%;padding:16px;margin-top:14px;text-align:left;color:var(--ink);border:1.5px dashed var(--sell);background:color-mix(in srgb,var(--sell) 7%,var(--surface))}
 .mk-new .plus{width:46px;height:46px;border-radius:14px;background:var(--sell);color:#fff;display:grid;place-items:center;font-size:1.6rem;font-weight:800;flex:none}
 .mk-new small{display:block;color:var(--muted);font-size:.85rem;font-weight:500}
@@ -884,7 +892,8 @@ Object.assign(ICON, {
   file:'<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 13h6M9 17h6"/>',
   search:'<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
   cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
-  send:'<path d="M4 12l16-8-6 16-2.5-6.5z"/>'
+  send:'<path d="M4 12l16-8-6 16-2.5-6.5z"/>',
+  share:'<circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M8.2 10.8l7.6-4.1M8.2 13.2l7.6 4.1"/>'
 });
 ICON.dish = ICON.food;
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n] || ICON.food}</svg>`;
@@ -1441,6 +1450,7 @@ function applyFeed(f) {
   else refresh();
   if (S.view === "bike" && bikeTab === "seg") loadRides();
   if (!canDismiss() && !$(".scrim")) openLocSheet(true);
+  else if (sharePending && canDismiss()) setTimeout(openSharedPending, 0);
   void nearbyController.sync();
 }
 
@@ -1861,7 +1871,7 @@ function myDishCard(p) {
   return `<article class="card mydish" style="--k:var(--food)">${p.photos[0] ? `<img src="/v1/uploads/${esc(p.photos[0])}" alt="" loading="lazy">` : `<div class="noimg"></div>`}
     <div><b>${esc(p.title)}</b><div class="left num">${p.items.map(i => `${esc(i.name)} ₹${i.price} · ${i.left} left`).join("<br>")}</div>
       <div class="meta"><span class="pill ${live ? "ok" : ""}">${live ? (dishLeft(p) ? "Live" : "Sold out") : "Expired"}</span><span class="pill num">${orders} ${orders === 1 ? "order" : "orders"}</span><span class="pill">Cooked ${ago(p.cookedAt)}</span></div>
-      ${live ? `<div class="acts"><button class="btn sm ghost" data-act="dish-stock" data-pid="${pid}" ${w}>Update plates</button><button class="btn sm ghost" data-act="dish-close" data-pid="${pid}" ${w}>Remove</button></div>` : ""}</div></article>`;
+      ${live ? `<div class="acts"><button class="btn sm ghost" data-act="dish-stock" data-pid="${pid}" ${w}>Update plates</button>${canSharePost(p, S.me.id, false) ? shareBtn(p.id) : ""}<button class="btn sm ghost" data-act="dish-close" data-pid="${pid}" ${w}>Remove</button></div>` : ""}</div></article>`;
 }
 function refreshFood() {
   if (!$("#dishList")) return;
@@ -1898,7 +1908,7 @@ function dishSheet(pid) {
   const live = p.status === "open" && !expired(p) && dishLeft(p) > 0;
   const qty = p.items.map(() => 0);
   const modes = [p.pickup && "pickup", p.delivery && "delivery"].filter(Boolean);
-  showSheet(`<div class="sh-head" style="--k:var(--food)">${av(p.by)}<div class="mid"><h3>${esc(p.title)}</h3><p>${esc(nameOf(p.by))} · ${fmtKm(distTo(p))} away · ${VEG[p.veg]}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+  showSheet(`<div class="sh-head" style="--k:var(--food)">${av(p.by)}<div class="mid"><h3>${esc(p.title)}</h3><p>${esc(nameOf(p.by))} · ${fmtKm(distTo(p))} away · ${VEG[p.veg]}</p></div>${canSharePost(p, S.me.id, expired(p)) ? shareIconBtn(p.id) : ""}<button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <form class="sh-body" id="orderForm" style="--k:var(--food)" novalidate>
       ${p.photos.length ? `<div class="ph-strip">${p.photos.map(id => `<img src="/v1/uploads/${esc(id)}" alt="Photo of ${esc(p.title)}" loading="lazy">`).join("")}</div>` : ""}
       <div class="meta"><span class="pill">🕒 Cooked ${ago(p.cookedAt)} (${esc(clock(p.cookedAt))})</span>${p.expiresAt ? `<span class="pill">Available till ${esc(clock(p.expiresAt))}</span>` : ""}</div>
@@ -2430,7 +2440,7 @@ function drawTrips() {
     const ms = Array.isArray(t.matches) ? t.matches : [];
     return `<div class="trip">
       <div class="tr-h"><span class="ic">${t.vehicle === "car" ? "🚗" : "🛵"}</span><div><b>To ${esc(str(t.toName, 60))}</b><small class="num">Leaving ${esc(clock(t.departAt))} · ${t.seatsLeft}/${t.seats} ${t.seats === 1 ? "seat" : "seats"} free · up to ${t.detourKm} km out of your way</small></div>
-        <button class="btn sm ghost" data-act="trip-del" data-id="${esc(t.id)}">Remove</button></div>
+        <span class="tr-acts">${okId(t.id) && !(t.departAt < nowS()) ? shareBtn(null, t.id) : ""}<button class="btn sm ghost" data-act="trip-del" data-id="${esc(t.id)}">Remove</button></span></div>
       ${ms.length ? `<div class="tr-m"><b>${ms.length} ${ms.length === 1 ? "neighbor needs" : "neighbors need"} a ride your way</b>${ms.map(m => `<div class="tr-row">
           <div><b>${esc(str(m.name, 30) || "Neighbor")}</b><small>${esc(str(m.fromName, 60))} → ${esc(str(m.toName, 60))}</small>
             <small class="num">Pick-up ${esc(clock(m.pickAt))} · drop ${m.door ? "at their door" : `on your way (${numIn(m.leftKm, 0, 999, 0)} km before theirs)`} · ${numIn(m.km, 0, 999, 0)} km · earn ₹${Math.round(numIn(m.fare, 0, 1e5, 0))}</small></div>
@@ -2729,6 +2739,7 @@ function mkCard(p, saved) {
         <span class="s">${esc(p.cond)} · ${fmtKm(distTo(p))}</span><span class="s">${ago(p.renewedAt || p.at)}</span>${my ? `<span class="pill ok">You offered ${inr(my.price)}</span>` : ""}</div>
     </button>
     <button class="mk-save" data-act="mk-save" data-pid="${pid}" aria-pressed="${sv}" aria-label="${sv ? "Remove from saved" : "Save for later"}">${sv ? "❤️" : "🤍"}</button>
+    ${canSharePost(p, S.me.id, expired(p)) ? `<button class="mk-share" data-act="share" data-pid="${pid}" aria-label="Share" title="Share">${ic("share")}</button>` : ""}
   </article>`;
 }
 function reqRow({ p, h, o }) {
@@ -2747,7 +2758,7 @@ function myItemCard(p) {
   return `<article class="card mydish mk-mine">${p.thumbs[0] ? `<img src="/v1/uploads/${esc(p.thumbs[0])}" alt="" loading="lazy">` : `<div class="noimg"></div>`}
     <div><b>${esc(p.title)}</b><div class="left num">${esc(priceText(p))}${p.was ? ` <s>${inr(p.was)}</s>` : ""} · ${esc(p.cond)}${p.hasBill ? " · 🧾 Bill" : ""}</div>
       <div class="meta"><span class="pill ${ex ? "bad" : "ok"}">${ex ? "Expired" : "Live"}</span><span class="pill num">${reqN} ${reqN === 1 ? "request" : "requests"}</span><span class="pill num">${chats} ${chats === 1 ? "chat" : "chats"}</span>${ex ? "" : `<span class="pill num">${days <= 1 ? "Ends today" : `${days} days left`}</span>`}</div>
-      <div class="acts"><button class="btn sm ghost" data-act="mk" data-pid="${pid}">View</button><button class="btn sm ghost" data-act="mk-price" data-pid="${pid}" ${w}>Edit price</button>
+      <div class="acts"><button class="btn sm ghost" data-act="mk" data-pid="${pid}">View</button>${canSharePost(p, S.me.id, ex) ? shareBtn(p.id) : ""}<button class="btn sm ghost" data-act="mk-price" data-pid="${pid}" ${w}>Edit price</button>
         ${ex || days <= 7 ? `<button class="btn sm k" style="--k:var(--sell)" data-act="mk-renew" data-pid="${pid}" ${w}>Renew 30 days</button>` : ""}
         ${chats ? `<button class="btn sm ghost" data-act="chat" data-pid="${pid}">${ic("chat")} Chats</button>` : ""}
         <button class="btn sm ghost" data-act="mk-sold" data-pid="${pid}" ${w}>Sold</button><button class="btn sm ghost" data-act="mk-remove" data-pid="${pid}" ${w}>Remove</button></div></div></article>`;
@@ -2799,7 +2810,7 @@ function mkSheet(pid) {
   else if (my) acts = `<div class="mk-note">🙋<span><b>Your offer: ${p.price === 0 ? "asked for it" : inr(my.price)}</b><small>Sent ${ago(my.at)}. ${esc(nameOf(p.by))} will accept or reply in chat.</small></span></div><div class="two-btn"><button class="btn ghost" data-act="chat" data-pid="${id}" data-hid="${me}">${ic("chat")} Chat</button><button class="btn ghost" data-act="mk-offer" data-pid="${id}" ${w}>Change offer</button></div><button class="btn full ghost" style="margin-top:8px" data-act="withdraw" data-pid="${id}" ${w}>Withdraw my request</button>`;
   else acts = `<div class="two-btn"><button class="btn ghost" data-act="chat" data-pid="${id}" data-hid="${me}">${ic("chat")} Chat</button><button class="btn k" style="--k:var(--sell)" data-act="mk-offer" data-pid="${id}" ${w}>${p.price === 0 ? "Ask for it" : "Make an offer"}</button></div>`;
   showSheet(`<div class="sh-head" style="--k:var(--sell)"><div class="mid"><h3>${esc(p.title)}</h3><p>${cat.e} ${esc(cat.label)} · ${mine ? "Your listing" : fmtKm(dist) + " away"}</p></div>
-      ${mine ? "" : `<button class="mk-save" data-act="mk-save" data-pid="${id}" aria-pressed="${sv}" aria-label="${sv ? "Remove from saved" : "Save for later"}">${sv ? "❤️" : "🤍"}</button>`}<button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+      ${canSharePost(p, S.me.id, expired(p)) ? shareIconBtn(p.id) : ""}${mine ? "" : `<button class="mk-save" data-act="mk-save" data-pid="${id}" aria-pressed="${sv}" aria-label="${sv ? "Remove from saved" : "Save for later"}">${sv ? "❤️" : "🤍"}</button>`}<button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body" style="--k:var(--sell)">
       ${gal}
       <div class="mk-price"><b class="num">${esc(priceText(p))}</b>${p.was ? `<s class="num">${inr(p.was)}</s><span class="pill bad">${Math.round((1 - p.price / p.was) * 100)}% off</span>` : ""}${p.price ? `<span class="pill">${p.neg ? "Negotiable" : "Fixed price"}</span>` : ""}</div>
@@ -3599,6 +3610,88 @@ function earningsSheet() {
   if (e.due && adminUpi) renderQR($("#qrFee"), upiLink(adminUpi, S.cfg.adminName, e.due, "NeighborDoor fee"));
 }
 
+// ---------- share helpers ----------
+// Pure rules for the Share button and #p= links. The server checks the same rules in POST /v1/share.
+const SHARE_POST_ID = /^p_[A-Za-z0-9]{6,32}$/;
+// "#p=p_abc123" -> "p_abc123"; anything else -> null
+function sharedPostFromHash(hash) {
+  const m = /^#p=([^&]*)$/.exec(String(hash || ""));
+  return m && SHARE_POST_ID.test(m[1]) ? m[1] : null;
+}
+// Market items and ready home food: anyone, while live. Requests: only the owner, while open,
+// never a food order from a dish or a booked part of a segmented ride.
+function canSharePost(p, meId, isExpired) {
+  if (!p || p.hidden || p.status !== "open" || isExpired) return false;
+  if (p.kind === "sell" || p.kind === "dish") return true;
+  return ["food", "rent", "bike"].includes(p.kind) && !!meId && p.by === meId && !p.fromDish && !p.seg;
+}
+// The server sends a relative /s/... link; only that shape becomes a full link.
+function shareFullURL(rel, origin) {
+  return typeof rel === "string" && /^\/s\/[A-Za-z0-9_]{3,40}(\?k=[0-9a-f]{1,64})?$/.test(rel) ? String(origin) + rel : null;
+}
+const whatsappShareURL = (text, url) => "https://wa.me/?text=" + encodeURIComponent((text ? text + "\n" : "") + url);
+// ---------- end share helpers ----------
+const shareBtn = (pid, trip) => `<button class="btn sm ghost" data-act="share" ${trip ? `data-trip="${esc(trip)}"` : `data-pid="${esc(pid)}"`}>${ic("share")} Share</button>`;
+const shareIconBtn = pid => `<button class="x sh-share" data-act="share" data-pid="${esc(pid)}" aria-label="Share" title="Share">${ic("share")}</button>`;
+let SHARE_CUR = null;
+// POST /v1/share, then the Share sheet. The server decides who may share what.
+function shareStart(btn, body) {
+  return busy(btn, async () => {
+    const r = await safe(() => http("POST", "/share", body), "share");
+    if (!r) return;
+    const url = shareFullURL(r.url, location.origin);
+    if (!url) return toast("That didn't go through. Check your connection and try again.");
+    shareSheet({ title: str(r.title, 120) || "NeighborDoor", text: str(r.text, 300), url });
+  });
+}
+function shareSheet(s) {
+  SHARE_CUR = s;
+  showSheet(`<div class="sh-head"><div class="mid"><h3>Share</h3><p>${esc(s.title)}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body">
+      <a class="btn full k" style="--k:#128C4B" href="${esc(whatsappShareURL(s.text, s.url))}" target="_blank" rel="noopener noreferrer" data-act="share-wa">Share on WhatsApp</a>
+      <button type="button" class="btn full ghost" data-act="share-copy">Copy link</button>
+      ${typeof navigator.share === "function" ? `<button type="button" class="btn full ghost" data-act="share-more">More apps</button>` : ""}
+      <input id="shareUrl" class="share-url" readonly value="${esc(s.url)}" aria-label="Link to share">
+    </div>`, () => { SHARE_CUR = null; });
+}
+function shareCopy() {
+  const s = SHARE_CUR; if (!s) return;
+  const fallback = () => {
+    const i = $("#shareUrl"); let ok = false;
+    if (i) { i.focus(); i.select(); try { ok = document.execCommand("copy"); } catch {} }
+    toast(ok ? "Link copied" : "Select the link and copy it");
+  };
+  try { navigator.clipboard.writeText(s.url).then(() => toast("Link copied"), fallback); } catch { fallback(); }
+}
+function shareMore() {
+  const s = SHARE_CUR; if (!s || typeof navigator.share !== "function") return;
+  navigator.share({ title: s.title, text: s.text, url: s.url }).catch(e => { if (e?.name !== "AbortError") toast("Couldn't open other apps. Use Copy link instead."); });
+}
+// #p=<id>: open that post once the feed is loaded, then clear the hash.
+let sharePending = sharedPostFromHash(location.hash);
+async function openSharedPending() {
+  const id = sharePending; sharePending = null;
+  if (!id || S.mode !== "live") { if (id) sharePending = id; return; }
+  if (!S.posts.has(id)) await loadFeed();
+  if (S.mode !== "live") { sharePending = id; return; }
+  const p = S.posts.get(id);
+  const clearHash = () => { if (sharedPostFromHash(location.hash)) { try { history.replaceState(null, "", S.view === "home" ? location.pathname : "#" + S.view); } catch {} } };
+  if (!p || p.hidden || isBlocked(p.by)) { clearHash(); return toast("This isn't available near you right now."); }
+  if ($(".scrim")) closeSheet();
+  if (p.kind === "sell") { go("sell"); return mkSheet(id); }
+  if (p.kind === "dish") { pickFoodTab("ready"); go("food"); return dishSheet(id); }
+  if (p.kind === "food") pickFoodTab(p.fromDish ? (p.by === S.me.id ? "ready" : "sell") : "ask");
+  if (p.kind === "bike") { bikeTabPicked = true; bikeTab = p.seg ? "seg" : "direct"; }
+  go(KINDS[p.kind] ? p.kind : "home");
+  setTimeout(() => {
+    const el = document.querySelector(`[data-post="${CSS.escape(id)}"]`);
+    if (!el) return toast("This isn't available near you right now.");
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+    setTimeout(() => el.classList.remove("flash"), 2200);
+  }, 80);
+}
+
 // ---------- cards ----------
 function statusPill(p) {
   if (p.status === "accepted" && p.kind === "sell") return `<span class="pill ok">${esc(p.helper === S.me.id ? "You're buying this" : "Sold to " + nameOf(p.helper))}</span>`;
@@ -3643,7 +3736,8 @@ function postCard(p, showKind = !KINDS[S.view]) {
   }
   if (p.fromDish && p.status === "accepted" && (!p.pay || p.pay.state === "notreceived")) acts += `<button class="btn sm ghost" data-act="cancel-order" data-pid="${pid}" ${w}>Cancel order</button>`;
   if (p.seg && p.status === "accepted" && (!p.pay || p.pay.state === "notreceived")) acts += `<button class="btn sm ghost" data-act="cancel-ride" data-pid="${pid}" ${w}>Cancel ride</button>`;
-  return `<article class="post card" style="--k:${kc(p.kind)}">
+  if (canSharePost(p, S.me.id, expired(p))) acts += shareBtn(p.id);
+  return `<article class="post card" data-post="${pid}" style="--k:${kc(p.kind)}">
     <div class="who">${av(p.by)}<div><div class="n">${esc(mine ? (p.fromDish && p.helper ? `Your order from ${nameOf(p.helper)}` : p.seg ? `Your ride with ${nameOf(p.helper || p.seg.driver)}` : p.kind === "sell" ? "Your item" : "Your request") : p.fromDish ? `Order from ${nameOf(p.by)}` : nameOf(p.by))}${mine ? "" : adminTag(p.by)}</div><div class="s num">${sub}</div></div>
       ${showKind ? `<span class="tag">${KINDS[p.kind].short}</span>` : ""}</div>
     ${postBody(p)}
@@ -5062,6 +5156,14 @@ document.addEventListener("click", e => {
   if (act === "mk-tab") { if ($(".scrim")) closeSheet(); if (S.view !== "sell") { mktPicked = true; mktTab = a.dataset.t === "sell" ? "sell" : "buy"; return go("sell"); } return setMktTab(a.dataset.t); }
   if (act === "mk-cat") { mkCat = a.dataset.c || "all"; return refreshMarket(); }
   if (act === "mk") return mkSheet(pid);
+  if (act === "share") {
+    const trip = a.dataset.trip;
+    if (trip) return okId(trip) ? shareStart(a, { trip }) : undefined;
+    return okId(pid) ? shareStart(a, { post: pid }) : undefined;
+  }
+  if (act === "share-copy") return shareCopy();
+  if (act === "share-more") return shareMore();
+  if (act === "share-wa") return; // the link opens WhatsApp in a new tab by itself
   if (act === "mk-new") { if (!S.canWrite) return toast("You can only view this page right now."); return mkFormSheet(); }
   if (act === "mk-purchases") { closeSheet(); setMktTab("buy"); setTimeout(() => $("#mkMineBuy")?.scrollIntoView({ behavior: "smooth" }), 50); return; }
   if (act === "mk-save") {
@@ -5484,7 +5586,11 @@ async function boot() {
   await loadFeed();
   for (const event of ['pointerdown','keydown']) document.addEventListener(event, () => { if (S.view === 'admin' && adminOk()) PIN.expires = Date.now() + PIN_IDLE_MIN * 60000; }, {passive:true});
   setInterval(() => { if (S.view === 'admin' && PIN.unlocked && Date.now() >= PIN.expires) lockAdmin('Admin panel locked after inactivity'); }, 30000);
-  window.addEventListener('hashchange', () => { if (location.hash === '#admin') { if (S.mode === 'live') go('admin'); else adminRequested = true; } });
+  window.addEventListener('hashchange', () => {
+    if (location.hash === '#admin') { if (S.mode === 'live') go('admin'); else adminRequested = true; }
+    const shared = sharedPostFromHash(location.hash);
+    if (shared) { sharePending = shared; if (S.mode === 'live' && canDismiss()) openSharedPending(); }
+  });
   setInterval(() => { if (S.mode === "live" && !document.hidden) loadFeed(); }, 45000);
   document.addEventListener("visibilitychange", () => { void nearbyController.sync(); if (!document.hidden && S.mode === "live") { loadFeed(); connectWS(); } });
   window.addEventListener("online", () => { void nearbyController.sync(); });

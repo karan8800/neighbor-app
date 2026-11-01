@@ -9,6 +9,7 @@ import '../../ui/widgets.dart';
 import '../chats/chat_screen.dart';
 import '../deals/offers.dart';
 import '../deals/pay_panel.dart';
+import '../share/share_sheet.dart';
 import 'food_common.dart';
 import 'food_track.dart';
 
@@ -117,6 +118,7 @@ class FoodPostCard extends StatelessWidget {
         }
       }
       if (p.status == 'open') acts.add(_ActButton('Remove', w ? () => _remove(context, p) : null));
+      if (canSharePost(p, me, expired: s.expired(p))) acts.add(ShareButton(postId: p.id));
     } else {
       if (p.status == 'open' && !p.isOrder && !s.expired(p)) {
         final offered = p.offers[me] != null;

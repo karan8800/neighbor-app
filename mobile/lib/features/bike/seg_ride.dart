@@ -12,6 +12,7 @@ import '../../ui/widgets.dart';
 import '../chats/chat_screen.dart';
 import '../maps/place_picker.dart';
 import '../maps/place_search.dart';
+import '../share/share_sheet.dart';
 import 'bike_bits.dart';
 import 'bike_card.dart';
 import 'rides_api.dart';
@@ -696,7 +697,8 @@ class _SegRidePaneState extends State<SegRidePane> {
               ),
             ]),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 4),
+          if (canShareTrip(t.departAt, context.store.nowMs)) ShareButton(tripId: t.id, compact: true),
           AsyncButton(label: 'Remove', small: true, expand: false, outlined: true, onPressed: () => _deleteTrip(t)),
         ]),
         gap8,
