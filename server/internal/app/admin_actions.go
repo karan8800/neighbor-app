@@ -31,7 +31,7 @@ func (a *App) adminPostAction(w http.ResponseWriter, r *http.Request) error {
 		return errRate
 	}
 	ctx := r.Context()
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "admin")
 	if err != nil {
 		return err
 	}

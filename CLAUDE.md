@@ -105,7 +105,7 @@ To install PostGIS on a fresh Ubuntu VM: `sudo apt-get install -y postgresql pos
    transaction with row locks where money or a deal's state is involved. Client checks only make screens
    friendlier.
 5. **Migrations only go forward.** Add `server/internal/db/migrations/00NN_<name>.sql` (next number; the
-   latest is `0016_admin_security.sql`). Never edit an old migration because production has already run it. Use
+   latest is `0017_deal_events_ledger.sql`). Never edit an old migration because production has already run it. Use
    `IF NOT EXISTS` and avoid long table locks.
 6. **Tests must pass** (`make test-server`, with a real disposable PostGIS database; skipped tests fail). Add a test for every new endpoint or rule. Integration tests live
    in `server/internal/app/*_test.go` and use the helpers in `app_test.go`: `setup(t)` (a test server plus
@@ -127,6 +127,22 @@ To install PostGIS on a fresh Ubuntu VM: `sudo apt-get install -y postgresql pos
 10. **Payments:** amounts always come from the server. A Razorpay payment counts only after an HMAC signature
    check plus a re-fetch from Razorpay (see `razorpay.go`). Keep `finishOnline` idempotent.
 11. **Plain English UI text**, short and friendly. Use Indian rupees (₹), with `inr()` on web and mobile.
+
+## Database principles
+
+The database is Neon (PostgreSQL + PostGIS) with our own login. Do not add Supabase, a connection pooler
+(realtime needs LISTEN/NOTIFY) or third-party analytics.
+
+1. **Every schema change is a new migration** (rule 5). Never change the database by hand.
+2. **Money history is append-only.** `payment_ledger` is never updated or deleted (a trigger refuses it);
+   a correction is a new row. Triggers on `payments` and `users` dues write it automatically.
+3. **Every deal status change has an event.** A trigger on `posts` writes a `deal_events` row in the same
+   transaction. Start deal/money transactions with `a.begin(ctx, source)` so each row records who did it.
+4. **Prices keep their breakdown**, never only a total: amount, app fee, commission and transfer are stored
+   separately and come from the server.
+5. **Soft delete for user-facing data**: hide, close or archive instead of deleting. Hard delete only for
+   devices, sessions, codes and other technical rows (and the documented 90-day purge of expired requests).
+6. **Device info is never an input to pricing.** It is only for notifications, debugging and fraud checks.
 
 ## How changes reach production
 

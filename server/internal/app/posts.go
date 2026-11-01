@@ -232,7 +232,7 @@ func (a *App) postAction(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ctx, u := r.Context(), currentUser(r)
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -427,7 +427,7 @@ func (a *App) putOffer(w http.ResponseWriter, r *http.Request) error {
 	if !a.rl.allow(fmt.Sprintf("offer:%d", u.ID), 5, 20) {
 		return errRate
 	}
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -546,7 +546,7 @@ func (a *App) addTrack(w http.ResponseWriter, r *http.Request) error {
 			return badRequest("That photo isn't valid.")
 		}
 	}
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -611,7 +611,7 @@ func (a *App) pay(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ctx, u := r.Context(), currentUser(r)
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -737,7 +737,7 @@ func (a *App) payFee(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("The reference should be letters and numbers only.")
 	}
 	ctx, u := r.Context(), currentUser(r)
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -901,7 +901,7 @@ func (a *App) sendMessage(w http.ResponseWriter, r *http.Request) error {
 		}
 		attID = att.ID
 	}
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "")
 	if err != nil {
 		return err
 	}

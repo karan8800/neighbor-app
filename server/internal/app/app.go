@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -223,6 +224,27 @@ const (
 )
 
 func requestID(r *http.Request) string { s, _ := r.Context().Value(keyRID).(string); return s }
+
+// begin starts a transaction tagged with the signed-in user and a source ("" for the user themselves,
+// "admin", "razorpay", "sweep"), which the deal_events and payment_ledger triggers record.
+func (a *App) begin(ctx context.Context, source string) (*sql.Tx, error) {
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	actor := ""
+	if u, _ := ctx.Value(keyUser).(*user); u != nil {
+		actor = strconv.FormatInt(u.ID, 10)
+	}
+	if actor == "" && source == "" {
+		return tx, nil
+	}
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('neighbor.actor', $1, true), set_config('neighbor.source', $2, true)`, actor, source); err != nil {
+		tx.Rollback()
+		return nil, err
+	}
+	return tx, nil
+}
 
 func (a *App) requestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

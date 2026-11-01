@@ -48,7 +48,7 @@ func (a *App) adminUserAction(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("Contact and payout changes need the customer's own verified account flow.")
 	}
 	ctx, me := r.Context(), currentUser(r)
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "admin")
 	if err != nil {
 		return err
 	}

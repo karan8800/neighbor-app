@@ -318,7 +318,7 @@ func (a *App) createTrip(w http.ResponseWriter, r *http.Request) error {
 func (a *App) deleteTrip(w http.ResponseWriter, r *http.Request) error {
 	ctx, u := r.Context(), currentUser(r)
 	pub := chi.URLParam(r, "id")
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -529,7 +529,7 @@ func (a *App) planRide(w http.ResponseWriter, r *http.Request) error {
 		if u.Paused {
 			return errPaused
 		}
-		tx, err := a.db.BeginTx(ctx, nil)
+		tx, err := a.begin(ctx, "")
 		if err != nil {
 			return err
 		}
@@ -653,7 +653,7 @@ func (a *App) bookRide(w http.ResponseWriter, r *http.Request) error {
 			names[i+1] = "On the way to " + toName
 		}
 	}
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -750,7 +750,7 @@ func (a *App) offerTrip(w http.ResponseWriter, r *http.Request) error {
 			dropName = "On the way to " + want.ToName
 		}
 	}
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -783,7 +783,7 @@ func (a *App) respondLeg(w http.ResponseWriter, r *http.Request) error {
 	if u.Paused {
 		return errPaused
 	}
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -845,7 +845,7 @@ func (a *App) respondLeg(w http.ResponseWriter, r *http.Request) error {
 // POST /v1/posts/{id}/cancel-ride: either person calls off a confirmed leg (before any payment).
 func (a *App) cancelRide(w http.ResponseWriter, r *http.Request) error {
 	ctx, u := r.Context(), currentUser(r)
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "")
 	if err != nil {
 		return err
 	}

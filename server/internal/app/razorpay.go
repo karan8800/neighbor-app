@@ -279,7 +279,7 @@ func (a *App) payOnline(w http.ResponseWriter, r *http.Request) error {
 	if !a.rl.allow(fmt.Sprintf("payonline:%d", u.ID), 5, 6) {
 		return errRate
 	}
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -634,7 +634,7 @@ func hasOnlinePaymentReview(ctx context.Context, tx *sql.Tx, postID int64) (bool
 
 // All deal mutations lock posts first. Never lock an rzp_orders row before its post.
 func (a *App) lockOnlineOrder(ctx context.Context, orderID string) (*sql.Tx, *postRow, *onlineOrder, error) {
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "razorpay")
 	if err != nil {
 		return nil, nil, nil, err
 	}

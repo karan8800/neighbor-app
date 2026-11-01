@@ -295,6 +295,8 @@ Migrations live in `server/internal/db/migrations` and run automatically at star
 | 0013_payment_deal_binding | Razorpay accepted-deal snapshots and durable captured-payment review records |
 | 0014_push_delivery | `push_deliveries`: per-device/session snapshot, attempt count, due time and lease; transactional snapshot trigger; best-effort conversion of recent legacy outbox rows only to eligible pre-existing devices |
 | 0015_session_nearby_location | Private session nearby mode/point/label/revision/timestamps and a partial spatial index; saved `users.loc` remains intact |
+| 0016_admin_security | users `admin_scope`, `admin_access_revoked`, separate admin panel PIN/recovery hashes and lockout; audit log indexes |
+| 0017_deal_events_ledger | Append-only `deal_events` (every post status/helper change) and `payment_ledger` (every payment change, removal, fee settlement and dues total change), written by triggers on `posts`, `payments` and `users` in the same transaction; actor/source come from `a.begin(ctx, source)`; UPDATE/DELETE/TRUNCATE refused; opening rows for existing data (`source = migration`) |
 
 ### 6. API
 
@@ -562,6 +564,7 @@ Early versions (v1–v17) built the core. Their database steps match migrations 
 | Automatic-location phase | App 1.3.0+7: private session nearby location, foreground-only GPS, saved-home separation, manual override and stale-request fencing across web/Flutter/server; consistent nearby discovery and booking checks; migration0015 and location regression checks. Included with earlier fixes in pushed branch d7f68970, not merged/deployed; see AUTO_LOCATION_VALIDATION.md. |
 | Local updater phase | App 1.4.0+8: Update Now/Later, private GitHub release metadata/download proxy, streamed APK download, native package/version/hash/signer validation, explicit Android install permission and confirmation, and a gated production publication workflow. Not pushed/published/deployed; old public test signer migration and real-device sign-off remain. See APP_UPDATE_VALIDATION.md and APP_UPDATES.md. |
 | Payment fee fixes | Backlog A1: the online (Razorpay Route) commission is 0 while the admin has no UPI ID, like cash/UPI; an unpaid checkout is reused only with the same commission. A3: "I've paid my dues" marks the covered orders fee-paid and can't be claimed twice by quick taps; an order fee already covered by dues isn't charged again. A2 checked: already fixed by the exact-deal payment checks. Server only; no migration, env var or app change. |
+| Deal events + payment ledger | Migration 0017: append-only `deal_events` and `payment_ledger`, written by database triggers so every status and money change is kept with who made it (user, admin, Razorpay, sweeper). Base for growth numbers (request → accepted → done, cancel rates) and the planned CRM. Database principles added to `CLAUDE.md`. Server only; no env var or app change. |
 
 ### 14. Troubleshooting
 
