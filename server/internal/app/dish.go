@@ -162,7 +162,7 @@ func (a *App) placeOrder(w http.ResponseWriter, r *http.Request) error {
 		}
 		requestHash = sha256.Sum256(body)
 	}
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -324,7 +324,7 @@ func (a *App) placeOrder(w http.ResponseWriter, r *http.Request) error {
 // The portions go back on the listing.
 func (a *App) cancelOrder(w http.ResponseWriter, r *http.Request) error {
 	ctx, u := r.Context(), currentUser(r)
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "")
 	if err != nil {
 		return err
 	}

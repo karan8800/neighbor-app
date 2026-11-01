@@ -79,7 +79,7 @@ func (a *App) sweeper(ctx context.Context) {
 
 // expireRequests closes requests whose time ran out. Safe to run on several servers at once.
 func (a *App) expireRequests(ctx context.Context) (int, error) {
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "sweep")
 	if err != nil {
 		return 0, err
 	}

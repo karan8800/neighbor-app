@@ -689,7 +689,7 @@ func (a *App) claimDues(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ctx, u := r.Context(), currentUser(r)
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := a.begin(ctx, "")
 	if err != nil {
 		return err
 	}
