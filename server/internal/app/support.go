@@ -24,7 +24,18 @@ const (
 	supportTopicDef = "other"
 )
 
-var supportTopics = set("payment", "order", "ride", "account", "safety", "other")
+var (
+	supportTopics     = set("payment", "order", "ride", "account", "safety", "other")
+	supportPriorities = set("normal", "high", "urgent")
+)
+
+// supportStartPriority: safety issues jump the queue from the first message.
+func supportStartPriority(topic string) string {
+	if topic == "safety" {
+		return "urgent"
+	}
+	return "normal"
+}
 
 type ticket struct {
 	ID, Number, UserID                     int64
@@ -34,6 +45,8 @@ type ticket struct {
 	CallRequestedAt, CallDoneAt            sql.NullTime
 	LastCustomerAt, LastAgentAt, ResolveAt sql.NullTime
 	CreatedAt, UpdatedAt                   time.Time
+	Priority, EscalatedByName              string
+	EscalatedAt                            sql.NullTime
 }
 
 func (t *ticket) ref() string       { return fmt.Sprintf("T-%d", t.Number) }
@@ -54,17 +67,21 @@ func nullMs(t sql.NullTime) any {
 
 const (
 	ticketSel = `t.id, t.number, t.user_id, t.topic, t.status, COALESCE(p.public_id,''), t.assignee_id, COALESCE(ag.public_id,''), COALESCE(ag.name,''),
-	t.call_requested_at, t.call_done_at, t.last_customer_at, t.last_agent_at, t.resolved_at, t.created_at, t.updated_at`
-	ticketFrom = ` FROM support_tickets t LEFT JOIN posts p ON p.id = t.post_id LEFT JOIN users ag ON ag.id = t.assignee_id`
+	t.call_requested_at, t.call_done_at, t.last_customer_at, t.last_agent_at, t.resolved_at, t.created_at, t.updated_at,
+	t.priority, t.escalated_at, COALESCE(es.name,'')`
+	ticketFrom = ` FROM support_tickets t LEFT JOIN posts p ON p.id = t.post_id LEFT JOIN users ag ON ag.id = t.assignee_id
+	LEFT JOIN users es ON es.id = t.escalated_by`
 	ticketCols = ticketSel + ticketFrom
 )
 
 type rowScanner interface{ Scan(...any) error }
 
-func scanTicket(sc rowScanner) (*ticket, error) {
+func scanTicket(sc rowScanner, extra ...any) (*ticket, error) {
 	t := &ticket{}
-	err := sc.Scan(&t.ID, &t.Number, &t.UserID, &t.Topic, &t.Status, &t.PostPub, &t.AssigneeID, &t.AssigneePub, &t.AssigneeName,
-		&t.CallRequestedAt, &t.CallDoneAt, &t.LastCustomerAt, &t.LastAgentAt, &t.ResolveAt, &t.CreatedAt, &t.UpdatedAt)
+	dst := []any{&t.ID, &t.Number, &t.UserID, &t.Topic, &t.Status, &t.PostPub, &t.AssigneeID, &t.AssigneePub, &t.AssigneeName,
+		&t.CallRequestedAt, &t.CallDoneAt, &t.LastCustomerAt, &t.LastAgentAt, &t.ResolveAt, &t.CreatedAt, &t.UpdatedAt,
+		&t.Priority, &t.EscalatedAt, &t.EscalatedByName}
+	err := sc.Scan(append(dst, extra...)...)
 	return t, err
 }
 
@@ -83,6 +100,7 @@ func (t *ticket) agentJSON() map[string]any {
 	m := t.customerJSON()
 	m["callRequestedAt"], m["callDoneAt"] = nullMs(t.CallRequestedAt), nullMs(t.CallDoneAt)
 	m["lastCustomerAt"], m["lastAgentAt"], m["resolvedAt"] = nullMs(t.LastCustomerAt), nullMs(t.LastAgentAt), nullMs(t.ResolveAt)
+	m["priority"], m["escalated"], m["escalatedAt"], m["escalatedBy"] = t.Priority, t.EscalatedAt.Valid, nullMs(t.EscalatedAt), t.EscalatedByName
 	m["assignee"] = nil
 	if t.AssigneeID.Valid {
 		m["assignee"] = map[string]any{"id": t.AssigneePub, "nick": t.AssigneeName}
@@ -217,7 +235,7 @@ func (a *App) supportMessage(w http.ResponseWriter, r *http.Request) error {
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO support_tickets (user_id, topic, post_id) VALUES ($1,$2,$3)`, me.ID, topic, postID); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO support_tickets (user_id, topic, post_id, priority) VALUES ($1,$2,$3,$4)`, me.ID, topic, postID, supportStartPriority(topic)); err != nil {
 			return err
 		}
 	} else if _, err := tx.ExecContext(ctx, `UPDATE support_tickets SET status='open', updated_at=now() WHERE id=$1 AND status='waiting'`, t.ID); err != nil {
@@ -235,7 +253,7 @@ func (a *App) supportMessage(w http.ResponseWriter, r *http.Request) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	a.publish(ctx, event{Type: "support", Users: []int64{me.ID}})
+	a.supportChanged(ctx, me.ID)
 	return ok(w, out)
 }
 
@@ -275,7 +293,7 @@ func (a *App) supportCall(w http.ResponseWriter, r *http.Request) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	a.publish(ctx, event{Type: "support", Users: []int64{me.ID}})
+	a.supportChanged(ctx, me.ID)
 	return ok(w, out)
 }
 
@@ -305,9 +323,14 @@ func (a *App) crmTickets(w http.ResponseWriter, r *http.Request) error {
 	}
 	where, order := "TRUE", "t.updated_at DESC"
 	args := []any{me.ID}
+	// escalated first, then urgent → high → normal, then pending calls, then whoever has waited longest
+	const urgency = "(t.escalated_at IS NOT NULL) DESC, CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, " +
+		"(t.call_requested_at IS NOT NULL AND t.call_done_at IS NULL) DESC, COALESCE(t.last_customer_at, t.created_at) ASC"
 	switch view {
 	case "", "open":
-		view, where, order = "open", "t.status='open'", "(t.call_requested_at IS NOT NULL AND t.call_done_at IS NULL) DESC, COALESCE(t.last_customer_at, t.created_at) ASC"
+		view, where, order = "open", "t.status='open'", urgency
+	case "escalated":
+		where, order = "t.escalated_at IS NOT NULL AND t.status<>'resolved'", urgency
 	case "waiting":
 		where = "t.status='waiting'"
 	case "resolved":
@@ -339,11 +362,9 @@ func (a *App) crmTickets(w http.ResponseWriter, r *http.Request) error {
 	defer rows.Close()
 	items := []map[string]any{}
 	for rows.Next() {
-		t := &ticket{}
 		var cPub, cName, cArea, last string
-		if err := rows.Scan(&t.ID, &t.Number, &t.UserID, &t.Topic, &t.Status, &t.PostPub, &t.AssigneeID, &t.AssigneePub, &t.AssigneeName,
-			&t.CallRequestedAt, &t.CallDoneAt, &t.LastCustomerAt, &t.LastAgentAt, &t.ResolveAt, &t.CreatedAt, &t.UpdatedAt,
-			&cPub, &cName, &cArea, &last); err != nil {
+		t, err := scanTicket(rows, &cPub, &cName, &cArea, &last)
+		if err != nil {
 			return err
 		}
 		m := t.agentJSON()
@@ -355,14 +376,16 @@ func (a *App) crmTickets(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	counts := map[string]int{}
-	var open, waiting, calls, mine int
+	var open, waiting, calls, mine, escalated int
 	if err := a.db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE status='open'), count(*) FILTER (WHERE status='waiting'),
 		count(*) FILTER (WHERE call_requested_at IS NOT NULL AND call_done_at IS NULL),
-		count(*) FILTER (WHERE assignee_id=$1 AND status<>'resolved') FROM support_tickets WHERE status<>'resolved' OR (call_requested_at IS NOT NULL AND call_done_at IS NULL)`, me.ID).
-		Scan(&open, &waiting, &calls, &mine); err != nil {
+		count(*) FILTER (WHERE assignee_id=$1 AND status<>'resolved'),
+		count(*) FILTER (WHERE escalated_at IS NOT NULL AND status<>'resolved')
+		FROM support_tickets WHERE status<>'resolved' OR (call_requested_at IS NOT NULL AND call_done_at IS NULL)`, me.ID).
+		Scan(&open, &waiting, &calls, &mine, &escalated); err != nil {
 		return err
 	}
-	counts["open"], counts["waiting"], counts["calls"], counts["mine"] = open, waiting, calls, mine
+	counts["open"], counts["waiting"], counts["calls"], counts["mine"], counts["escalated"] = open, waiting, calls, mine, escalated
 	return ok(w, map[string]any{"view": view, "items": items, "counts": counts})
 }
 
@@ -392,7 +415,44 @@ func (a *App) crmTicket(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if err := a.auditTicketView(r, t); err != nil {
+		return err
+	}
 	return ok(w, out)
+}
+
+// auditTicketView records that an agent opened a customer's ticket (with their IP), at most once per
+// agent and ticket every 30 minutes, so the desk's refreshes don't flood the log.
+func (a *App) auditTicketView(r *http.Request, t *ticket) error {
+	me := currentUser(r)
+	_, err := a.db.ExecContext(r.Context(), `INSERT INTO audit_log (actor_id, action, target, detail, ip)
+		SELECT $1, 'crm.ticket.view', $2, jsonb_build_object('requestId', $3::text), $4
+		WHERE NOT EXISTS (SELECT 1 FROM audit_log WHERE actor_id=$1 AND target=$2 AND action='crm.ticket.view'
+			AND created_at > now() - interval '30 minutes')`, me.ID, t.ref(), requestID(r), a.clientIP(r))
+	return err
+}
+
+// supportStaff lists everyone who works the care desk, so their desk updates live.
+func (a *App) supportStaff(ctx context.Context) []int64 {
+	rows, err := a.db.QueryContext(ctx, `SELECT id, public_id, role, admin_scope, COALESCE(phone,''), COALESCE(email,''), google_sub IS NOT NULL
+		FROM users WHERE role='admin' LIMIT 500`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		u := &user{}
+		if rows.Scan(&u.ID, &u.PublicID, &u.Role, &u.AdminScope, &u.Phone, &u.Email, &u.Google) == nil && a.hasAdminPermission(u, "support_desk") {
+			ids = append(ids, u.ID)
+		}
+	}
+	return ids
+}
+
+// supportChanged tells the customer's devices and every desk that a ticket changed.
+func (a *App) supportChanged(ctx context.Context, customer int64) {
+	a.publish(ctx, event{Type: "support", Users: append(a.supportStaff(ctx), customer)})
 }
 
 // crmTicketData is the agent's full view: the chat with notes, the ticket history, and the customer's
@@ -413,7 +473,8 @@ func (a *App) crmTicketData(ctx context.Context, q queryer, t *ticket) (map[stri
 		"paused": paused, "google": google, "joinedAt": joined.UnixMilli()}
 
 	events := []map[string]any{}
-	rows, err := q.QueryContext(ctx, `SELECT e.from_status, e.to_status, e.call, COALESCE(ag.name,''), COALESCE(ac.name,''), e.actor_id = $2, e.created_at
+	rows, err := q.QueryContext(ctx, `SELECT e.from_status, e.to_status, e.call, COALESCE(ag.name,''), COALESCE(ac.name,''), e.actor_id = $2, e.created_at,
+			COALESCE(e.priority,''), e.escalated
 		FROM support_ticket_events e LEFT JOIN users ag ON ag.id = e.assignee_id LEFT JOIN users ac ON ac.id = e.actor_id
 		WHERE e.ticket_id = $1 ORDER BY e.id DESC LIMIT 50`, t.ID, t.UserID)
 	if err != nil {
@@ -422,16 +483,21 @@ func (a *App) crmTicketData(ctx context.Context, q queryer, t *ticket) (map[stri
 	for rows.Next() {
 		var from sql.NullString
 		var to, call, assignee, actor string
-		var byCustomer sql.NullBool
+		var byCustomer, escalated sql.NullBool
+		var priority string
 		var at time.Time
-		if err := rows.Scan(&from, &to, &call, &assignee, &actor, &byCustomer, &at); err != nil {
+		if err := rows.Scan(&from, &to, &call, &assignee, &actor, &byCustomer, &at, &priority, &escalated); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		if byCustomer.Bool {
 			actor = "Customer"
 		}
-		events = append(events, map[string]any{"from": from.String, "to": to, "call": call, "assignee": assignee, "by": actor, "at": at.UnixMilli()})
+		ev := map[string]any{"from": from.String, "to": to, "call": call, "assignee": assignee, "by": actor, "at": at.UnixMilli(), "priority": priority, "escalated": nil}
+		if escalated.Valid {
+			ev["escalated"] = escalated.Bool
+		}
+		events = append(events, ev)
 	}
 	rows.Close()
 
@@ -535,7 +601,7 @@ func (a *App) crmWrite(r *http.Request, fn func(ctx context.Context, tx *sql.Tx,
 	if err := tx.Commit(); err != nil {
 		return nil, nil, err
 	}
-	a.publish(ctx, event{Type: "support", Users: []int64{t.UserID}})
+	a.supportChanged(ctx, t.UserID)
 	return out, t, nil
 }
 
@@ -582,8 +648,10 @@ func (a *App) crmReply(w http.ResponseWriter, r *http.Request) error {
 
 func (a *App) crmAction(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Action string `json:"action"`
-		To     string `json:"to"`
+		Action   string `json:"action"`
+		To       string `json:"to"`
+		Priority string `json:"priority"`
+		Reason   string `json:"reason"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
@@ -618,6 +686,9 @@ func (a *App) crmAction(w http.ResponseWriter, r *http.Request) error {
 			if t.Status == "resolved" {
 				return conflict("resolved", "This ticket is already resolved.")
 			}
+			if t.EscalatedAt.Valid && !a.hasAdminPermission(me, "support_senior") {
+				return errf(http.StatusForbidden, "senior_only", "A senior has to close an escalated ticket.")
+			}
 			if _, err := tx.ExecContext(ctx, `UPDATE support_tickets SET status='resolved', resolved_at=now(), updated_at=now(),
 				call_done_at=CASE WHEN call_requested_at IS NOT NULL THEN COALESCE(call_done_at, now()) END WHERE id=$1`, t.ID); err != nil {
 				return err
@@ -647,6 +718,44 @@ func (a *App) crmAction(w http.ResponseWriter, r *http.Request) error {
 				return conflict("no_call", "The customer hasn't asked for a call.")
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE support_tickets SET call_done_at=now(), updated_at=now() WHERE id=$1`, t.ID); err != nil {
+				return err
+			}
+		case "set_priority":
+			if !supportPriorities[in.Priority] {
+				return badRequest("Pick normal, high or urgent.")
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE support_tickets SET priority=$2, updated_at=now() WHERE id=$1`, t.ID, in.Priority); err != nil {
+				return err
+			}
+			detail["priority"] = in.Priority
+		case "escalate":
+			reason, err := adminReason(in.Reason)
+			if err != nil {
+				return err
+			}
+			if t.Status == "resolved" {
+				return conflict("resolved", "Reopen the ticket before escalating it.")
+			}
+			if t.EscalatedAt.Valid {
+				return conflict("escalated", "This ticket is already with a senior.")
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE support_tickets SET escalated_at=now(), escalated_by=$2, updated_at=now(),
+				priority=CASE WHEN priority='normal' THEN 'high' ELSE priority END WHERE id=$1`, t.ID, me.ID); err != nil {
+				return err
+			}
+			// the reason stays with the ticket as a staff-only note, not in the audit
+			if _, err := tx.ExecContext(ctx, `INSERT INTO support_messages (ticket_id, sender_id, from_agent, internal, body) VALUES ($1,$2,TRUE,TRUE,$3)`,
+				t.ID, me.ID, "Escalated to a senior: "+reason); err != nil {
+				return err
+			}
+		case "de_escalate":
+			if !a.hasAdminPermission(me, "support_senior") {
+				return errf(http.StatusForbidden, "senior_only", "Only a senior can clear an escalation.")
+			}
+			if !t.EscalatedAt.Valid {
+				return conflict("not_escalated", "This ticket isn't escalated.")
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE support_tickets SET escalated_at=NULL, escalated_by=NULL, updated_at=now() WHERE id=$1`, t.ID); err != nil {
 				return err
 			}
 		default:

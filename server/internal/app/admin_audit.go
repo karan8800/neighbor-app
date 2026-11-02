@@ -26,7 +26,7 @@ func (a *App) auditTx(r *http.Request, tx *sql.Tx, action, target string, detail
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(r.Context(), `INSERT INTO audit_log(actor_id,action,target,detail) VALUES($1,$2,$3,$4)`, currentUser(r).ID, action, target, string(b))
+	_, err = tx.ExecContext(r.Context(), `INSERT INTO audit_log(actor_id,action,target,detail,ip) VALUES($1,$2,$3,$4,$5)`, currentUser(r).ID, action, target, string(b), a.clientIP(r))
 	return err
 }
 

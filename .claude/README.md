@@ -16,6 +16,14 @@ for this repo. Keep it short and current: when a decision changes, edit the line
 
 ## Decisions (newest first)
 
+- **2026-11-02 — Support roadmap (from Karan's Zomato/Flipkart-style brief).** Phase A (live desk, view audit
+  with IP, priority, escalate to senior = Operations/Owner) → B (order picker + order card, rule-based quick-help
+  buttons, photo/PDF, typing/seen, CSAT) → C (canned replies, auto-assign, SLA) → D (refunds) → E (paid/later:
+  Exotel masked calls, CRM on its own subdomain). **Refunds:** an agent may refund up to ₹200; above that needs a
+  senior/admin approval. Money moves cash/UPI between users today (no Razorpay Route payouts live), so refunds
+  must be provider-agnostic: manual UPI now, a gateway refund later as just another method. Rejected from the
+  brief: Supabase/Socket.io/Firebase, JWT, auto-refund bot, separate codebases.
+
 - **2026-11-02 — CRM phase 1 built (Karan asked to start it now).** The desk is the `/crm` page on the same site;
   agents use their normal NeighborDoor login + admin PIN and get the **Support** role from the owner (no separate
   passwords). The customer phone is visible to agents **only while the customer has asked for a call**, and each
