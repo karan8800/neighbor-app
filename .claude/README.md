@@ -16,6 +16,12 @@ for this repo. Keep it short and current: when a decision changes, edit the line
 
 ## Decisions (newest first)
 
+- **2026-11-02 — CRM phase 1 built (Karan asked to start it now).** The desk is the `/crm` page on the same site;
+  agents use their normal NeighborDoor login + admin PIN and get the **Support** role from the owner (no separate
+  passwords). The customer phone is visible to agents **only while the customer has asked for a call**, and each
+  view is audited. Phase 1 = tickets, support chat, call requests, internal notes, customer timeline. Phase 2 =
+  refund requests (agent requests, Owner/Finance approve).
+
 - **2026-11-01 — Database stays Neon + our own login.** Supabase, Supabase Auth/JWT, sqlc rewrite, connection
   pooler (breaks LISTEN/NOTIFY realtime) and PostHog/Mixpanel were considered and rejected. A pasted generic
   "marketplace" schema (`server/migrations/001_init.sql`) was deleted. Good ideas from it are adopted gradually

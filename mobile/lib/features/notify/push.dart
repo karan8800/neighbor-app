@@ -11,6 +11,7 @@ import '../../core/store.dart';
 import '../../ui/nav.dart';
 import '../../ui/widgets.dart';
 import '../chats/chat_screen.dart';
+import '../support/support_screen.dart';
 
 import 'push_registration.dart';
 
@@ -141,6 +142,14 @@ class PushService with WidgetsBindingObserver {
     if (type == 'news') {
       navigatorKey.currentState?.popUntil((r) => r.isFirst);
       AppNav.instance.go('home');
+      return;
+    }
+    if (type == 'support') {
+      final nav = navigatorKey.currentState;
+      if (nav == null) return;
+      nav.popUntil((r) => r.isFirst);
+      final ctx = navigatorKey.currentContext;
+      if (ctx != null && ctx.mounted) await openSupport(ctx);
       return;
     }
     final postId = asId(d['post']);

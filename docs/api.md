@@ -144,6 +144,36 @@ Public routes outside `/v1` (no login, `X-Robots-Tag: noindex`, rate-limited per
 - `GET /s/{id}/image` — the first public photo of a live `sell`/`dish` listing (the card image); 404 otherwise.
 - `GET /download` — 302 to the latest published APK (`/v1/app-update/apk/...`), or to `/` when none is published.
 
+## Customer support (Help → Chat with support)
+
+A customer has at most one active ticket (`open` or `waiting`). Ticket ids look like `T-100001`.
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| GET | `/support` | — | `{ticket, messages}` for the customer's latest ticket (`ticket` is `null` before the first message). `ticket = {id, topic, status: open\|waiting\|resolved, post, callRequested, createdAt, updatedAt}`. `messages[] = {id, fromAgent, body, at, name?}`; agent messages carry `name` = "Asha · NeighborDoor Care" (agent first name only). Internal agent notes are never returned. |
+| POST | `/support/messages` | `{body (1–1000), topic?, post?}` | Same shape as GET. Continues the active ticket; else reopens a ticket resolved in the last 7 days; else starts a new one with `topic` ∈ `payment, order, ride, account, safety, other` (default `other`) and an optional `post` the customer owns or helped (400 otherwise). A `waiting` ticket goes back to `open`. 8 burst / 10 per min. |
+| POST | `/support/call` | — | Same shape as GET. Asks for a phone call back on the active ticket (`callRequested: true`; idempotent). 409 `no_ticket` "Send us a message first, so we know what it's about."; 409 `no_phone` for accounts without a verified phone. 3 burst, then 1 per 5 min. |
+
+Realtime: every support change sends `{type: "support"}` over `/v1/ws` to the customer, who refetches `GET /support`.
+Push (`kind: deal`): agent reply "💬 NeighborDoor Care replied" and "✅ Ticket T-… resolved", data `{type: "support", ticket}`.
+
+## Customer care desk (`/crm` page, staff)
+
+The page `/crm` is served by the website. Its API needs a signed-in staff account with the `support_desk` permission
+(Owner, Operations, Support) and a recent admin PIN unlock (`POST /admin/pin/unlock`, the same as the admin panel;
+`423 admin_locked` otherwise). Finance and customers get 403.
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| GET | `/crm/me` | — | `{id, nick, role, permissions}` |
+| GET | `/crm/tickets?view=&q=` | `view`: `open` (default; pending calls first, then longest waiting), `waiting`, `resolved`, `mine`, `calls`, `all`. `q`: ticket id (`T-100001` or `100001`), customer name or public id — never phone/email. | `{view, items[], counts:{open, waiting, calls, mine}}`; max 100 items. Item = agent ticket + `customer{id,nick,area}` + `last` (latest message, 140 chars). |
+| GET | `/crm/tickets/{T-…}` | — | `{ticket, messages, events, customer, orders, money, otherTickets}`. Agent ticket adds `assignee{id,nick}\|null, callRequestedAt, callDoneAt, lastCustomerAt, lastAgentAt, resolvedAt`. Messages add `internal`, `by{id,nick}`. `customer = {id, nick, area, phone (masked), hasPhone, paused, google, joinedAt}`. `orders` = last 20 posts as owner/helper `{id, kind, title, status, price, role, with (first name), pay{method,state,amount}, at}`. `money` = last 20 `payment_ledger` rows `{entry, post, method, state, amount, fee, at}`. `events` = ticket history `{from, to, call, assignee, by, at}`. |
+| POST | `/crm/tickets/{T-…}/messages` | `{body (1–1000), internal}` | Full ticket view. A reply (`internal: false`) sets `waiting`, assigns the ticket to the agent if unassigned and pushes the customer; 409 `resolved` on a resolved ticket. A note (`internal: true`) is staff-only. Audited as `crm.reply` / `crm.note` (without the text). |
+| POST | `/crm/tickets/{T-…}` | `{action, to?}` | Full ticket view. `assign_me`, `assign` (`to` = a staff public id with `support_desk`), `unassign`, `resolve` (also closes a pending call; pushes the customer), `reopen` (409 `other_open` if the customer already has an active ticket), `call_done` (409 `no_call`). Audited as `crm.<action>`. |
+| POST | `/crm/tickets/{T-…}/phone` | — | `{phone}`: the customer's full number, **only while a call is pending** (403 `call_not_requested` otherwise). Audited as `crm.phone.view`. |
+
+Agent writes: 30 burst / 60 per min per agent. Ticket messages and `support_ticket_events` are append-only.
+
 ## Ready-food orders
 
 `POST /posts/{id}/order` accepts `{items: [{i, qty}], mode: "pickup"|"delivery", drop, note, requestId}`.

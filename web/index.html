@@ -197,6 +197,15 @@ details.sellbox form.ask{margin-top:0;border-top:1px solid var(--line);border-ra
 .fee-box{border-top:1px dashed var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px}
 .fee-box .fee-row{display:flex;justify-content:space-between;gap:10px;font-weight:700}
 .compose input{flex:1}
+/* Help → Chat with support */
+.sup-extra{display:flex;flex-direction:column;gap:10px;padding:12px 16px;border-top:1px solid var(--line)}
+.sup-extra:empty{display:none}
+.sup-topics{display:flex;flex-wrap:wrap;gap:8px}
+.sup-topics .chip[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.sup-note{font-size:.9rem;color:var(--muted)}
+.sup-note.done{font-weight:700;color:var(--ink)}
+.msg .sup-name{display:block;font-size:.75rem;font-weight:700;color:var(--accent);margin-bottom:2px;white-space:normal}
+.compose textarea#supIn{flex:1;min-width:0;resize:none;min-height:46px;max-height:140px}
 .toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:30;
   background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:500;max-width:calc(100% - 32px);text-align:center}
 a.btn{text-decoration:none}
@@ -1451,6 +1460,7 @@ function applyFeed(f) {
   if (S.view === "bike" && bikeTab === "seg") loadRides();
   if (!canDismiss() && !$(".scrim")) openLocSheet(true);
   else if (sharePending && canDismiss()) setTimeout(openSharedPending, 0);
+  else if (supportPending && canDismiss()) setTimeout(openSupportPending, 0);
   void nearbyController.sync();
 }
 
@@ -1465,6 +1475,7 @@ function connectWS() {
     let ev; try { ev = JSON.parse(e.data); } catch { return; }
     if (ev && ev.type === "signed_out") { wsStop = true; return showLogin(SIGNED_OUT_MSG); }
     if (ev && ev.type === "message") msgListeners.forEach(fn => { try { fn(ev); } catch {} });
+    if (ev && ev.type === "support") { if (SUP.open) loadSupport(); return; }
     if (ev && ev.type === "ride") { toast("🛵 A neighbor just shared a trip going your way. Open Bike → Segmented ride."); if (S.view === "bike") loadRides(); }
     scheduleFeed();
     if (S.view === "admin") scheduleAdmin();
@@ -3556,6 +3567,7 @@ function helpSheet() {
   const mail = `mailto:${HELP_EMAIL}?subject=${encodeURIComponent("NeighborDoor help")}&body=${encodeURIComponent(`My number: ${S.me.phone || S.me.email || ""}\n\nMy question:\n`)}`;
   showSheet(`<div class="sh-head"><div class="mid"><h3>Help & contact</h3><p>We're here to help</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body">
+      <button class="btn full" data-act="support">${ic("chat")} Chat with support</button>
       <h4>Contact us</h4>
       <div class="help-mail"><span>✉️</span><code>${HELP_EMAIL}</code>${copyBtn(HELP_EMAIL)}</div>
       <a class="btn full" href="${esc(mail)}">Write an email</a>
@@ -3570,6 +3582,137 @@ function helpSheet() {
       </div>
       <button class="btn full ghost" data-act="history">🧾 Order history</button>
     </div>`);
+}
+
+// ---------- support helpers ----------
+// Pure rules for Help → Chat with support. The server decides everything; these only shape the screen.
+const SUPPORT_TOPICS = [["payment", "Payment"], ["order", "Order"], ["ride", "Ride"], ["account", "Account"], ["safety", "Safety"], ["other", "Something else"]];
+const SUPPORT_STATUS = { open: "We'll reply soon", waiting: "We replied", resolved: "Resolved" };
+const SUPPORT_MAX = 1000;
+const SUPPORT_TICKET_ID = /^T-\d{1,12}$/;
+const supportTopic = k => SUPPORT_TOPICS.some(([v]) => v === k) ? k : "other";
+const supportActive = t => !!t && (t.status === "open" || t.status === "waiting");
+// no ticket yet, or the latest one is resolved: the next message starts (or reopens) a ticket
+const supportStartsNew = t => !t || t.status === "resolved";
+function supportSubtitle(t) {
+  if (!t || !t.id) return "We usually reply within a few hours";
+  return `Ticket ${t.id} · ${SUPPORT_STATUS[t.status] || SUPPORT_STATUS.open}`;
+}
+// "requested": show the "we'll call you" note; "button": show Request a call; "": nothing
+function supportCallState(t, phone) {
+  if (!supportActive(t)) return "";
+  if (t.callRequested === true) return "requested";
+  return typeof phone === "string" && phone.trim() ? "button" : "";
+}
+// POST /support/messages body: the topic goes only with the message that starts a ticket
+function supportBody(text, startsNew, topic) {
+  const b = { body: String(text || "").trim().slice(0, SUPPORT_MAX) };
+  if (startsNew) b.topic = supportTopic(topic);
+  return b;
+}
+const supportFromHash = h => h === "#support";
+// GET /support → a clean {ticket, messages}; keeps line breaks in messages, drops anything unexpected
+function cleanSupport(r) {
+  const txt = (v, n) => typeof v === "string" ? v.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ").slice(0, n) : "";
+  const num = v => typeof v === "number" && isFinite(v) ? v : 0;
+  const t = r && r.ticket && typeof r.ticket === "object" && SUPPORT_TICKET_ID.test(r.ticket.id) ? r.ticket : null;
+  const ticket = t ? { id: t.id, topic: supportTopic(t.topic), status: SUPPORT_STATUS[t.status] ? t.status : "open",
+    callRequested: t.callRequested === true, createdAt: num(t.createdAt), updatedAt: num(t.updatedAt) } : null;
+  const messages = (r && Array.isArray(r.messages) ? r.messages : []).filter(m => m && typeof m === "object" && txt(m.body, SUPPORT_MAX).trim())
+    .map(m => ({ id: num(m.id), fromAgent: m.fromAgent === true, body: txt(m.body, SUPPORT_MAX), at: num(m.at), name: txt(m.name, 80).trim() }));
+  return { ticket, messages };
+}
+// ---------- end support helpers ----------
+
+// Support sheet: one chat with NeighborDoor Care. Live updates come as {type:"support"} over the websocket.
+const SUP = { open: false, data: null, topic: "other", seq: 0, timer: null, user: null };
+let supportPending = supportFromHash(location.hash);
+function openSupportPending() {
+  if (!supportPending) return;
+  if (S.mode !== "live" || !canDismiss()) return;
+  supportPending = false;
+  supportSheet();
+}
+function supportMsgHTML(m) {
+  if (!m.fromAgent) return `<div class="msg me">${esc(m.body)}<time class="num">${clock(m.at)}</time></div>`;
+  return `<div class="msg"><b class="sup-name">${esc(m.name || "NeighborDoor Care")}</b>${esc(m.body)}<time class="num">${clock(m.at)}</time></div>`;
+}
+function supportSheet() {
+  if (S.mode !== "live" || !S.me.id) { supportPending = true; return; }
+  closeSheet();
+  Object.assign(SUP, { open: true, data: null, topic: "other", user: S.me.id });
+  showSheet(`<div class="sh-head"><div class="mid"><h3>NeighborDoor Care</h3><p id="supSub">${esc(supportSubtitle(null))}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="msgs" id="supMsgs" aria-live="polite"><div class="sys">Loading messages…</div></div>
+    <div class="sup-extra" id="supExtra"></div>
+    <form class="compose" id="supForm">
+      <textarea id="supIn" rows="1" maxlength="${SUPPORT_MAX}" placeholder="Type your message" aria-label="Message" autocomplete="off"></textarea>
+      <button class="btn" type="submit" id="supSend">Send</button></form>`, () => {
+      SUP.open = false; SUP.data = null; SUP.seq++; clearInterval(SUP.timer); SUP.timer = null;
+      if (supportFromHash(location.hash)) { try { history.replaceState(null, "", S.view === "home" ? location.pathname : "#" + S.view); } catch {} }
+    });
+  $("#supForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const inp = $("#supIn"), btn = $("#supSend"), text = inp.value.trim();
+    if (!text) return inp.focus();
+    if (text.length > SUPPORT_MAX) return toast(`Please keep it under ${SUPPORT_MAX} characters.`);
+    busy(btn, async () => {
+      const user = S.me.id, body = supportBody(text, supportStartsNew(SUP.data?.ticket), SUP.topic);
+      const r = await safe(() => http("POST", "/support/messages", body), "support");
+      if (!r || !SUP.open || S.me.id !== user) return;
+      if (inp.isConnected) inp.value = "";
+      SUP.seq++; SUP.data = cleanSupport(r); drawSupport();
+    });
+  });
+  SUP.timer = setInterval(() => { if (SUP.open && !document.hidden) loadSupport(); }, 30000);
+  loadSupport();
+}
+async function loadSupport() {
+  if (!SUP.open) return;
+  const n = ++SUP.seq, user = S.me.id;
+  try {
+    const r = await http("GET", "/support");
+    if (n !== SUP.seq || !SUP.open || S.me.id !== user || SUP.user !== user) return;
+    SUP.data = cleanSupport(r); drawSupport();
+  } catch (e) {
+    if (n !== SUP.seq || !SUP.open) return;
+    if (e?.code === "signed_out_elsewhere") return showLogin(SIGNED_OUT_MSG);
+    if (e?.code === "unauthorized") return showLogin();
+    if (SUP.data) return; // keep what's on screen; the next update retries
+    const box = $("#supMsgs");
+    if (box) box.innerHTML = `<div class="sys err">${esc(e?.serverMessage || "Couldn't load your messages. Check your connection.")} <button class="sys-btn" data-act="sup-reload">Try again</button></div>`;
+  }
+}
+function drawSupport() {
+  if (!SUP.open || !SUP.data) return;
+  const t = SUP.data.ticket, msgs = SUP.data.messages, startsNew = supportStartsNew(t);
+  const sub = $("#supSub"); if (sub) sub.textContent = supportSubtitle(t);
+  const box = $("#supMsgs");
+  if (box) {
+    box.hidden = !msgs.length;
+    box.innerHTML = msgs.map(supportMsgHTML).join("");
+    box.scrollTop = box.scrollHeight;
+  }
+  const ex = $("#supExtra"); if (!ex) return;
+  const call = supportCallState(t, S.me.phone);
+  ex.innerHTML = (startsNew ? `<p class="sup-note">Tell us what happened. Our team replies here, usually within a few hours.</p>
+      <div class="sup-topics" role="group" aria-label="Topic">${SUPPORT_TOPICS.map(([v, l]) => `<button type="button" class="chip" data-act="sup-topic" data-topic="${v}" aria-pressed="${SUP.topic === v}">${esc(l)}</button>`).join("")}</div>` : "")
+    + (call === "requested" ? `<p class="sup-note done">📞 We'll call you soon on your registered number.</p>` : "")
+    + (call === "button" ? `<button type="button" class="btn sm ghost" data-act="sup-call">📞 Request a call</button>` : "")
+    + (t && t.status === "resolved" ? `<p class="sup-note done">This ticket is resolved. Write again if you still need help.</p>` : "");
+}
+function supportTopicPick(btn) {
+  SUP.topic = supportTopic(btn.dataset.topic);
+  btn.closest(".sup-topics")?.querySelectorAll("[data-topic]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.topic === SUP.topic)));
+}
+// Paused accounts may still talk to support: only signed-in and one request at a time (busy) gate these.
+function supportCall(btn) {
+  if (!S.me.id) return;
+  return busy(btn, async () => {
+    const user = S.me.id;
+    const r = await safe(() => http("POST", "/support/call"), "support");
+    if (!r || !SUP.open || S.me.id !== user) return;
+    SUP.seq++; SUP.data = cleanSupport(r); drawSupport();
+  });
 }
 // money a person earned as the receiver, and the NeighborDoor fee they owe on online payments
 function earningsOf(uid) {
@@ -4192,7 +4335,7 @@ function clearAdminState() {
 }
 function adminHTML() {
   return `<section class="sec" style="--k:var(--ink)"><span class="ic">${ic('shield')}</span><div><h1>Admin panel</h1><p id="admIdentity">Checking your access…</p></div></section>
-    <div class="admin-top-actions"><button class="btn sm ghost" data-act="adm-reload">Refresh</button><button class="btn sm ghost" data-act="pin-lock">Lock panel</button></div>
+    <div class="admin-top-actions"><button class="btn sm ghost" data-act="adm-reload">Refresh</button><button class="btn sm ghost" data-act="pin-lock">Lock panel</button><a class="btn sm ghost" id="admCrm" href="/crm" hidden>Open customer care desk</a></div>
     <nav class="admin-tabs" id="admTabs" aria-label="Admin sections"></nav>
     <div id="admPanel" class="admin-panel" aria-live="polite"><div class="empty">Loading your workspace…</div></div>`;
 }
@@ -4246,6 +4389,7 @@ async function loadAdmin() {
     const access = overview.access || await http('GET', '/admin/access');
     if (!adminUI.gate.current(ticket) || auth !== authGeneration || S.view !== 'admin') return;
     adminUI.access = access; adminUI.overview = overview;
+    const crmLink = $('#admCrm'); if (crmLink) crmLink.hidden = !adminCan('support_desk');
     if (!adminTabs(access).includes(adminUI.tab)) adminUI.tab = 'dashboard';
     $('#admIdentity').textContent = `Signed in as ${access.me?.nick || S.me.nick || 'Staff'} · ${access.role || 'Staff'}`;
     drawAdminTabs(); await loadAdminSection(ticket);
@@ -5043,6 +5187,7 @@ async function pushOpen(d) {
   if (S.mode !== "live") { PUSH.pending = d; return; }
   if (d.recipient && d.recipient !== S.me.id) return;
   if (d.type === "news") { closeSheet(); return go("home"); }
+  if (d.type === "support") { supportPending = true; return openSupportPending(); }
   if (!okId(d.post)) return;
   if (!S.posts.has(d.post)) await loadFeed();
   const p = S.posts.get(d.post); if (!p) return toast(MESSAGES.gone);
@@ -5094,6 +5239,10 @@ document.addEventListener("click", e => {
   if (act === "payout") return payoutSheet();
   if (act === "history") return historySheet();
   if (act === "help") return helpSheet();
+  if (act === "support") return supportSheet();
+  if (act === "sup-topic") return supportTopicPick(a);
+  if (act === "sup-call") return supportCall(a);
+  if (act === "sup-reload") return loadSupport();
   if (act === "bill") return billSheet(Number(a.dataset.i));
   if (act === "person") return personSheet(a.dataset.uid);
   if (act === "hist-fee") { const it = HIST[Number(a.dataset.i)]; if (!it) return; return feeSheetFor({ pid: it.id, amount: it.pay.amount, fee: it.pay.fee, label: histTitle(it), after: () => historySheet() }); }
@@ -5590,6 +5739,7 @@ async function boot() {
     if (location.hash === '#admin') { if (S.mode === 'live') go('admin'); else adminRequested = true; }
     const shared = sharedPostFromHash(location.hash);
     if (shared) { sharePending = shared; if (S.mode === 'live' && canDismiss()) openSharedPending(); }
+    if (supportFromHash(location.hash)) { supportPending = true; openSupportPending(); }
   });
   setInterval(() => { if (S.mode === "live" && !document.hidden) loadFeed(); }, 45000);
   document.addEventListener("visibilitychange", () => { void nearbyController.sync(); if (!document.hidden && S.mode === "live") { loadFeed(); connectWS(); } });
