@@ -17,7 +17,7 @@ function block(html, from, to, names) {
 const sup = () => block(read('index.html'), '// ---------- support helpers ----------', '// ---------- end support helpers ----------',
   ['SUPPORT_TOPICS', 'SUPPORT_STATUS', 'supportTopic', 'supportActive', 'supportStartsNew', 'supportSubtitle', 'supportCallState', 'supportBody', 'supportFromHash', 'cleanSupport']);
 const crm = () => block(read('crm.html'), '// ---------- crm helpers ----------', '// ---------- end crm helpers ----------',
-  ['CRM_VIEWS', 'crmEsc', 'crmTicketFromHash', 'crmInr', 'crmTopic', 'crmStatus', 'crmCallPending', 'crmSince', 'crmAgo', 'crmEventText', 'crmError']);
+  ['CRM_VIEWS', 'crmEsc', 'crmTicketFromHash', 'crmInr', 'crmTopic', 'crmStatus', 'crmCallPending', 'crmSince', 'crmAgo', 'crmEventText', 'crmError', 'crmPriority', 'crmIsSenior', 'crmMaskContact']);
 
 test('customer status labels and subtitle', () => {
   const h = sup();
@@ -81,7 +81,7 @@ test('care desk ticket links and queue tabs', () => {
   const h = crm();
   assert.equal(h.crmTicketFromHash('#T-100001'), 'T-100001');
   for (const bad of ['', '#', '#T-', '#T-12a', '#t-100001', '#T-100001&x', '#T-1234567890123', null]) assert.equal(h.crmTicketFromHash(bad), null, String(bad));
-  assert.deepEqual(Array.from(h.CRM_VIEWS, v => v[1]), ['Open', 'Calls', 'Mine', 'Waiting', 'Resolved', 'All']);
+  assert.deepEqual(Array.from(h.CRM_VIEWS, v => v[1]), ['Open', 'Escalated', 'Calls', 'Mine', 'Waiting', 'Resolved', 'All']);
 });
 test('care desk formatting helpers', () => {
   const h = crm(), now = 1_000_000_000_000;
@@ -121,4 +121,25 @@ test('care desk shows the server error message, with safe fallbacks', () => {
   assert.equal(crmError(403, {}).code, 'forbidden');
   assert.match(crmError(0, null).message, /connection/);
   assert.match(crmError(500, null).message, /connection/);
+});
+
+test('care desk priority, escalation and senior rules', () => {
+  const h = crm();
+  assert.equal(h.crmPriority('urgent'), 'Urgent');
+  assert.equal(h.crmPriority('weird'), 'Normal');
+  assert.equal(h.crmIsSenior({ permissions: ['support_desk', 'support_senior'] }), true);
+  assert.equal(h.crmIsSenior({ permissions: ['support_desk'] }), false);
+  assert.equal(h.crmIsSenior(null), false);
+  assert.equal(h.crmEventText({ from: 'open', to: 'open', call: '', escalated: true, by: 'Asha' }), 'Escalated to a senior · by Asha');
+  assert.equal(h.crmEventText({ from: 'open', to: 'open', call: '', escalated: false, by: 'Karan' }), 'Escalation cleared · by Karan');
+  assert.equal(h.crmEventText({ from: 'open', to: 'open', call: '', priority: 'high', by: 'Asha' }), 'Priority set to High · by Asha');
+  assert.equal(h.crmEventText({ from: '', to: 'open', call: '', priority: 'urgent', by: 'Customer' }), 'Ticket opened · by Customer');
+});
+
+test('no-access screen masks the signed-in contact', () => {
+  const h = crm();
+  assert.equal(h.crmMaskContact('+917827724227', ''), '+91 •••• 4227');
+  assert.equal(h.crmMaskContact('', 'krishna@gmail.com'), 'k•••@gmail.com');
+  assert.equal(h.crmMaskContact('', ''), '');
+  assert.ok(!h.crmMaskContact('+917827724227', '').includes('78277'));
 });

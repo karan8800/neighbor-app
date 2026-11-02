@@ -40,6 +40,12 @@ a{color:var(--accent)}
 .pill.open{background:color-mix(in srgb,var(--accent) 16%,var(--surface));color:var(--accent)}
 .pill.waiting{background:color-mix(in srgb,var(--warn) 16%,var(--surface));color:var(--warn)}
 .pill.call{background:color-mix(in srgb,var(--call) 16%,var(--surface));color:var(--call)}
+.pill.urgent,.pill.esc{background:color-mix(in srgb,var(--bad) 16%,var(--surface));color:var(--bad)}
+.pill.high{background:color-mix(in srgb,var(--warn) 16%,var(--surface));color:var(--warn)}
+.escform{display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:12px;border:1px solid color-mix(in srgb,var(--bad) 35%,var(--line));background:color-mix(in srgb,var(--bad) 6%,var(--surface))}
+.escform .row{display:flex;gap:6px;flex-wrap:wrap}
+select{padding:5px 9px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-size:.85rem;font-weight:600}
+.live{font-size:.75rem;color:var(--muted);white-space:nowrap}
 input,textarea{width:100%;min-width:0;padding:9px 11px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font-size:.95rem}
 input:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:0;border-color:transparent}
 
@@ -123,7 +129,7 @@ input:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:0;bord
 </style>
 </head>
 <body>
-<header class="top"><h1>NeighborDoor Care desk</h1><span class="agent" id="agent"></span><a href="/">Back to NeighborDoor</a></header>
+<header class="top"><h1>NeighborDoor Care desk</h1><span class="live" id="live" aria-live="polite"></span><span class="agent" id="agent"></span><a href="/">Back to NeighborDoor</a></header>
 <main id="root"><div class="gate"><div class="card"><p class="muted">Loading…</p></div></div></main>
 <div id="toastRoot"></div>
 <script>
@@ -132,7 +138,19 @@ input:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:0;bord
 // ---------- crm helpers ----------
 // Pure helpers for the care desk page. The server decides every permission; these only format the screen.
 const CRM_TICKET_ID = /^T-\d{1,12}$/;
-const CRM_VIEWS = [["open", "Open", "open"], ["calls", "Calls", "calls"], ["mine", "Mine", "mine"], ["waiting", "Waiting", "waiting"], ["resolved", "Resolved", ""], ["all", "All", ""]];
+const CRM_VIEWS = [["open", "Open", "open"], ["escalated", "Escalated", "escalated"], ["calls", "Calls", "calls"], ["mine", "Mine", "mine"], ["waiting", "Waiting", "waiting"], ["resolved", "Resolved", ""], ["all", "All", ""]];
+const CRM_PRIORITY = { normal: "Normal", high: "High", urgent: "Urgent" };
+const crmPriority = p => CRM_PRIORITY[p] || "Normal";
+// seniors (Operations, Owner) clear escalations and close escalated tickets
+const crmIsSenior = me => !!me && Array.isArray(me.permissions) && me.permissions.includes("support_senior");
+// "+919876543210" -> "+91 •••• 3210"; emails keep the first letter and the domain
+function crmMaskContact(phone, email) {
+  const p = String(phone || ""), e = String(email || "");
+  if (p.length >= 8) return p.slice(0, 3) + " •••• " + p.slice(-4);
+  const at = e.indexOf("@");
+  if (at > 0) return e[0] + "•••" + e.slice(at);
+  return "";
+}
 const CRM_TOPICS = { payment: "Payment", order: "Order", ride: "Ride", account: "Account", safety: "Safety", other: "Something else" };
 const CRM_STATUS = { open: "Open", waiting: "Waiting for customer", resolved: "Resolved" };
 const CRM_KINDS = { bike: "Bike", food: "Food", rent: "Rent", sell: "Secondhand", dish: "Home food" };
@@ -169,7 +187,10 @@ function crmEventText(e) {
   if (e.call === "requested") what = "Customer asked for a call";
   else if (e.call === "done") what = "Call done";
   else if (!e.from) what = "Ticket opened";
+  else if (e.escalated === true) what = "Escalated to a senior";
+  else if (e.escalated === false) what = "Escalation cleared";
   else if (e.from !== e.to) what = `${crmStatus(e.from)} → ${crmStatus(e.to)}`;
+  else if (e.priority) what = `Priority set to ${crmPriority(e.priority)}`;
   else what = e.assignee ? `Assigned to ${e.assignee}` : "Unassigned";
   return what + (e.by ? ` · by ${e.by}` : "");
 }
@@ -185,7 +206,8 @@ function crmError(status, data) {
 const $ = s => document.querySelector(s);
 const esc = crmEsc;
 const st = { me: null, view: "open", q: "", items: [], counts: {}, sel: crmTicketFromHash(location.hash), data: null,
-  internal: false, phone: null, poll: null, qSeq: 0, tSeq: 0, screen: "" };
+  internal: false, phone: null, poll: null, qSeq: 0, tSeq: 0, screen: "", account: null, escalating: false,
+  ws: null, wsTry: 0, wsTimer: null, live: false, liveTimer: null };
 
 async function api(method, path, body) {
   const opt = { method, credentials: "same-origin", headers: { "X-Requested-With": "neighbor" } };
@@ -209,7 +231,39 @@ function onErr(e) {
   if (e && e.status === 403 && e.code !== "call_not_requested" && st.screen !== "desk") return noAccessScreen();
   toast(e && e.message || "That didn't go through. Please try again.");
 }
-function stopPoll() { clearInterval(st.poll); st.poll = null; }
+function stopPoll() { clearInterval(st.poll); st.poll = null; stopLive(); }
+
+// ---------- live updates ----------
+// The server sends {type:"support"} to every desk when any ticket changes; the 30 s poll is only a fallback.
+function startLive() {
+  if (st.ws || st.screen !== "desk") return;
+  let ws;
+  try { ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/v1/ws"); } catch { return retryLive(); }
+  st.ws = ws;
+  ws.onopen = () => { st.wsTry = 0; setLive(true); };
+  ws.onmessage = m => {
+    let ev = null; try { ev = JSON.parse(m.data); } catch {}
+    if (!ev) return;
+    if (ev.type === "signed_out") return signInScreen();
+    if (ev.type === "support") { clearTimeout(st.liveTimer); st.liveTimer = setTimeout(() => { if (st.screen === "desk") refreshAll(); }, 400); }
+  };
+  ws.onclose = () => { if (st.ws === ws) { st.ws = null; setLive(false); retryLive(); } };
+}
+function retryLive() {
+  if (st.screen !== "desk") return;
+  clearTimeout(st.wsTimer);
+  st.wsTimer = setTimeout(startLive, Math.min(30000, 1000 * 2 ** Math.min(st.wsTry++, 5)));
+}
+function stopLive() {
+  clearTimeout(st.wsTimer); clearTimeout(st.liveTimer);
+  const ws = st.ws; st.ws = null;
+  if (ws) { try { ws.close(); } catch {} }
+  setLive(false);
+}
+function setLive(on) {
+  st.live = on;
+  const el = $("#live"); if (el) el.textContent = on ? "● Live" : "";
+}
 
 // ---------- gate screens ----------
 function gate(html) { stopPoll(); $("#agent").textContent = ""; $("#root").innerHTML = `<div class="gate"><div class="card">${html}</div></div>`; }
@@ -219,7 +273,15 @@ function signInScreen() {
 }
 function noAccessScreen() {
   st.screen = "noaccess";
-  gate(`<h2>No access</h2><p>Your account doesn't have customer care access. Ask the owner to give you the Support role.</p><a class="btn ghost" href="/">Back to NeighborDoor</a>`);
+  const a = st.account || {}, contact = crmMaskContact(a.phone, a.email);
+  gate(`<h2>No access</h2><p>Your account doesn't have customer care access. Ask the owner to give you the Support role.</p>
+    ${a.id ? `<p class="muted">You're signed in as <b>${esc(a.nick || "this account")}</b>${contact ? ` (<span class="num">${esc(contact)}</span>)` : ""}. If the owner gave the role to another account, sign in with that one.</p>` : ""}
+    <button class="btn" id="switchAcct">Sign in with another account</button>
+    <a class="btn ghost" href="/">Back to NeighborDoor</a>`);
+  $("#switchAcct").addEventListener("click", async () => {
+    try { await api("POST", "/auth/logout", {}); } catch {}
+    location.href = "/";
+  });
 }
 function pinScreen() {
   if (st.screen === "pin") return;
@@ -245,7 +307,7 @@ function pinScreen() {
 
 // ---------- boot ----------
 async function boot() {
-  try { await api("GET", "/me"); }
+  try { st.account = await api("GET", "/me"); }
   catch (e) { if (e.status === 401) return signInScreen(); return gate(`<h2>Couldn't load</h2><p class="err">${esc(e.message)}</p><button class="btn" id="retry">Try again</button>`), $("#retry").addEventListener("click", boot); }
   try { st.me = await api("GET", "/crm/me"); }
   catch (e) {
@@ -271,7 +333,8 @@ function deskScreen() {
   drawTabs(); drawPane(); loadQueue();
   if (st.sel) loadTicket();
   stopPoll();
-  st.poll = setInterval(() => { if (!document.hidden && st.screen === "desk") refreshAll(); }, 15000);
+  st.poll = setInterval(() => { if (!document.hidden && st.screen === "desk") refreshAll(); }, 30000);
+  startLive();
 }
 function refreshAll() { loadQueue(); if (st.sel) loadTicket(); }
 function drawTabs() {
@@ -301,7 +364,7 @@ function drawList() {
   el.innerHTML = st.items.map(t => {
     const c = t.customer || {};
     return `<button class="item" data-act="open" data-id="${esc(t.id)}" aria-current="${t.id === st.sel}">
-      <span class="row1"><span class="tid num">${esc(t.id)}</span><span class="pill ${esc(t.status)}">${esc(crmStatus(t.status))}</span>${crmCallPending(t) ? `<span class="pill call">📞 Call requested</span>` : ""}<span class="ago num">${esc(crmAgo(crmSince(t), now))}</span></span>
+      <span class="row1"><span class="tid num">${esc(t.id)}</span><span class="pill ${esc(t.status)}">${esc(crmStatus(t.status))}</span>${t.escalated ? `<span class="pill esc">⬆ Escalated</span>` : ""}${t.priority === "urgent" || t.priority === "high" ? `<span class="pill ${t.priority}">${esc(crmPriority(t.priority))}</span>` : ""}${crmCallPending(t) ? `<span class="pill call">📞 Call requested</span>` : ""}<span class="ago num">${esc(crmAgo(crmSince(t), now))}</span></span>
       <span class="who">${esc(c.nick || "Customer")}${c.area ? " · " + esc(c.area) : ""}</span>
       <span class="row2 muted" style="font-size:.82rem">${esc(crmTopic(t.topic))} · ${t.assignee ? esc(t.assignee.nick || "Agent") : "Unassigned"}</span>
       ${t.last ? `<span class="last">${esc(t.last)}</span>` : ""}</button>`;
@@ -315,7 +378,7 @@ function select(id) {
   openSelected(id);
 }
 function openSelected(id) {
-  if (st.sel !== id) { st.sel = id; st.data = null; st.phone = null; st.internal = false; }
+  if (st.sel !== id) { st.sel = id; st.data = null; st.phone = null; st.internal = false; st.escalating = false; }
   drawPane(); drawList(); loadTicket();
 }
 function closeTicket() {
@@ -364,16 +427,40 @@ function drawPane() {
 }
 function drawHead() {
   const t = st.data.ticket, el = $("#tHead"); if (!el) return;
-  const pending = crmCallPending(t), resolved = t.status === "resolved";
+  const pending = crmCallPending(t), resolved = t.status === "resolved", senior = crmIsSenior(st.me);
+  const lockedForMe = t.escalated && !senior; // only a senior closes an escalated ticket
+  const prevWhy = $("#escWhy"), keepWhy = prevWhy ? prevWhy.value : null, hadFocus = prevWhy && document.activeElement === prevWhy;
   el.innerHTML = `<div class="t1"><button class="btn ghost sm back" data-act="back">← Back</button><h2 class="num">${esc(t.id)}</h2>
       <span class="pill ${esc(t.status)}">${esc(crmStatus(t.status))}</span><span class="pill">${esc(crmTopic(t.topic))}</span>
+      ${t.escalated ? `<span class="pill esc">⬆ Escalated</span>` : ""}
       ${pending ? `<span class="pill call">📞 Call requested</span>` : ""}</div>
-    <p class="muted" style="font-size:.88rem">${t.assignee ? "Assigned to " + esc(t.assignee.nick || "Agent") : "Unassigned"} · started ${esc(crmDate(t.createdAt, true))}</p>
+    <p class="muted" style="font-size:.88rem">${t.assignee ? "Assigned to " + esc(t.assignee.nick || "Agent") : "Unassigned"} · started ${esc(crmDate(t.createdAt, true))}${t.escalated ? ` · escalated by ${esc(t.escalatedBy || "an agent")}` : ""}</p>
     <div class="acts">
+      <label class="muted" style="font-size:.85rem;display:inline-flex;align-items:center;gap:6px">Priority
+        <select id="prioSel" aria-label="Priority">${Object.keys(CRM_PRIORITY).map(p => `<option value="${p}" ${t.priority === p ? "selected" : ""}>${esc(CRM_PRIORITY[p])}</option>`).join("")}</select></label>
       ${!t.assignee || (st.me && t.assignee.id !== st.me.id) ? `<button class="btn sm ghost" data-act="action" data-action="assign_me">Assign to me</button>` : ""}
-      ${resolved ? `<button class="btn sm ghost" data-act="action" data-action="reopen">Reopen</button>` : `<button class="btn sm" data-act="action" data-action="resolve">Resolve</button>`}
+      ${resolved ? `<button class="btn sm ghost" data-act="action" data-action="reopen">Reopen</button>` : lockedForMe ? "" : `<button class="btn sm" data-act="action" data-action="resolve">Resolve</button>`}
       ${pending ? `<button class="btn sm ghost" data-act="action" data-action="call_done">Call done</button>` : ""}
-    </div>`;
+      ${!resolved && !t.escalated && !st.escalating ? `<button class="btn sm ghost" data-act="escalate">Escalate to senior</button>` : ""}
+      ${t.escalated && senior ? `<button class="btn sm ghost" data-act="action" data-action="de_escalate">Clear escalation</button>` : ""}
+    </div>
+    ${lockedForMe ? `<p class="hint">A senior will take this one. You can still reply and add notes.</p>` : ""}
+    ${st.escalating ? `<form class="escform" id="escForm"><label for="escWhy" style="font-weight:700;font-size:.9rem">Why does a senior need to look at this?</label>
+      <input id="escWhy" maxlength="300" placeholder="For example: customer wants a fee waiver" autocomplete="off">
+      <div class="row"><button class="btn sm" type="submit">Send to senior</button><button class="btn sm ghost" type="button" data-act="escalate-cancel">Cancel</button></div>
+      <p class="hint">Only staff see this reason.</p></form>` : ""}`;
+  $("#prioSel").addEventListener("change", e => doAction(e.target, "set_priority", { priority: e.target.value }));
+  const f = $("#escForm");
+  if (f) {
+    if (keepWhy !== null) $("#escWhy").value = keepWhy; // a live refresh must not wipe what the agent is typing
+    if (keepWhy === null || hadFocus) setTimeout(() => $("#escWhy")?.focus(), 30);
+    f.addEventListener("submit", ev => {
+      ev.preventDefault();
+      const reason = $("#escWhy").value.trim();
+      if (reason.length < 3) return toast("Add a reason between 3 and 300 characters.");
+      doAction(f.querySelector("button[type=submit]"), "escalate", { reason }).then(okDone => { if (okDone) { st.escalating = false; drawHead(); } });
+    });
+  }
 }
 function drawMsgs() {
   const el = $("#tMsgs"); if (!el) return;
@@ -429,14 +516,20 @@ async function sendMsg(e) {
   } catch (err) { onErr(err); }
   finally { if (btn.isConnected) btn.disabled = false; }
 }
-async function doAction(btn, action) {
-  const id = st.sel; if (!id || btn.disabled) return;
+async function doAction(btn, action, extra) {
+  const id = st.sel; if (!id || btn.disabled) return false;
   btn.disabled = true;
   try {
-    const r = await api("POST", `/crm/tickets/${encodeURIComponent(id)}`, { action });
-    if (st.sel !== id) return;
+    const r = await api("POST", `/crm/tickets/${encodeURIComponent(id)}`, Object.assign({ action }, extra || {}));
+    if (st.sel !== id) return false;
+    if (action === "escalate") st.escalating = false;
     st.tSeq++; setTicket(r); loadQueue();
-  } catch (err) { onErr(err); }
+    return true;
+  } catch (err) {
+    onErr(err);
+    if (action === "set_priority" && st.data) drawHead(); // put the select back to the saved value
+    return false;
+  }
   finally { if (btn.isConnected) btn.disabled = false; }
 }
 async function showPhone(btn) {
@@ -459,6 +552,8 @@ document.addEventListener("click", e => {
   if (act === "mode") { st.internal = a.dataset.internal === "1"; drawMode(); return $("#tIn")?.focus(); }
   if (act === "action") return doAction(a, a.dataset.action);
   if (act === "phone") return showPhone(a);
+  if (act === "escalate") { st.escalating = true; return drawHead(); }
+  if (act === "escalate-cancel") { st.escalating = false; return drawHead(); }
 });
 window.addEventListener("hashchange", () => {
   const id = crmTicketFromHash(location.hash);

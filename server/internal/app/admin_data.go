@@ -421,21 +421,21 @@ func (a *App) adminAudit(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var total int
-	where := ` FROM audit_log l LEFT JOIN users u ON u.id=l.actor_id WHERE (l.action LIKE 'admin.%' OR l.action='push_broadcast') AND ($1='' OR strpos(lower(l.action||' '||l.target||' '||COALESCE(u.name,'')),lower($1))>0)`
+	where := ` FROM audit_log l LEFT JOIN users u ON u.id=l.actor_id WHERE (l.action LIKE 'admin.%' OR l.action LIKE 'crm.%' OR l.action='push_broadcast') AND ($1='' OR strpos(lower(l.action||' '||l.target||' '||COALESCE(u.name,'')),lower($1))>0)`
 	if err = a.db.QueryRowContext(r.Context(), `SELECT count(*)`+where, p.Query).Scan(&total); err != nil {
 		return err
 	}
-	rows, err := a.db.QueryContext(r.Context(), `SELECT l.id,COALESCE(u.public_id,''),COALESCE(u.name,'Removed account'),l.action,l.target,l.detail,l.created_at`+where+` ORDER BY l.id DESC LIMIT $2 OFFSET $3`, p.Query, p.Limit, p.Offset)
+	rows, err := a.db.QueryContext(r.Context(), `SELECT l.id,COALESCE(u.public_id,''),COALESCE(u.name,'Removed account'),l.action,l.target,l.detail,l.ip,l.created_at`+where+` ORDER BY l.id DESC LIMIT $2 OFFSET $3`, p.Query, p.Limit, p.Offset)
 	if err != nil {
 		return err
 	}
 	items := []map[string]any{}
 	for rows.Next() {
 		var id int64
-		var actor, name, action, target string
+		var actor, name, action, target, ip string
 		var detail []byte
 		var at time.Time
-		if err = rows.Scan(&id, &actor, &name, &action, &target, &detail, &at); err != nil {
+		if err = rows.Scan(&id, &actor, &name, &action, &target, &detail, &ip, &at); err != nil {
 			rows.Close()
 			return err
 		}
@@ -444,7 +444,7 @@ func (a *App) adminAudit(w http.ResponseWriter, r *http.Request) error {
 			rows.Close()
 			return err
 		}
-		items = append(items, map[string]any{"id": id, "actor": actor, "actorName": name, "action": action, "target": target, "detail": d, "at": at.UnixMilli()})
+		items = append(items, map[string]any{"id": id, "actor": actor, "actorName": name, "action": action, "target": target, "detail": d, "ip": ip, "at": at.UnixMilli()})
 	}
 	err = rows.Err()
 	rows.Close()
