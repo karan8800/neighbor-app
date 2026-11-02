@@ -60,6 +60,7 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   final _notices = StreamController<Notice>.broadcast();
   final _messages = StreamController<Map<String, dynamic>>.broadcast();
   final _rides = StreamController<void>.broadcast();
+  final _support = StreamController<void>.broadcast();
 
   /// Toasts to show (new offer, order confirmed, ...).
   Stream<Notice> get notices => _notices.stream;
@@ -69,6 +70,9 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
 
   /// A neighbor shared a trip going the person's way.
   Stream<void> get ridesChanged => _rides.stream;
+
+  /// My support chat changed (a reply, resolved, a call noted): an open support screen refetches it.
+  Stream<void> get supportChanged => _support.stream;
 
   void notice(String text, {String? go}) => _notices.add(Notice(text, go: go));
 
@@ -371,6 +375,9 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
           go: 'bike:seg',
         );
         _rides.add(null);
+      case 'support':
+        _support.add(null);
+        return; // only the support chat changed, not the feed
     }
     scheduleRefresh();
   }

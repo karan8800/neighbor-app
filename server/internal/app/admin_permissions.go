@@ -8,7 +8,7 @@ import (
 
 var ownerPermissions = []string{
 	"view_users", "view_orders", "manage_orders", "manage_users", "view_finance",
-	"manage_finance", "manage_staff", "manage_settings", "view_audit", "view_contacts", "view_private_files",
+	"manage_finance", "manage_staff", "manage_settings", "view_audit", "view_contacts", "view_private_files", "support_desk",
 }
 
 func containsIdentity(values []string, value string) bool {
@@ -51,9 +51,9 @@ func (a *App) adminPermissions(u *user) []string {
 	case "owner":
 		return append([]string{}, ownerPermissions...)
 	case "operations":
-		return []string{"view_users", "view_orders", "manage_orders", "manage_users"}
+		return []string{"view_users", "view_orders", "manage_orders", "manage_users", "support_desk"}
 	case "support":
-		return []string{"view_users", "view_orders"}
+		return []string{"view_users", "view_orders", "support_desk"}
 	case "finance":
 		return []string{"view_finance", "manage_finance"}
 	default:

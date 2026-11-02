@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/config.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import '../support/support_screen.dart';
 import 'account_bits.dart';
 
 /// Help & contact: our email, common questions, Terms and Privacy.
@@ -39,6 +40,17 @@ class _HelpSheet extends StatelessWidget {
     Widget link(String label, String path) => TextButton(onPressed: () => openLink(context, AppConfig.web(path)), child: Text(label));
 
     return SheetBody(title: 'Help & contact', subtitle: "We're here to help", children: [
+      FilledButton.icon(
+        style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
+        onPressed: () {
+          final nav = Navigator.of(context);
+          nav.pop();
+          unawaited(openSupport(nav.context));
+        },
+        icon: const Icon(Icons.support_agent_rounded),
+        label: const Text('Chat with support'),
+      ),
+      gap24,
       Text('Contact us', style: context.tt.titleMedium),
       gap8,
       const CopyRow(AppConfig.helpEmail, label: 'Email'),

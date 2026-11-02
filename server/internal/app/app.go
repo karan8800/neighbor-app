@@ -169,11 +169,25 @@ func (a *App) Routes() http.Handler {
 				r.Get("/posts/{id}/messages", h(a.listMessages))
 				r.Post("/posts/{id}/messages", h(a.sendMessage))
 				r.Post("/share", h(a.share))
+				r.Get("/support", h(a.getSupport))
+				r.Post("/support/messages", h(a.supportMessage))
+				r.Post("/support/call", h(a.supportCall))
 				r.Post("/uploads", h(a.upload))
 				r.Post("/uploads/{id}/link", h(a.fileLink))
 				r.Get("/push/config", h(a.pushConfig))
 				r.Put("/push/device", h(a.putPushDevice))
 				r.Delete("/push/device", h(a.deletePushDevice))
+
+				// customer care desk (/crm page): staff with support_desk, unlocked with the admin PIN
+				r.Route("/crm", func(r chi.Router) {
+					r.Use(a.requireAdmin, a.requireAdminUnlocked, a.requireSupportDesk)
+					r.Get("/me", h(a.crmMe))
+					r.Get("/tickets", h(a.crmTickets))
+					r.Get("/tickets/{id}", h(a.crmTicket))
+					r.Post("/tickets/{id}", h(a.crmAction))
+					r.Post("/tickets/{id}/messages", h(a.crmReply))
+					r.Post("/tickets/{id}/phone", h(a.crmPhone))
+				})
 
 				r.Route("/admin", func(r chi.Router) {
 					r.Use(a.requireAdmin)
@@ -392,6 +406,10 @@ func (a *App) static() http.Handler {
 			return
 		}
 		switch r.URL.Path { // public pages with clean links (needed by Google sign-in)
+		case "/crm": // the customer care desk page; all of its data needs a staff login
+			w.Header().Set("Cache-Control", "no-cache")
+			http.ServeFile(w, r, filepath.Join(root, "crm.html"))
+			return
 		case "/privacy", "/terms", "/refund", "/shipping", "/contact":
 			w.Header().Set("Cache-Control", "public, max-age=3600")
 			http.ServeFile(w, r, filepath.Join(root, r.URL.Path[1:]+".html"))
