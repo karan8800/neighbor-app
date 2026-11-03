@@ -109,7 +109,7 @@ func Load() (Config, error) {
 		GooglePlacesURL:       strings.TrimRight(env("GOOGLE_PLACES_URL", "https://places.googleapis.com"), "/"),
 		GoogleGeocodeURL:      strings.TrimRight(env("GOOGLE_GEOCODE_URL", "https://maps.googleapis.com"), "/"),
 		OlaMapsKey:            strings.TrimSpace(env("OLA_MAPS_KEY", "")),
-		OlaMapsDailyCap:       envInt("OLA_MAPS_DAILY_CAP", 5000),
+		OlaMapsDailyCap:       envInt("OLA_MAPS_DAILY_CAP", 3000),
 		OlaMapsURL:            strings.TrimRight(env("OLA_MAPS_URL", "https://api.olamaps.io"), "/"),
 		UploadStore:           env("UPLOAD_STORE", "db"),
 		GoogleClientID:        strings.TrimSpace(env("GOOGLE_CLIENT_ID", "")),

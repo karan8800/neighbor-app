@@ -147,6 +147,10 @@ func TestOlaMapsFallsBackToGoogleThenOpenStreetMap(t *testing.T) {
 	if code, out := c.do("GET", "/v1/geo/place?src=ola&id=ola-platform:5000039498427", nil); code != 503 || errCode(out) != "geo_busy" {
 		t.Fatalf("pick past the budget: %d %v", code, out)
 	}
+	// Ola bills suggestions too, so the same daily cap stops Ola suggestions (Google answers instead)
+	if out := c.must("GET", "/v1/geo/search?q=forum&lat=12.9121&lng=77.6446&v=2&session=sess-0001-abcd", nil); out["source"] != "google" {
+		t.Fatalf("suggestions past the Ola budget: %v", out)
+	}
 }
 
 func TestAddressFromText(t *testing.T) {

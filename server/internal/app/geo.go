@@ -247,7 +247,7 @@ func (a *App) geoSearch(w http.ResponseWriter, r *http.Request) error {
 		if !a.rl.allow(fmt.Sprintf("geo:%d", u.ID), 20, 40) {
 			return errRate
 		}
-		if a.olaOn() && a.geoOlaSuggest.take(5*a.cfg.OlaMapsDailyCap) {
+		if a.olaOn() && a.geoOlaSuggest.take(a.cfg.OlaMapsDailyCap) { // Ola bills suggestions too: same cap as lookups
 			items, err := a.olaSearch(r.Context(), q, lat, lng, near)
 			if err == nil && len(items) > 0 {
 				return ok(w, map[string]any{"items": items, "source": "ola"})
