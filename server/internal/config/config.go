@@ -45,6 +45,10 @@ type Config struct {
 	GoogleMapsDailyCap int
 	GooglePlacesURL    string
 	GoogleGeocodeURL   string
+	// Ola Maps (Krutrim) is tried before Google for search and addresses when OLA_MAPS_KEY is set.
+	OlaMapsKey      string
+	OlaMapsDailyCap int
+	OlaMapsURL      string
 	// UploadStore: "db" keeps photos, PDFs and voice notes inside PostgreSQL (survives redeploys on
 	// hosts with a temporary disk, like Render free); "disk" writes them to UploadDir.
 	UploadStore string
@@ -104,6 +108,9 @@ func Load() (Config, error) {
 		GoogleMapsDailyCap:    envInt("GOOGLE_MAPS_DAILY_CAP", 2000),
 		GooglePlacesURL:       strings.TrimRight(env("GOOGLE_PLACES_URL", "https://places.googleapis.com"), "/"),
 		GoogleGeocodeURL:      strings.TrimRight(env("GOOGLE_GEOCODE_URL", "https://maps.googleapis.com"), "/"),
+		OlaMapsKey:            strings.TrimSpace(env("OLA_MAPS_KEY", "")),
+		OlaMapsDailyCap:       envInt("OLA_MAPS_DAILY_CAP", 3000),
+		OlaMapsURL:            strings.TrimRight(env("OLA_MAPS_URL", "https://api.olamaps.io"), "/"),
 		UploadStore:           env("UPLOAD_STORE", "db"),
 		GoogleClientID:        strings.TrimSpace(env("GOOGLE_CLIENT_ID", "")),
 		GoogleCertsURL:        env("GOOGLE_CERTS_URL", "https://www.googleapis.com/oauth2/v3/certs"),

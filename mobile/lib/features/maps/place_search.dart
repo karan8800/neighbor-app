@@ -240,6 +240,9 @@ class _PlaceSearchFieldState extends State<PlaceSearchField> {
         ? recentPlaces()
         : const <Place>[];
     final near = widget.nearLat != null && widget.nearLng != null;
+    final attribution = _found
+        .map((p) => geoSourceNames[p.source])
+        .firstWhere((s) => s != null, orElse: () => null);
     double? dist(Place p) => !near
         ? null
         : p.needsLookup
@@ -291,12 +294,12 @@ class _PlaceSearchFieldState extends State<PlaceSearchField> {
           title: Text(_error!, style: TextStyle(color: c.muted)),
         ),
       ..._found.map(row),
-      // Google's attribution rule for suggestions shown without a Google map
-      if (q.length >= 2 && _found.any((p) => p.id.isNotEmpty))
+      // the search service's attribution rule for its suggestions
+      if (q.length >= 2 && attribution != null)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
           child: Text(
-            'Google Maps',
+            attribution,
             textAlign: TextAlign.right,
             style: TextStyle(color: c.muted, fontSize: 12),
           ),

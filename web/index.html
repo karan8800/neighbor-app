@@ -939,13 +939,14 @@ async function geoReverse(lat, lng) {
 }
 // A search session groups the suggestions typed for one pick (Google bills a finished session once).
 const geoSession = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12));
-const GPLACE_ID = /^[A-Za-z0-9_-]{10,300}$/;
+const GPLACE_ID = /^[A-Za-z0-9_:.-]{10,300}$/; // Google (ChIJ…) and Ola (ola-platform:…) place ids
+const GEO_SRC = { google: "Google Maps", ola: "Ola Maps" }; // attribution the providers ask for
 // Suggestions come either with coordinates (OpenStreetMap) or as a Google place id to resolve on pick.
 function geoItems(r, near) {
   return (Array.isArray(r?.items) ? r.items : []).filter(it => it && typeof it.n === "string" && it.n && (okLat(it.lat) && okLng(it.lng) || typeof it.id === "string" && GPLACE_ID.test(it.id)))
     .map(it => okLat(it.lat) && okLng(it.lng)
-      ? { n: str(it.n, 60), t: str(it.t, 90), label: str(it.label, 60), lat: it.lat, lng: it.lng, d: near ? km(near.lat, near.lng, it.lat, it.lng) : 0 }
-      : { n: str(it.n, 60), t: str(it.t, 90), id: it.id, google: true, d: near && Number.isFinite(it.d) && it.d > 0 ? it.d : 0 });
+      ? { n: str(it.n, 60), t: str(it.t, 90), label: str(it.label, 60), lat: it.lat, lng: it.lng, src: GEO_SRC[it.src] ? it.src : "", d: near ? km(near.lat, near.lng, it.lat, it.lng) : 0 }
+      : { n: str(it.n, 60), t: str(it.t, 90), id: it.id, lookup: true, src: it.src === "ola" ? "ola" : "google", d: near && Number.isFinite(it.d) && it.d > 0 ? it.d : 0 });
 }
 async function geoSearch(q, near, session) {
   const nq = String(q || "").trim(); if (nq.length < 2) return [];
@@ -955,7 +956,7 @@ async function geoSearch(q, near, session) {
 }
 // The picked Google suggestion's coordinates and address; the name the person saw is kept.
 async function geoResolve(it, session) {
-  const r = await http("GET", `/geo/place?id=${encodeURIComponent(it.id)}${session ? "&session=" + encodeURIComponent(session) : ""}`);
+  const r = await http("GET", `/geo/place?src=${it.src === "ola" ? "ola" : "google"}&id=${encodeURIComponent(it.id)}${session ? "&session=" + encodeURIComponent(session) : ""}`);
   if (!r || !okLat(r.lat) || !okLng(r.lng)) throw new Error("no location");
   return { n: it.n, t: it.t, label: str(r.label, 60) || it.n, full: str(r.full, 160), lat: r.lat, lng: r.lng };
 }
@@ -980,7 +981,7 @@ function attachCombo(input, { near, onPick, extras = () => [], showRecent = true
     if (normQ(q) && searching && !found.length) html += `<li class="head" aria-disabled="true">Searching places…</li>`;
     else if (normQ(q).length >= 2 && !searching && !found.length) html += `<li class="head" aria-disabled="true">No place found. Try another spelling, or choose on the map.</li>`;
     html += items.map((it, i) => `<li role="option" id="${lid}-${i}" data-i="${i}" aria-selected="${i === active}" class="${it.action && i > 0 ? "sep" : ""}">${ic(it.icon || "pin")}<span class="t"><b>${esc(it.n)}</b><small>${esc(it.t || "")}</small></span>${it.d && !it.action ? `<span class="d num">${fmtKm(it.d)}</span>` : ""}</li>`).join("");
-    if (normQ(q) && found.some(f => f.google)) html += `<li class="head attrib" aria-disabled="true">Google Maps</li>`; // Google's attribution rule
+    { const by = normQ(q) && found.find(f => GEO_SRC[f.src]); if (by) html += `<li class="head attrib" aria-disabled="true">${GEO_SRC[by.src]}</li>`; } // the provider's attribution rule
     list.innerHTML = html || `<li class="head" aria-disabled="true">Type a place name</li>`;
     list.hidden = false; input.setAttribute("aria-expanded", "true");
   };
@@ -1001,7 +1002,7 @@ function attachCombo(input, { near, onPick, extras = () => [], showRecent = true
   const choose = async i => {
     const it = items[i]; if (!it || resolving) return;
     let pick = it;
-    if (it.google) { // fetch the picked place's location before handing it on
+    if (it.lookup) { // fetch the picked place's location before handing it on
       resolving = true; list.innerHTML = `<li class="head" aria-disabled="true">Getting the location…</li>`;
       try { pick = await geoResolve(it, session); }
       catch (e) { resolving = false; session = geoSession(); toast(e.serverMessage || "Couldn't get that place. Try again, or choose on the map."); return paint(); }

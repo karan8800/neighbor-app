@@ -122,6 +122,13 @@ Search/reverse upstream failures or malformed/oversized provider JSON return **`
 
 Budget: `GOOGLE_MAPS_DAILY_CAP` (default 2000) billable lookups (`/geo/place` + Google reverse) per India day per server, and 5× that for suggestions; past it, OpenStreetMap is used until midnight IST. India free tier (Nov 2026): Place Details Essentials and Geocoding 70,000 a month each; autocomplete in a session that ends with a Place Details call is free. Lists that show Google suggestions display "Google Maps" attribution.
 
+**Ola Maps (when `OLA_MAPS_KEY` is set; tried before Google).** Provider order for `v=2` search and for reverse: **Ola → Google → OpenStreetMap**; each step is skipped when its key is unset, it errors, returns nothing, or its daily budget is used up. Ola calls (`OLA_MAPS_URL`, default `https://api.olamaps.io`) are `/places/v1/autocomplete`, `/places/v1/details` and `/places/v1/reverse-geocode` with `api_key` (server-side only) and an `X-Request-Id`; answers are not cached.
+
+- Ola search items carry `src: "ola"` and, when Ola sends a point, `lat`/`lng` directly (no lookup needed); otherwise an `id` such as `ola-platform:…`. Response `source: "ola"`.
+- `GET /geo/place?src=ola&id=...` resolves an Ola id (`src` defaults to `google`). Ids allow `A-Za-z0-9_:.-` (10–300) and never `..`; anything else is 404.
+- Reverse answers that have only a formatted address are read as area, city and state (country and PIN code dropped).
+- Budget: `OLA_MAPS_DAILY_CAP` (default 3000) per India day per server, counted separately for suggestions and for lookups (`/geo/place` + reverse). Ola bills autocomplete per request; its free tier (Nov 2026) is 100,000 requests a month per API (Autocomplete, Place Details, Reverse Geocoding), so 3000 a day stays under it. Lists show "Ola Maps" attribution for Ola suggestions.
+
 Clients invalidate old search and reverse-lookup responses immediately after query/pin changes or closing the picker. The selected coordinates remain authoritative; a late label or GPS result must not move a newer selection. Map tile loading and the place-search provider are separate integrations; changing `GEO_URL` does not configure a tile provider.
 
 ## Posts

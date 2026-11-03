@@ -39,6 +39,7 @@ type App struct {
 	otpIPBurst, verifyIPBurst float64
 	// billable Google Maps calls today: lookups (place details + addresses) and suggestions
 	geoGoogle, geoGoogleSuggest googleBudget
+	geoOla, geoOlaSuggest       googleBudget
 }
 
 func New(db *sql.DB, cfg config.Config) *App {

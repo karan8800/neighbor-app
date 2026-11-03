@@ -184,12 +184,18 @@ func (a *App) geoReverse(w http.ResponseWriter, r *http.Request) error {
 	if !okp {
 		return badRequest("Location is missing.")
 	}
-	// Google first when set up and within today's budget; their terms forbid caching the answer.
-	if a.googleOn() {
+	// Ola Maps, then Google, when set up and within today's budget (their answers are not cached), then
+	// OpenStreetMap below.
+	if a.olaOn() || a.googleOn() {
 		if !a.rl.allow(fmt.Sprintf("geo:%d", u.ID), 20, 40) {
 			return errRate
 		}
-		if a.geoGoogle.take(a.cfg.GoogleMapsDailyCap) {
+		if a.olaOn() && a.geoOla.take(a.cfg.OlaMapsDailyCap) {
+			if place, found := a.olaReverse(r.Context(), lat, lng); found {
+				return ok(w, place)
+			}
+		}
+		if a.googleOn() && a.geoGoogle.take(a.cfg.GoogleMapsDailyCap) {
 			if place, found := a.googleReverse(r.Context(), lat, lng); found {
 				return ok(w, place)
 			}
@@ -235,13 +241,19 @@ func (a *App) geoSearch(w http.ResponseWriter, r *http.Request) error {
 		return ok(w, map[string]any{"items": []geoPlace{}})
 	}
 	lat, lng, near := latLngParams(r)
-	// Clients that can resolve a picked suggestion send v=2 and get Google suggestions (no coordinates).
-	// Older app versions keep getting OpenStreetMap results with coordinates.
-	if a.googleOn() && r.URL.Query().Get("v") == "2" {
+	// Clients that can resolve a picked suggestion send v=2 and get Ola, else Google, suggestions (which may
+	// come without coordinates). Older app versions keep getting OpenStreetMap results with coordinates.
+	if (a.olaOn() || a.googleOn()) && r.URL.Query().Get("v") == "2" {
 		if !a.rl.allow(fmt.Sprintf("geo:%d", u.ID), 20, 40) {
 			return errRate
 		}
-		if a.geoGoogleSuggest.take(5 * a.cfg.GoogleMapsDailyCap) {
+		if a.olaOn() && a.geoOlaSuggest.take(a.cfg.OlaMapsDailyCap) { // Ola bills suggestions too: same cap as lookups
+			items, err := a.olaSearch(r.Context(), q, lat, lng, near)
+			if err == nil && len(items) > 0 {
+				return ok(w, map[string]any{"items": items, "source": "ola"})
+			}
+		}
+		if a.googleOn() && a.geoGoogleSuggest.take(5*a.cfg.GoogleMapsDailyCap) {
 			items, err := a.googleSearch(r.Context(), q, r.URL.Query().Get("session"), lat, lng, near)
 			if err == nil && len(items) > 0 {
 				return ok(w, map[string]any{"items": items, "source": "google"})
