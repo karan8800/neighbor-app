@@ -207,7 +207,7 @@ test('private nearby search skips history writes while normal place search prese
     const ctx = vm.createContext({ document: { activeElement: input, createElement: () => list },
       setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout() {},
       geoSearch: async () => [{ n: 'Private chosen area', lat: 28.4, lng: 77.4 }], recentPlaces: () => [],
-      rememberPlace: place => writes.push(place), toast() {}, km: () => 0, ic: () => '', esc: String, fmtKm: String });
+      rememberPlace: place => writes.push(place), toast() {}, km: () => 0, geoSession: () => 'sess-test', ic: () => '', esc: String, fmtKm: String });
     vm.runInContext(html.slice(html.indexOf('const normQ ='), html.indexOf('const GEO_REV')) +
       html.slice(html.indexOf('function attachCombo('), html.indexOf('const WHEN =')), ctx);
     ctx.attachCombo(input, { near: () => null, showRecent: false, ...(rememberSelection ? {} : { rememberSelection: false }), onPick: place => picks.push(place) });

@@ -16,6 +16,12 @@ for this repo. Keep it short and current: when a decision changes, edit the line
 
 ## Decisions (newest first)
 
+- **2026-11-04 — Google Maps (Karan asked for it).** Step 1 done: place search + addresses via Google Places
+  API (New) + Geocoding, called only by the server (`GOOGLE_MAPS_KEY` in Render), suggestions first and one
+  Place Details call per pick (free autocomplete sessions), daily budget, OpenStreetMap fallback. Next steps:
+  Google map tiles on Android (Maps SDK, unlimited free in India; needs an Android-restricted key in the
+  build) and on the website (Dynamic Maps, 70,000 free loads; needs CSP changes and a browser key).
+
 - **2026-11-02 — Support roadmap (from Karan's Zomato/Flipkart-style brief).** Phase A (live desk, view audit
   with IP, priority, escalate to senior = Operations/Owner) → B (order picker + order card, rule-based quick-help
   buttons, photo/PDF, typing/seen, CSAT) → C (canned replies, auto-assign, SLA) → D (refunds) → E (paid/later:

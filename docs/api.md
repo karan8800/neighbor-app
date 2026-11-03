@@ -112,6 +112,16 @@ These endpoints require login. Existing Photon-compatible provider configuration
 
 Search/reverse upstream failures or malformed/oversized provider JSON return **`502 geo_down`** with a friendly message. They are not cached as empty results. Valid empty search results cache for 30 seconds; non-empty search results for six hours. Reverse name results cache for 24 hours while each response preserves the caller's pin coordinates; empty reverse results do not cache. Cache keys include the provider URL, upstream requests time out after six seconds, and uncached calls remain rate-limited per user.
 
+**Google Maps (when `GOOGLE_MAPS_KEY` is set on the server).** The key stays on the server; browsers and the APK never see it.
+
+| Method | Path | Response / behavior |
+|---|---|---|
+| GET | `/geo/search?q=...&lat=...&lng=...&v=2&session=...` | With `v=2` (web, app 1.9.0+): Google Places Autocomplete (New), India only, biased 30 km around the point. `{items: [{id, n, t, d?, src: "google"}], source: "google"}`: **no coordinates**; `id` is a Google place id, `d` the distance in km. `session` (8–64 of `A-Za-z0-9-`) groups one search; send the same value to `/geo/place`. Without `v=2` (older apps), or when Google fails, returns nothing or is over budget, the answer is the OpenStreetMap list above. |
+| GET | `/geo/place?id=...&session=...` | Coordinates and address of the picked suggestion (Place Details Essentials, which also closes the free autocomplete session): `{n, t, label, full, city, lat, lng}`. Clients keep the name the person saw. 404 for an unknown id or when Google is off; `503 geo_busy` "Place search is busy right now. Choose the spot on the map instead." past the daily budget. |
+| GET | `/geo/reverse` | Uses Google Geocoding first (same response shape, **not cached**, per Google's terms), then OpenStreetMap on any failure or past the budget. |
+
+Budget: `GOOGLE_MAPS_DAILY_CAP` (default 2000) billable lookups (`/geo/place` + Google reverse) per India day per server, and 5× that for suggestions; past it, OpenStreetMap is used until midnight IST. India free tier (Nov 2026): Place Details Essentials and Geocoding 70,000 a month each; autocomplete in a session that ends with a Place Details call is free. Lists that show Google suggestions display "Google Maps" attribution.
+
 Clients invalidate old search and reverse-lookup responses immediately after query/pin changes or closing the picker. The selected coordinates remain authoritative; a late label or GPS result must not move a newer selection. Map tile loading and the place-search provider are separate integrations; changing `GEO_URL` does not configure a tile provider.
 
 ## Posts

@@ -38,6 +38,13 @@ type Config struct {
 	// GeoURL is the place search / address service (Photon, built on OpenStreetMap). Self-host it or
 	// point it at a paid provider when traffic grows; the public instance is for fair, light use.
 	GeoURL string
+	// Google Maps Platform for place search and addresses (server-side only: the key never reaches a
+	// browser or APK). Empty key = OpenStreetMap only. GoogleMapsDailyCap bounds billable Google calls
+	// per day (India free tier: 70,000 a month per service); past it, search falls back to Photon.
+	GoogleMapsKey      string
+	GoogleMapsDailyCap int
+	GooglePlacesURL    string
+	GoogleGeocodeURL   string
 	// UploadStore: "db" keeps photos, PDFs and voice notes inside PostgreSQL (survives redeploys on
 	// hosts with a temporary disk, like Render free); "disk" writes them to UploadDir.
 	UploadStore string
@@ -93,6 +100,10 @@ func Load() (Config, error) {
 		TrustProxy:            env("TRUST_PROXY", "false") == "true",
 		DevShowAdminOTP:       env("DEV_SHOW_ADMIN_OTP", "false") == "true",
 		GeoURL:                strings.TrimRight(env("GEO_URL", "https://photon.komoot.io"), "/"),
+		GoogleMapsKey:         strings.TrimSpace(env("GOOGLE_MAPS_KEY", "")),
+		GoogleMapsDailyCap:    envInt("GOOGLE_MAPS_DAILY_CAP", 2000),
+		GooglePlacesURL:       strings.TrimRight(env("GOOGLE_PLACES_URL", "https://places.googleapis.com"), "/"),
+		GoogleGeocodeURL:      strings.TrimRight(env("GOOGLE_GEOCODE_URL", "https://maps.googleapis.com"), "/"),
 		UploadStore:           env("UPLOAD_STORE", "db"),
 		GoogleClientID:        strings.TrimSpace(env("GOOGLE_CLIENT_ID", "")),
 		GoogleCertsURL:        env("GOOGLE_CERTS_URL", "https://www.googleapis.com/oauth2/v3/certs"),

@@ -14,7 +14,7 @@ class Element {
   fire(k, e = {}) { this.listeners[k]?.(e); }
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
-function combo() {
+function combo(opts = {}) {
   const input = new Element(), list = new Element(), timers = new Map(), pending = [];
   let timerId = 0;
   input.id = 'search';
@@ -24,11 +24,12 @@ function combo() {
     setTimeout: fn => { timers.set(++timerId, fn); return timerId; },
     clearTimeout: id => timers.delete(id),
     geoSearch: q => new Promise(resolve => pending.push({ q, resolve })),
-    recentPlaces: () => [], rememberPlace() {}, toast() {}, km: () => 0,
+    recentPlaces: () => [], rememberPlace() {}, toast: opts.toast || (() => {}), km: () => 0,
+    geoSession: () => 'sess-' + (++timerId), geoResolve: opts.geoResolve || (async it => it),
     ic: () => '', esc: String, fmtKm: String
   });
   vm.runInContext(piece('const normQ =', 'const GEO_REV') + piece('function attachCombo(', 'const WHEN ='), ctx);
-  const controls = ctx.attachCombo(input, { near: () => null, onPick() {} });
+  const controls = ctx.attachCombo(input, { near: () => null, onPick: opts.onPick || (() => {}) });
   return { input, list, pending, controls,
     type(q) { input.value = q; input.fire('input'); },
     runTimers() { const all = [...timers.values()]; timers.clear(); all.forEach(f => f()); }
@@ -118,4 +119,34 @@ test('an automatic reverse-lookup name still clears immediately on a new selecti
   p.element('#ppDone').fire('click');
   assert.equal(p.results.length, 0);
   p.close();
+});
+
+test('a Google suggestion shows attribution and is resolved before the pick', async () => {
+  const picks = [], asked = [];
+  const c = combo({
+    onPick: p => picks.push(p),
+    geoResolve: async (it, session) => { asked.push(session); return { n: it.n, t: it.t, lat: 12.93, lng: 77.61 }; }
+  });
+  c.type('forum'); c.runTimers();
+  c.pending[0].resolve([{ n: 'Forum Mall', t: 'Koramangala', id: 'ChIJplaceForumMall01', google: true, d: 2.3 }]);
+  await tick();
+  assert.match(c.list.innerHTML, /Google Maps/);
+  c.list.fire('click', { target: { closest: () => ({ dataset: { i: '0' } }) } });
+  await tick(); await tick();
+  assert.equal(picks.length, 1);
+  assert.equal(picks[0].lat, 12.93);
+  assert.ok(asked[0], 'the pick sends the search session');
+});
+
+test('a failed Google lookup keeps the list and tells the person', async () => {
+  const picks = [], toasts = [];
+  const c = combo({ onPick: p => picks.push(p), toast: m => toasts.push(m), geoResolve: async () => { throw new Error('down'); } });
+  c.type('forum'); c.runTimers();
+  c.pending[0].resolve([{ n: 'Forum Mall', t: 'Koramangala', id: 'ChIJplaceForumMall01', google: true }]);
+  await tick();
+  c.list.fire('click', { target: { closest: () => ({ dataset: { i: '0' } }) } });
+  await tick(); await tick();
+  assert.equal(picks.length, 0);
+  assert.match(toasts[0], /choose on the map/);
+  assert.match(c.list.innerHTML, /Forum Mall/);
 });

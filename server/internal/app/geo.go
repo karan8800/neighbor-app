@@ -184,6 +184,17 @@ func (a *App) geoReverse(w http.ResponseWriter, r *http.Request) error {
 	if !okp {
 		return badRequest("Location is missing.")
 	}
+	// Google first when set up and within today's budget; their terms forbid caching the answer.
+	if a.googleOn() {
+		if !a.rl.allow(fmt.Sprintf("geo:%d", u.ID), 20, 40) {
+			return errRate
+		}
+		if a.geoGoogle.take(a.cfg.GoogleMapsDailyCap) {
+			if place, found := a.googleReverse(r.Context(), lat, lng); found {
+				return ok(w, place)
+			}
+		}
+	}
 	key := a.cfg.GeoURL + fmt.Sprintf("|r:%.4f,%.4f", lat, lng) // share names within about 10 m, never pin coordinates
 	if v, hit := geoMem.get(key); hit {
 		place := v.(geoPlace)
@@ -224,6 +235,19 @@ func (a *App) geoSearch(w http.ResponseWriter, r *http.Request) error {
 		return ok(w, map[string]any{"items": []geoPlace{}})
 	}
 	lat, lng, near := latLngParams(r)
+	// Clients that can resolve a picked suggestion send v=2 and get Google suggestions (no coordinates).
+	// Older app versions keep getting OpenStreetMap results with coordinates.
+	if a.googleOn() && r.URL.Query().Get("v") == "2" {
+		if !a.rl.allow(fmt.Sprintf("geo:%d", u.ID), 20, 40) {
+			return errRate
+		}
+		if a.geoGoogleSuggest.take(5 * a.cfg.GoogleMapsDailyCap) {
+			items, err := a.googleSearch(r.Context(), q, r.URL.Query().Get("session"), lat, lng, near)
+			if err == nil && len(items) > 0 {
+				return ok(w, map[string]any{"items": items, "source": "google"})
+			}
+		}
+	}
 	key := a.cfg.GeoURL + "|s:" + strings.ToLower(q)
 	params := url.Values{"q": {q}, "limit": {"15"}}
 	if near {
