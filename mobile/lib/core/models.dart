@@ -740,9 +740,20 @@ class Place {
     required this.lat,
     required this.lng,
     this.full = '',
+    this.id = '',
+    this.distanceKm,
   });
   final String name, sub, label, full;
   final double lat, lng;
+
+  /// A Google suggestion's place id. Such a suggestion has no coordinates until it is picked
+  /// and looked up with [Geo.resolve].
+  final String id;
+
+  /// Distance from the person, when the search service sent it (Google suggestions).
+  final double? distanceKm;
+
+  bool get needsLookup => id.isNotEmpty && !(lat.isFinite && lng.isFinite);
 
   /// The short area label used on profiles ("Sector 15, Faridabad").
   String get areaLabel => label.isNotEmpty

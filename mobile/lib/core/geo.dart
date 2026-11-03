@@ -142,6 +142,18 @@ class Geo {
     double? nearLat,
     double? nearLng,
   }) => _client.search(q, nearLat: nearLat, nearLng: nearLng);
+
+  /// Coordinates and address of a picked Google suggestion.
+  static Future<Place> resolve(Place p) => _client.resolve(p);
+}
+
+final _googlePlaceId = RegExp(r'^[A-Za-z0-9_-]{10,300}$');
+
+/// A random id grouping the suggestions typed for one pick (Google bills a finished session once).
+String newGeoSession([math.Random? rnd]) {
+  final r = rnd ?? math.Random.secure();
+  const hex = '0123456789abcdef';
+  return List.generate(32, (i) => hex[r.nextInt(16)]).join();
 }
 
 /// Small bounded address cache; the selected coordinates always belong to the caller.
@@ -209,18 +221,66 @@ class GeoClient {
       'q': t,
       if (near) 'lat': '$nearLat',
       if (near) 'lng': '$nearLng',
+      'v': '2',
+      'session': _session,
     });
-    return asList(r['items'])
-        .map(asMap)
-        .where(
-          (m) =>
-              asLat(m['lat']) != null &&
-              asLng(m['lng']) != null &&
-              validGeoPoint(asLat(m['lat'])!, asLng(m['lng'])!) &&
-              asStr(m['n']).isNotEmpty,
-        )
-        .take(8)
-        .map((m) => _place(m, asLat(m['lat'])!, asLng(m['lng'])!))
-        .toList();
+    return parseGeoItems(r).take(8).toList();
   }
+
+  /// Fetches the coordinates of a picked Google suggestion; other places come back unchanged.
+  /// The name the person saw is kept. A pick ends the search session.
+  Future<Place> resolve(Place p) async {
+    if (!p.needsLookup) return p;
+    final session = _session;
+    _session = newGeoSession();
+    final r = await _get('/geo/place', {'id': p.id, 'session': session});
+    final lat = asLat(r['lat']), lng = asLng(r['lng']);
+    if (lat == null || lng == null || !validGeoPoint(lat, lng)) {
+      throw ApiException(
+        'not_found',
+        "Couldn't get that place. Try again, or choose on the map.",
+        404,
+      );
+    }
+    final label = asStr(r['label'], 60);
+    return Place(
+      name: p.name,
+      sub: p.sub,
+      label: label.isEmpty ? p.name : label,
+      full: asStr(r['full'], 160),
+      lat: lat,
+      lng: lng,
+    );
+  }
+
+  String _session = newGeoSession();
+}
+
+/// Search results: OpenStreetMap places with coordinates, or Google suggestions with a place id.
+List<Place> parseGeoItems(Map<String, dynamic> r) {
+  final out = <Place>[];
+  for (final m in asList(r['items']).map(asMap)) {
+    final name = asStr(m['n'], 80);
+    if (name.isEmpty) continue;
+    final lat = asLat(m['lat']), lng = asLng(m['lng']);
+    if (lat != null && lng != null && validGeoPoint(lat, lng)) {
+      out.add(GeoClient._place(m, lat, lng));
+      continue;
+    }
+    final id = asStr(m['id'], 300);
+    if (!_googlePlaceId.hasMatch(id)) continue;
+    final d = m['d'];
+    out.add(
+      Place(
+        name: name,
+        sub: asStr(m['t'], 120),
+        label: '',
+        lat: double.nan,
+        lng: double.nan,
+        id: id,
+        distanceKm: d is num && d.isFinite && d > 0 ? d.toDouble() : null,
+      ),
+    );
+  }
+  return out;
 }

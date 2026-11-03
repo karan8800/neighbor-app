@@ -19,6 +19,9 @@ typedef PlaceLookup =
       double? nearLng,
     });
 
+/// Turns a picked suggestion into a place with coordinates (Google suggestions need a lookup).
+typedef PlaceResolve = Future<Place> Function(Place place);
+
 /// Recently used places (last 5), kept on the phone.
 List<Place> recentPlaces() => asList(Prefs.instance.get('recentPlaces'))
     .map(asMap)
@@ -84,6 +87,7 @@ class PlaceSearchField extends StatefulWidget {
     this.autofocus = false,
     this.maxListHeight = 300,
     this.search = Geo.search,
+    this.resolve = Geo.resolve,
   });
 
   final ValueChanged<Place> onPick;
@@ -93,6 +97,7 @@ class PlaceSearchField extends StatefulWidget {
   final List<PlaceAction> actions;
   final TextEditingController? controller;
   final PlaceLookup search;
+  final PlaceResolve resolve;
 
   /// The tallest the suggestion list may get (less on a screen with little room, like the map
   /// picker with the keyboard open). Below 48 the list is hidden.
@@ -107,7 +112,7 @@ class _PlaceSearchFieldState extends State<PlaceSearchField> {
   final _focus = FocusNode();
   Timer? _debounce;
   int _seq = 0;
-  bool _searching = false, _open = false;
+  bool _searching = false, _open = false, _resolving = false;
   String? _error;
   String _lastText = '';
   List<Place> _found = [];
@@ -193,7 +198,28 @@ class _PlaceSearchFieldState extends State<PlaceSearchField> {
     });
   }
 
-  void _pick(Place p) {
+  Future<void> _pick(Place picked) async {
+    if (_resolving) return;
+    var p = picked;
+    if (p.needsLookup) {
+      // a Google suggestion: fetch its location first
+      setState(() {
+        _resolving = true;
+        _error = null;
+      });
+      try {
+        p = await widget.resolve(p);
+      } on ApiException catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _resolving = false;
+          _error = e.message;
+        });
+        return;
+      }
+      if (!mounted) return;
+      _resolving = false;
+    }
     _debounce?.cancel();
     _seq++;
     if (widget.rememberSelection) rememberPlace(p);
@@ -214,8 +240,11 @@ class _PlaceSearchFieldState extends State<PlaceSearchField> {
         ? recentPlaces()
         : const <Place>[];
     final near = widget.nearLat != null && widget.nearLng != null;
-    double? dist(Place p) =>
-        near ? kmBetween(widget.nearLat!, widget.nearLng!, p.lat, p.lng) : null;
+    double? dist(Place p) => !near
+        ? null
+        : p.needsLookup
+        ? p.distanceKm
+        : kmBetween(widget.nearLat!, widget.nearLng!, p.lat, p.lng);
 
     Widget row(Place p) {
       final d = dist(p);
@@ -232,7 +261,7 @@ class _PlaceSearchFieldState extends State<PlaceSearchField> {
         trailing: d == null
             ? null
             : Text(fmtKm(d), style: TextStyle(color: c.muted)),
-        onTap: () => _pick(p),
+        onTap: _resolving ? null : () => _pick(p),
       );
     }
 
@@ -254,7 +283,24 @@ class _PlaceSearchFieldState extends State<PlaceSearchField> {
             style: TextStyle(color: c.muted),
           ),
         ),
+      if (_resolving)
+        const ListTile(dense: true, title: Text('Getting the location…')),
+      if (_error != null && _found.isNotEmpty)
+        ListTile(
+          dense: true,
+          title: Text(_error!, style: TextStyle(color: c.muted)),
+        ),
       ..._found.map(row),
+      // Google's attribution rule for suggestions shown without a Google map
+      if (q.length >= 2 && _found.any((p) => p.id.isNotEmpty))
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+          child: Text(
+            'Google Maps',
+            textAlign: TextAlign.right,
+            style: TextStyle(color: c.muted, fontSize: 12),
+          ),
+        ),
       for (final a in widget.actions)
         ListTile(
           dense: true,

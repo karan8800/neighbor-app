@@ -37,6 +37,8 @@ type App struct {
 	}
 	// per-IP login budgets (burst, per minute); tests raise them because every client shares 127.0.0.1
 	otpIPBurst, verifyIPBurst float64
+	// billable Google Maps calls today: lookups (place details + addresses) and suggestions
+	geoGoogle, geoGoogleSuggest googleBudget
 }
 
 func New(db *sql.DB, cfg config.Config) *App {
@@ -143,6 +145,7 @@ func (a *App) Routes() http.Handler {
 				r.Put("/me/careers", h(a.careers))
 				r.Get("/geo/reverse", h(a.geoReverse))
 				r.Get("/geo/search", h(a.geoSearch))
+				r.Get("/geo/place", h(a.geoPlaceLookup))
 				r.Get("/people/{id}", h(a.person))
 				r.Get("/feed", h(a.feed))
 				r.Get("/ws", a.serveWS)
