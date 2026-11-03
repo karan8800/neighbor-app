@@ -5568,7 +5568,7 @@ function showLogin(msg = "") {
       ${msg ? `<div class="login-msg" role="alert">🔒 ${esc(msg)}</div>` : ""}
       <div id="gWrap" hidden><div class="g-btn" id="gBtn"></div><div class="or"><span>or use your phone number</span></div></div>
       <form id="loginForm" novalidate class="login-form">
-        <label class="field" id="phWrap"><span>MOBILE NUMBER</span><input id="phIn" type="tel" inputmode="tel" autocomplete="tel" maxlength="14" placeholder="98765 43210"></label>
+        <label class="field" id="phWrap"><span>MOBILE NUMBER</span><input id="phIn" type="tel" inputmode="tel" autocomplete="tel" maxlength="14" placeholder="98765 43210"></label><p class="muted" id="phHint" hidden style="font-size:.85rem;margin:-4px 0 4px">Phone login is for existing accounts. New here? Sign up with Google above.</p>
         <label class="field" id="codeWrap" hidden><span>6-DIGIT CODE</span><input id="codeIn" class="pin-in" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
         <p class="muted" id="loginHint" style="font-size:.85rem"></p>
         <button class="btn full" type="submit" id="loginBtn">Send code</button>
@@ -5578,6 +5578,7 @@ function showLogin(msg = "") {
     </div>`);
   const done = async () => { authGeneration++; S.mode = "loading"; S.me.id = null; S.nearby = null; wsStop = false; closeSheet(); await loadFeed(); };
   authConfig().then(cfg => {
+    if (cfg.phoneSignup === false && $("#phHint") && !$("#phWrap").hidden) $("#phHint").hidden = false; // new accounts use Google
     if (!cfg.googleClientId || !$("#gWrap")) return;
     $("#gWrap").hidden = false;
     googleButton($("#gBtn"), cred => busy($("#loginBtn"), async () => {
@@ -5586,7 +5587,7 @@ function showLogin(msg = "") {
     }));
   });
   let phone = "", step = "phone";
-  const toStep = st => { step = st; $("#phWrap").hidden = st !== "phone"; $("#codeWrap").hidden = st !== "code"; $("#loginBack").hidden = st !== "code"; $("#gWrap").hidden = st !== "phone" || !AUTH.cfg?.googleClientId; $("#loginBtn").textContent = st === "phone" ? "Send code" : "Log in"; (st === "phone" ? $("#phIn") : $("#codeIn")).focus(); };
+  const toStep = st => { step = st; $("#phWrap").hidden = st !== "phone"; $("#phHint").hidden = st !== "phone" || AUTH.cfg?.phoneSignup !== false; $("#codeWrap").hidden = st !== "code"; $("#loginBack").hidden = st !== "code"; $("#gWrap").hidden = st !== "phone" || !AUTH.cfg?.googleClientId; $("#loginBtn").textContent = st === "phone" ? "Send code" : "Log in"; (st === "phone" ? $("#phIn") : $("#codeIn")).focus(); };
   $("#loginBack").addEventListener("click", () => { $("#loginHint").textContent = ""; toStep("phone"); });
   if (!wasLive) setTimeout(() => $("#phIn")?.focus(), 50);
   $("#loginForm").addEventListener("submit", e => {
