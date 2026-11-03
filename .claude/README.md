@@ -16,6 +16,10 @@ for this repo. Keep it short and current: when a decision changes, edit the line
 
 ## Decisions (newest first)
 
+- **2026-11-04 — Ola Maps first.** Karan's debit card failed Google Cloud billing (RBI e-mandate), so search and
+  addresses try **Ola Maps** first (`OLA_MAPS_KEY`, prepaid, generous free allowance, Indian data), then Google if
+  its key is ever set, then OpenStreetMap. Map tiles are still OpenStreetMap.
+
 - **2026-11-04 — Google Maps (Karan asked for it).** Step 1 done: place search + addresses via Google Places
   API (New) + Geocoding, called only by the server (`GOOGLE_MAPS_KEY` in Render), suggestions first and one
   Place Details call per pick (free autocomplete sessions), daily budget, OpenStreetMap fallback. Next steps:

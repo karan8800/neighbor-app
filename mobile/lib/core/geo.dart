@@ -147,7 +147,11 @@ class Geo {
   static Future<Place> resolve(Place p) => _client.resolve(p);
 }
 
-final _googlePlaceId = RegExp(r'^[A-Za-z0-9_-]{10,300}$');
+/// Google (ChIJ…) and Ola (ola-platform:…) place ids.
+final _placeId = RegExp(r'^[A-Za-z0-9_:.-]{10,300}$');
+
+/// The attribution each search service asks for.
+const geoSourceNames = {'google': 'Google Maps', 'ola': 'Ola Maps'};
 
 /// A random id grouping the suggestions typed for one pick (Google bills a finished session once).
 String newGeoSession([math.Random? rnd]) {
@@ -233,7 +237,11 @@ class GeoClient {
     if (!p.needsLookup) return p;
     final session = _session;
     _session = newGeoSession();
-    final r = await _get('/geo/place', {'id': p.id, 'session': session});
+    final r = await _get('/geo/place', {
+      'src': p.source == 'ola' ? 'ola' : 'google',
+      'id': p.id,
+      'session': session,
+    });
     final lat = asLat(r['lat']), lng = asLng(r['lng']);
     if (lat == null || lng == null || !validGeoPoint(lat, lng)) {
       throw ApiException(
@@ -264,11 +272,25 @@ List<Place> parseGeoItems(Map<String, dynamic> r) {
     if (name.isEmpty) continue;
     final lat = asLat(m['lat']), lng = asLng(m['lng']);
     if (lat != null && lng != null && validGeoPoint(lat, lng)) {
-      out.add(GeoClient._place(m, lat, lng));
+      final p = GeoClient._place(m, lat, lng);
+      final src = asStr(m['src'], 10);
+      out.add(
+        geoSourceNames.containsKey(src)
+            ? Place(
+                name: p.name,
+                sub: p.sub,
+                label: p.label,
+                full: p.full,
+                lat: lat,
+                lng: lng,
+                source: src,
+              )
+            : p,
+      );
       continue;
     }
     final id = asStr(m['id'], 300);
-    if (!_googlePlaceId.hasMatch(id)) continue;
+    if (!_placeId.hasMatch(id) || id.contains('..')) continue;
     final d = m['d'];
     out.add(
       Place(
@@ -279,6 +301,7 @@ List<Place> parseGeoItems(Map<String, dynamic> r) {
         lng: double.nan,
         id: id,
         distanceKm: d is num && d.isFinite && d > 0 ? d.toDouble() : null,
+        source: asStr(m['src'], 10) == 'ola' ? 'ola' : 'google',
       ),
     );
   }

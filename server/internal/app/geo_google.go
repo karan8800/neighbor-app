@@ -28,8 +28,8 @@ import (
 // data), and screens that list Google suggestions show "Google Maps" attribution.
 
 var (
-	googlePlaceID = regexp.MustCompile(`^[A-Za-z0-9_-]{10,300}$`)
-	googleSession = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
+	placeIDPattern = regexp.MustCompile(`^[A-Za-z0-9_:.-]{10,300}$`) // Google (ChIJ…) and Ola (ola-platform:…) place ids
+	googleSession  = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
 )
 
 // googleBudget counts billable Google calls per India day on this server.
@@ -136,7 +136,7 @@ func (a *App) googleSearch(ctx context.Context, q, session string, lat, lng floa
 	items := []map[string]any{}
 	for _, s := range res.Suggestions {
 		p := s.PlacePrediction
-		if p == nil || !googlePlaceID.MatchString(p.PlaceID) || strings.TrimSpace(p.StructuredFormat.MainText.Text) == "" {
+		if p == nil || !placeIDPattern.MatchString(p.PlaceID) || strings.TrimSpace(p.StructuredFormat.MainText.Text) == "" {
 			continue
 		}
 		it := map[string]any{"id": p.PlaceID, "n": clean(p.StructuredFormat.MainText.Text, 80), "t": clean(p.StructuredFormat.SecondaryText.Text, 120), "src": "google"}
@@ -251,20 +251,44 @@ func (a *App) googleReverse(ctx context.Context, lat, lng float64) (geoPlace, bo
 	}, true
 }
 
-// geoPlaceLookup: GET /v1/geo/place?id=&session= resolves a picked Google suggestion.
+// geoPlaceLookup: GET /v1/geo/place?id=&session=&src= resolves a picked suggestion that came without
+// coordinates. src is "ola" or "google" (default, for app 1.9.0).
 func (a *App) geoPlaceLookup(w http.ResponseWriter, r *http.Request) error {
 	u := currentUser(r)
-	id, session := r.URL.Query().Get("id"), r.URL.Query().Get("session")
-	if !a.googleOn() || !googlePlaceID.MatchString(id) {
+	q := r.URL.Query()
+	id, session, src := q.Get("id"), q.Get("session"), q.Get("src")
+	if !placeIDPattern.MatchString(id) || strings.Contains(id, "..") {
+		return errNotFound
+	}
+	var budget *googleBudget
+	limit := 0
+	switch src {
+	case "ola":
+		if !a.olaOn() {
+			return errNotFound
+		}
+		budget, limit = &a.geoOla, a.cfg.OlaMapsDailyCap
+	case "", "google":
+		if !a.googleOn() {
+			return errNotFound
+		}
+		budget, limit = &a.geoGoogle, a.cfg.GoogleMapsDailyCap
+	default:
 		return errNotFound
 	}
 	if !a.rl.allow(fmt.Sprintf("geo:%d", u.ID), 20, 40) {
 		return errRate
 	}
-	if !a.geoGoogle.take(a.cfg.GoogleMapsDailyCap) {
+	if !budget.take(limit) {
 		return errf(http.StatusServiceUnavailable, "geo_busy", "Place search is busy right now. Choose the spot on the map instead.")
 	}
-	p, err := a.googlePlace(r.Context(), id, session)
+	var p geoPlace
+	var err error
+	if src == "ola" {
+		p, err = a.olaPlace(r.Context(), id)
+	} else {
+		p, err = a.googlePlace(r.Context(), id, session)
+	}
 	if err != nil {
 		return err
 	}

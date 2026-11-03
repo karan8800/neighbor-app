@@ -742,6 +742,7 @@ class Place {
     this.full = '',
     this.id = '',
     this.distanceKm,
+    this.source = '',
   });
   final String name, sub, label, full;
   final double lat, lng;
@@ -752,6 +753,9 @@ class Place {
 
   /// Distance from the person, when the search service sent it (Google suggestions).
   final double? distanceKm;
+
+  /// Which search service suggested it ("ola", "google"), for its attribution; empty otherwise.
+  final String source;
 
   bool get needsLookup => id.isNotEmpty && !(lat.isFinite && lng.isFinite);
 

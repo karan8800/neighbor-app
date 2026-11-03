@@ -15,6 +15,7 @@ const _forum = Place(
   lng: double.nan,
   id: 'ChIJplaceForumMall01',
   distanceKm: 2.3,
+  source: 'google',
 );
 
 void main() {
