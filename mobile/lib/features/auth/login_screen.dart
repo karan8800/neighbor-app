@@ -27,6 +27,7 @@ class _LoginScreenState extends State<LoginScreen> {
   String _sentTo = '', _hint = '';
   String? _googleClientId;
   bool _configLoaded = false;
+  bool _phoneSignup = true; // false: phone login is only for existing accounts
   Map<String, dynamic>? _pinStep; // the server's answer to step 1
   bool _verifying = false; // the code is checked once (typing the 6th digit sends it too)
 
@@ -48,7 +49,12 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       final r = await Api.instance.get('/auth/config');
       final id = asStr(r['googleClientId'], 200);
-      if (mounted) setState(() => _googleClientId = id.isEmpty ? null : id);
+      if (mounted) {
+        setState(() {
+          _googleClientId = id.isEmpty ? null : id;
+          _phoneSignup = r['phoneSignup'] != false;
+        });
+      }
     } on ApiException {
       // phone login still works
     } finally {
@@ -189,6 +195,14 @@ class _LoginScreenState extends State<LoginScreen> {
               decoration: const InputDecoration(labelText: 'Mobile number', hintText: '98765 43210', prefixText: '+91  ', counterText: ''),
               onSubmitted: (_) => _sendCode(),
             ),
+            if (!_phoneSignup)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Phone login is for existing accounts. New here? Sign up with Google above.',
+                  style: TextStyle(color: c.muted, fontSize: 13),
+                ),
+              ),
             gap16,
             AsyncButton(label: 'Send code', onPressed: _sendCode),
           ] else ...[

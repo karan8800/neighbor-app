@@ -79,6 +79,29 @@ func randomDigits(n int) string {
 
 // ---------- OTP login ----------
 
+var errPhoneSignupClosed = errf(http.StatusForbidden, "phone_signup_closed",
+	"New accounts are made with Google. Tap Continue with Google to sign up.")
+
+// phoneLoginAllowed: while phone sign-up is closed (no real SMS yet), a number may log in only if it
+// belongs to an account that already has a PIN (the PIN is then the real check), or to the owner or a
+// configured admin. Nobody can create an account, or claim one without a PIN, by typing a number.
+func (a *App) phoneLoginAllowed(ctx context.Context, q queryer, phone string) error {
+	if !a.cfg.PhoneSignupClosed || containsIdentity(a.cfg.OwnerPhones, phone) {
+		return nil
+	}
+	for _, p := range a.cfg.AdminPhones {
+		if p == phone {
+			return nil
+		}
+	}
+	var hasPin bool
+	err := q.QueryRowContext(ctx, `SELECT pin_hash <> '' FROM users WHERE phone = $1`, phone).Scan(&hasPin)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !hasPin {
+		return errPhoneSignupClosed
+	}
+	return err
+}
+
 func (a *App) sendOTP(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		Phone string `json:"phone"`
@@ -94,6 +117,9 @@ func (a *App) sendOTP(w http.ResponseWriter, r *http.Request) error {
 		return errRate
 	}
 	ctx := r.Context()
+	if err := a.phoneLoginAllowed(ctx, a.db, phone); err != nil {
+		return err
+	}
 	var lastSent, windowStart time.Time
 	var sentCount int
 	err := a.db.QueryRowContext(ctx, `SELECT last_sent_at, window_start, sent_count FROM otp_codes WHERE phone = $1`, phone).Scan(&lastSent, &windowStart, &sentCount)
@@ -198,6 +224,12 @@ func (a *App) verifyOTP(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("That code is wrong.")
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM otp_codes WHERE phone = $1`, phone); err != nil {
+		return err
+	}
+	if err := a.phoneLoginAllowed(ctx, tx, phone); err != nil {
+		if err2 := tx.Commit(); err2 != nil { // the used code stays deleted
+			return err2
+		}
 		return err
 	}
 	role := "user"
