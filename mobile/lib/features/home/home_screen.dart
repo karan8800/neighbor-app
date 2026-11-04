@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/format.dart';
@@ -7,6 +9,8 @@ import '../../ui/nav.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import '../account/account_bits.dart';
+import '../bazaar/bazaar_api.dart';
+import '../bazaar/bazaar_home.dart';
 import '../chats/chat_screen.dart';
 import '../deals/offers.dart';
 import '../food/food_ready.dart';
@@ -49,8 +53,8 @@ String _km(double v) => v == v.roundToDouble() ? v.round().toString() : v.toStri
 /// Opens a section the way the website's data-go/data-tab buttons do.
 void _go(String kind, [String? sub]) => AppNav.instance.go(kind, sub: sub);
 
-/// The Home tab: what neighbors are offering today and what they need today, my confirmations,
-/// the app-fee reminder, the admin's notice and my activity.
+/// The Home tab. With the server's shopHome flag on it shows the bazaar (shops and products near
+/// me) and keeps the neighbor feed one tap away ("See neighbor requests"); otherwise the feed only.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
   @override
@@ -58,6 +62,63 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  final nav = AppNav.instance;
+  bool _feed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    shopHomeFlag.addListener(_onFlag);
+    nav.addListener(_onFlag);
+    unawaited(loadShopHome());
+  }
+
+  @override
+  void dispose() {
+    shopHomeFlag.removeListener(_onFlag);
+    nav.removeListener(_onFlag);
+    super.dispose();
+  }
+
+  void _onFlag() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.store;
+    if (!shopHomeFlag.value) return const _NeighborFeed();
+    // boxes that belong on Home whichever view it shows
+    final top = <Widget>[
+      if (s.config.notice.isNotEmpty) ...[gap12, _NoticeBox(admin: s.config.adminName, text: s.config.notice)],
+      if (s.loaded && s.feeDue > 0) ...[gap12, const _DueBanner()],
+      if (s.loaded) const _ConfirmBox(),
+    ];
+    return PopScope(
+      // back from the neighbor feed returns to the shops, not out of the app
+      canPop: !(_feed && nav.tab == 'home'),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _feed && nav.tab == 'home') setState(() => _feed = false);
+      },
+      child: _feed
+          ? _NeighborFeed(onBack: () => setState(() => _feed = false))
+          : BazaarHome(top: top, onNeighborRequests: () => setState(() => _feed = true)),
+    );
+  }
+}
+
+/// What neighbors are offering today and what they need today, my confirmations, the app-fee
+/// reminder, the admin's notice and my activity (the Home tab before the bazaar).
+class _NeighborFeed extends StatefulWidget {
+  const _NeighborFeed({this.onBack});
+
+  /// Shown as "Back to shops" when the bazaar is the home.
+  final VoidCallback? onBack;
+  @override
+  State<_NeighborFeed> createState() => _NeighborFeedState();
+}
+
+class _NeighborFeedState extends State<_NeighborFeed> {
   final nav = AppNav.instance;
   String _cat = 'all';
   String _lastTab = 'offer';
@@ -97,7 +158,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final loading = !s.loaded;
 
     return RefreshIndicator(
-      onRefresh: s.refresh,
+      onRefresh: () async {
+        unawaited(loadShopHome());
+        await s.refresh();
+      },
       child: Ticker(builder: (context) {
         // recomputed on every tick too, so requests whose time ran out leave the list right away
         final offers = _homeOffers(s), needs = _homeNeeds(s);
@@ -108,6 +172,15 @@ class _HomeScreenState extends State<HomeScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
+            if (widget.onBack != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: widget.onBack,
+                  icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                  label: const Text('Back to shops'),
+                ),
+              ),
             Text(offer ? 'What are your neighbors offering today?' : 'What do your neighbors need today?',
                 style: context.tt.headlineSmall?.copyWith(fontSize: 27, height: 1.12)),
             gap12,

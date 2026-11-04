@@ -1,0 +1,274 @@
+import 'package:flutter/material.dart';
+
+import '../../core/format.dart';
+import '../../ui/theme.dart';
+import '../../ui/widgets.dart';
+import 'bazaar_api.dart';
+import 'bazaar_models.dart';
+import 'product_screen.dart';
+import 'shop_screen.dart';
+
+/// Opens a product page.
+Future<void> openProduct(BuildContext context, String id, {BazaarClient? client}) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ProductScreen(id: id, client: client)));
+
+/// Opens a shop page.
+Future<void> openShop(BuildContext context, String id, {BazaarClient? client}) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ShopScreen(id: id, client: client)));
+
+/// The shop's logo, or its first letter in a coloured circle.
+class ShopLogo extends StatelessWidget {
+  const ShopLogo({super.key, required this.logo, required this.name, this.size = 48});
+  final String logo, name;
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    if (logo.isNotEmpty) {
+      return AuthImage(logo, width: size, height: size, radius: size / 2, placeholderIcon: Icons.storefront_outlined);
+    }
+    final letter = name.isEmpty ? '?' : name.characters.first.toUpperCase();
+    return CircleAvatar(
+      radius: size / 2,
+      backgroundColor: avatarColor(name),
+      child: Text(letter, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: size * .42)),
+    );
+  }
+}
+
+/// ₹price, MRP struck through and "% off".
+class PriceLine extends StatelessWidget {
+  const PriceLine({super.key, required this.price, this.mrp, this.big = false});
+  final int price;
+  final int? mrp;
+  final bool big;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final off = discountPct(price, mrp);
+    return Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      Text(inr(price), style: TextStyle(fontWeight: FontWeight.w900, fontSize: big ? 24 : 16, fontFeatures: const [FontFeature.tabularFigures()])),
+      if (mrp != null && mrp! > price)
+        Text(inr(mrp!), style: TextStyle(color: c.muted, decoration: TextDecoration.lineThrough, fontSize: big ? 15 : 12.5)),
+      if (off > 0) Text('$off% off', style: TextStyle(color: c.ok, fontWeight: FontWeight.w800, fontSize: big ? 15 : 12.5)),
+    ]);
+  }
+}
+
+/// One product in a grid: photo, name, unit, price, MRP and the shop's distance.
+class ProductTile extends StatelessWidget {
+  const ProductTile({super.key, required this.product, this.showShop = true, this.onOpen, this.client});
+  final ProductCard product;
+  final bool showShop;
+  final VoidCallback? onOpen;
+  final BazaarClient? client;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final p = product;
+    final shop = p.shop;
+    final shopLine = [
+      if (shop != null) shop.name,
+      if (shop?.distanceM != null) fmtDistance(shop!.distanceM!),
+    ].join(' · ');
+    final card = Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () {
+          onOpen?.call();
+          openProduct(context, p.id, client: client);
+        },
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          AspectRatio(
+            aspectRatio: 1,
+            child: Stack(fit: StackFit.expand, children: [
+              if (p.photo.isNotEmpty)
+                LayoutBuilder(builder: (ctx, box) => AuthImage(p.photo, radius: 0, width: box.maxWidth, height: box.maxHeight))
+              else
+                Container(color: c.sunk, alignment: Alignment.center, child: Text(bazaarCat(p.category).emoji, style: const TextStyle(fontSize: 40))),
+              if (p.off > 0)
+                Positioned(
+                  left: 6,
+                  top: 6,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(color: const Color(0xFF1D7A4B), borderRadius: BorderRadius.circular(99)),
+                    child: Text('${p.off}% off', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 11)),
+                  ),
+                ),
+              if (!p.inStock)
+                Container(
+                  color: Colors.black45,
+                  alignment: Alignment.center,
+                  child: const Text('Out of stock', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                ),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, height: 1.2)),
+              if (p.unit.isNotEmpty) Text(p.unit, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontSize: 12.5)),
+              const SizedBox(height: 4),
+              PriceLine(price: p.price, mrp: p.mrp),
+              if (showShop && shopLine.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(shopLine, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontSize: 12)),
+                ),
+            ]),
+          ),
+        ]),
+      ),
+    );
+    return p.inStock ? card : Opacity(opacity: .62, child: card);
+  }
+}
+
+/// Two products per row; each card takes its natural height (no overflow with big text).
+class ProductGrid extends StatelessWidget {
+  const ProductGrid({super.key, required this.products, this.showShop = true, this.onOpen, this.client});
+  final List<ProductCard> products;
+  final bool showShop;
+  final void Function(ProductCard p)? onOpen;
+  final BazaarClient? client;
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (ctx, box) {
+      const gap = 10.0;
+      final w = ((box.maxWidth - gap) / 2).floorToDouble();
+      return Wrap(spacing: gap, runSpacing: gap, children: [
+        for (final p in products)
+          SizedBox(
+            width: w,
+            child: ProductTile(key: ValueKey(p.id), product: p, showShop: showShop, client: client, onOpen: onOpen == null ? null : () => onOpen!(p)),
+          ),
+      ]);
+    });
+  }
+}
+
+/// A shop in the "Shops near you" row.
+class ShopChip extends StatelessWidget {
+  const ShopChip({super.key, required this.shop, this.width = 132, this.onOpen, this.client});
+  final ShopCard shop;
+  final double width;
+  final VoidCallback? onOpen;
+  final BazaarClient? client;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final s = shop;
+    return SizedBox(
+      width: width,
+      child: Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            onOpen?.call();
+            openShop(context, s.id, client: client);
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              ShopLogo(logo: s.logo, name: s.name, size: 44),
+              const SizedBox(height: 6),
+              Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text(bazaarCat(s.category).label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontSize: 12)),
+              Text(
+                [if (s.distanceM != null) fmtDistance(s.distanceM!), if (!s.isOpen) 'Closed now'].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: s.isOpen ? c.muted : c.danger, fontSize: 12, fontWeight: s.isOpen ? FontWeight.w400 : FontWeight.w700),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A horizontal row of shops.
+class ShopRow extends StatelessWidget {
+  const ShopRow({super.key, required this.shops, this.onOpen, this.client});
+  final List<ShopCard> shops;
+  final void Function(ShopCard s)? onOpen;
+  final BazaarClient? client;
+  @override
+  Widget build(BuildContext context) {
+    // tall enough for the text at 1.3x font scale
+    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
+    return SizedBox(
+      height: 64 + 70 * scale,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: shops.length,
+        separatorBuilder: (_, _) => gap8,
+        itemBuilder: (ctx, i) => ShopChip(shop: shops[i], client: client, onOpen: onOpen == null ? null : () => onOpen!(shops[i])),
+      ),
+    );
+  }
+}
+
+/// A category tile: emoji and label.
+class CategoryTile extends StatelessWidget {
+  const CategoryTile({super.key, required this.cat, required this.onTap, this.width = 76});
+  final BazaarCat cat;
+  final VoidCallback onTap;
+  final double width;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return SizedBox(
+      width: width,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              width: 52,
+              height: 52,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: c.accent.withValues(alpha: .10), borderRadius: BorderRadius.circular(16)),
+              child: Text(cat.emoji, style: const TextStyle(fontSize: 26)),
+            ),
+            const SizedBox(height: 4),
+            Text(cat.label, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, height: 1.15)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Category chips for filtering (with "All").
+class CatChips extends StatelessWidget {
+  const CatChips({super.key, required this.ids, required this.value, required this.onChanged});
+  final List<String> ids;
+  final String value;
+  final ValueChanged<String> onChanged;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(children: [
+        for (final id in ['', ...ids])
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: ChoiceChip(
+              label: Text(id.isEmpty ? 'All' : '${bazaarCat(id).emoji} ${bazaarCat(id).label}'),
+              selected: value == id,
+              selectedColor: c.accent.withValues(alpha: .18),
+              onSelected: (_) => onChanged(id),
+            ),
+          ),
+      ]),
+    );
+  }
+}
