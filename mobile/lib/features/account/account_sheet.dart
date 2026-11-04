@@ -13,6 +13,8 @@ import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import '../auth/profile_screen.dart';
 import '../notify/push.dart';
+import '../bazaar/bazaar_api.dart';
+import '../bazaar/my_shop.dart';
 import '../updates/app_update_host.dart';
 import 'about_screen.dart';
 import 'account_bits.dart';
@@ -48,12 +50,25 @@ class _AccountSheetState extends State<_AccountSheet> {
   void initState() {
     super.initState();
     if (_googleClientId == null) unawaited(_loadAuthConfig());
+    unawaited(_loadShop());
+  }
+
+  /// Whether I already have a shop: the menu says "My shop" instead of "Sell on NeighborDoor".
+  Future<void> _loadShop() async {
+    try {
+      final shop = await BazaarClient.instance.myShop();
+      hasShopFlag.value = shop != null;
+      if (mounted) setState(() {});
+    } on ApiException {
+      // keep the last answer; the shop screen loads it again anyway
+    }
   }
 
   Future<void> _loadAuthConfig() async {
     try {
       final r = await Api.instance.get('/auth/config');
       _googleClientId = asStr(r['googleClientId'], 200);
+      shopHomeFlag.value = r['shopHome'] == true;
       if (mounted) setState(() {});
     } on ApiException {
       // no Google option this time; try again next time the menu opens
@@ -109,6 +124,15 @@ class _AccountSheetState extends State<_AccountSheet> {
                 )
               : null,
           onTap: () => _then((o) => unawaited(openHistory(o))),
+        ),
+        gap8,
+        MenuRow(
+          icon: Icons.storefront_outlined,
+          title: hasShopFlag.value == true ? 'My shop' : 'Sell on NeighborDoor',
+          subtitle: hasShopFlag.value == true
+              ? 'Your products, prices and stock'
+              : 'Open your shop. Customers within 3 km can find it.',
+          onTap: () => _push(const MyShopScreen()),
         ),
         gap8,
         MenuRow(
@@ -285,6 +309,7 @@ Future<void> _logout(BuildContext context) async {
     danger: true,
   );
   if (!ok) return;
+  hasShopFlag.value = null;
   await AppStore.instance.logout();
 }
 

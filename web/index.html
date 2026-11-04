@@ -848,6 +848,41 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .bill-chip small{color:var(--muted);font-size:.8rem}
 .bill-chip b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .muted.num{font-size:.8rem;text-align:right}
+/* bazaar: shops and products near you */
+.bz-search{position:sticky;top:calc(env(safe-area-inset-top,0px) + 60px);z-index:4;background:var(--bg);padding:4px 0 8px}
+.bz-note{font-size:.88rem;margin-top:8px}
+.bz-cats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.bz-cat{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 4px;border-radius:14px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:.74rem;font-weight:600;line-height:1.2;text-align:center;min-width:0;overflow-wrap:anywhere}
+.bz-cat b{font-size:1.6rem;line-height:1.1}
+.bz-row{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.bz-shop{flex:0 0 140px;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:10px;text-align:left;color:var(--ink);min-width:0}
+.bz-shop b,.bz-shop small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bz-shop small{font-size:.78rem;color:var(--muted)}
+.bz-shop .pill{margin-top:4px;font-size:.72rem;padding:1px 8px}
+.bz-logo{width:44px;height:44px;border-radius:12px;background:color-mix(in srgb,var(--sell) 16%,var(--surface));color:var(--sell);display:grid;place-items:center;font-family:var(--display);font-weight:800;font-size:1.3rem;overflow:hidden;flex:none}
+.bz-shop .bz-logo{margin-bottom:6px}
+.bz-logo img{width:100%;height:100%;object-fit:cover}
+.bz-out .mk-ph img,.bz-out .mk-noimg{filter:grayscale(1);opacity:.55}
+.bz-out .mk-pr{color:var(--muted)}
+.bz-oos{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.72);color:#fff;font-size:.72rem;font-weight:700;border-radius:6px;padding:2px 7px}
+.bz-help{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.bz-help button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 2px;border-radius:14px;min-width:0;border:1px solid color-mix(in srgb,var(--k) 28%,var(--line));background:color-mix(in srgb,var(--k) 9%,var(--surface));color:var(--ink);font-size:.78rem;font-weight:700}
+.bz-help svg.i{color:var(--k)}
+.bz-link{background:none;border:0;color:var(--accent);font-weight:700;padding:10px 0;font-size:.95rem}
+.bz-mine{display:grid;grid-template-columns:64px 1fr;gap:12px;padding:12px;align-items:start}
+.bz-mine>img,.bz-mine>.noimg{width:64px;height:64px;border-radius:10px;object-fit:cover;background:var(--sunk)}
+.bz-mine .mid{display:flex;flex-direction:column;gap:3px;min-width:0;overflow-wrap:anywhere}
+.bz-mine .acts{align-items:center;margin-top:4px}
+.sw{appearance:none;-webkit-appearance:none;width:44px;min-width:44px;height:26px;padding:0;margin:0;border:0;border-radius:999px;background:var(--line);position:relative;flex:none;cursor:pointer;transition:background .15s}
+.sw::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform .15s}
+.sw:checked{background:var(--accent)}
+.sw:checked::after{transform:translateX(18px)}
+.sw:focus{outline:none}
+.sw:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.sw:disabled{opacity:.5}
+.sw-l{display:flex;align-items:center;gap:10px;font-weight:600;font-size:.95rem;cursor:pointer}
+.bz-mine .sw-l{display:inline-flex;font-size:.88rem}
+@media (prefers-reduced-motion:reduce){.sw,.sw::after{transition:none}}
 </style>
 </head>
 <body>
@@ -1594,6 +1629,7 @@ function go(v) {
   if (v === "admin" && !adminOk()) return pinLockSheet();
   if (S.view === 'admin' && v !== 'admin') clearAdminState();
   adminRequested = false;
+  if (v === "home") homeMode = "bazaar";
   S.view = v;
   try { history.replaceState(null, "", v === "home" ? location.pathname : "#" + v); } catch {}
   renderView(); window.scrollTo(0, 0);
@@ -1603,7 +1639,7 @@ function renderView() {
   const v = S.view, el = $("#view");
   if (v === "admin" && !S.isAdmin) S.view = "home";
   $('.app')?.classList.toggle('admin-wide', S.view === 'admin');
-  if (S.view === "home") el.innerHTML = homeHTML();
+  if (S.view === "home") el.innerHTML = bazaarOn() && homeMode === "bazaar" ? bazaarHTML() : homeHTML();
   else if (S.view === "admin") { el.innerHTML = adminHTML(); loadAdmin(); }
   else if (v === "chats") el.innerHTML = `<section class="sec" style="--k:var(--accent)"><span class="ic">${ic("chat")}</span><div><h1>Chats</h1><p>Talk to your neighbors. Friendships start here.</p></div></section><div class="list" id="convs"></div>`;
   else if (v === "sell") el.innerHTML = marketHTML();
@@ -1616,6 +1652,7 @@ function renderView() {
   if (v === "bike") bindSeg();
   if (v === "food") bindDishForm();
   if (v === "sell") bindMarket();
+  if (S.view === "home" && $("#bzRoot")) bindBazaar();
   refresh();
 }
 
@@ -1635,7 +1672,7 @@ function homeNeeds() {
     .sort((a, b) => (a.status === "accepted" ? 0 : 1) - (b.status === "accepted" ? 0 : 1) || b.at - a.at);
 }
 function homeHTML() {
-  return `
+  return `${bazaarOn() ? `<button class="bz-link" data-act="bz-home">← Shops near you</button>` : ""}
   <section class="hm-top"><h1 id="hmTitle"></h1>
     <div class="seg two" role="tablist" aria-label="Today">
       <button role="tab" data-act="home-tab" data-t="offer" aria-selected="${homeTab === "offer"}">🎁 Offering <span class="num" id="hmOfferN"></span></button>
@@ -1686,13 +1723,15 @@ function activityHTML() {
   }).join("")}</section>`;
 }
 function refreshHome() {
-  if (!$("#hmList")) return;
+  const bazaar = !!$("#bzRoot");
+  if (!$("#hmList") && !bazaar) return;
   const loading = S.mode === "loading";
   $("#earnSlot").innerHTML = loading ? "" : dueBanner();
   $("#confirmSlot").innerHTML = loading ? "" : confirmBoxHTML();
   $("#activity").innerHTML = loading ? "" : activityHTML();
   $("#pushSlot").innerHTML = loading ? "" : pushPromptHTML();
   $("#notice").innerHTML = S.cfg.notice ? `<div class="notice">${ic("shield")}<div><b>From ${esc(S.cfg.adminName)} (Admin)</b><p>${esc(S.cfg.notice)}</p></div></div>` : "";
+  if (bazaar) return bazaarSync();
   const offers = homeOffers(), needs = homeNeeds(), offer = homeTab === "offer";
   $("#hmTitle").textContent = offer ? "What are your neighbors offering today?" : "What do your neighbors need today?";
   $("#hmOfferN").textContent = offers.length || ""; $("#hmNeedN").textContent = needs.length || "";
@@ -3025,6 +3064,558 @@ function mkFormSheet() {
   drawPhotos(); drawBill();
 }
 
+// ---------- Bazaar: shops and products near you (phase 1: browse, search, sellers list; buying comes later) ----------
+// ---------- bazaar helpers ----------
+const SHOP_CATS = [
+  ["grocery", "🛒", "Grocery & Staples"], ["fruits-veg", "🥦", "Fruits & Vegetables"], ["dairy-bakery", "🥛", "Dairy, Bread & Eggs"],
+  ["snacks-drinks", "🍿", "Snacks & Drinks"], ["meat-fish", "🍗", "Meat & Fish"], ["pharmacy", "💊", "Pharmacy"],
+  ["personal-care", "🧴", "Personal Care"], ["home-kitchen", "🏠", "Home & Kitchen"], ["electronics", "🎧", "Electronics"],
+  ["mobiles", "📱", "Mobiles & Accessories"], ["fashion", "👕", "Fashion"], ["stationery", "✏️", "Stationery & Books"],
+  ["pet", "🐾", "Pet Supplies"], ["restaurant", "🍽️", "Restaurant"], ["other", "🛍️", "Other"]
+].map(([id, e, label]) => ({ id, e, label }));
+const SHOP_CAT = Object.fromEntries(SHOP_CATS.map(c => [c.id, c]));
+const isShopCat = id => typeof id === "string" && Object.prototype.hasOwnProperty.call(SHOP_CAT, id);
+const shopCat = id => isShopCat(id) ? SHOP_CAT[id] : SHOP_CAT.other;
+const BZ_SORTS = [["relevance", "Relevance"], ["price_low", "Price: low to high"], ["price_high", "Price: high to low"], ["nearest", "Nearest"], ["new", "Newest"]];
+// 850 → "850 m", 1234 → "1.2 km"; nothing for a missing or bad distance
+function fmtDist(m) {
+  if (m === null || m === undefined || m === "") return "";
+  const x = Number(m);
+  if (!Number.isFinite(x) || x < 0) return "";
+  const r = Math.round(x);
+  return r < 1000 ? `${r} m` : `${(r / 1000).toFixed(1)} km`;
+}
+// whole percent off the MRP, rounded down; 0 when there is no real discount
+function discountPct(price, mrp) {
+  const p = Number(price), m = Number(mrp);
+  if (!Number.isFinite(p) || !Number.isFinite(m) || p <= 0 || m <= p) return 0;
+  return Math.floor((m - p) * 100 / m);
+}
+const RECENT_SEARCH_MAX = 5;
+// newest first, no repeats (ignoring case), at most 5; too-short words are not kept
+function addRecentSearch(list, q) {
+  const tidy = s => typeof s === "string" ? [...s.replace(/\s+/g, " ").trim()].slice(0, 80).join("") : "";
+  const out = [];
+  for (const x of [q, ...(Array.isArray(list) ? list : [])]) {
+    const t = tidy(x);
+    if (t.length < 2 || out.some(y => y.toLowerCase() === t.toLowerCase())) continue;
+    out.push(t);
+    if (out.length >= RECENT_SEARCH_MAX) break;
+  }
+  return out;
+}
+const isWholeIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+// the same rules and words as the server (shop.go cleanProduct); "" when the product can be saved
+function productFormError(d) {
+  const name = typeof d?.name === "string" ? d.name.trim() : "";
+  if ([...name].length < 2) return "Write the product's name.";
+  if (!isShopCat(d.category)) return "Pick a category.";
+  if (!isWholeIn(d.price, 1, 500000)) return "Set a price between ₹1 and ₹5,00,000.";
+  if (d.mrp !== null && d.mrp !== undefined && d.mrp !== 0 && (!isWholeIn(d.mrp, 1, 500000) || d.mrp < d.price)) return "The MRP can't be less than your price.";
+  if (d.stock !== null && d.stock !== undefined && !isWholeIn(d.stock, 0, 100000)) return "Stock must be between 0 and 1,00,000.";
+  const n = Array.isArray(d.photos) ? d.photos.length : 0;
+  if (n < 1 || n > 6) return "Add 1 to 6 photos.";
+  return "";
+}
+// the same rules and words as the server (shop.go putMyShop)
+function shopFormError(d) {
+  const t = v => typeof v === "string" ? v.trim() : "";
+  if ([...t(d?.name)].length < 2) return "Give your shop a name.";
+  if (!isShopCat(d.category)) return "Pick what your shop sells.";
+  const okPt = typeof d.lat === "number" && typeof d.lng === "number" && Number.isFinite(d.lat) && Number.isFinite(d.lng) &&
+    Math.abs(d.lat) <= 90 && Math.abs(d.lng) <= 180 && !(d.lat === 0 && d.lng === 0);
+  if (!okPt) return "Set your shop's location on the map.";
+  if (!t(d.address)) return "Add your shop's address, so riders and customers can find it.";
+  return "";
+}
+function bzSearchPath(o) {
+  const parts = [], q = typeof o.q === "string" ? [...o.q.trim()].slice(0, 80).join("") : "";
+  if (q) parts.push("q=" + encodeURIComponent(q));
+  if (isShopCat(o.cat)) parts.push("cat=" + o.cat);
+  if (o.sort && o.sort !== "relevance" && BZ_SORTS.some(([v]) => v === o.sort)) parts.push("sort=" + o.sort);
+  if (Number.isInteger(o.page) && o.page > 0) parts.push("page=" + o.page);
+  if (o.wide === true) parts.push("wide=1"); // later pages of a search that was widened to 5 km
+  if (Number.isFinite(o.lat) && Number.isFinite(o.lng)) parts.push(`lat=${o.lat}&lng=${o.lng}`);
+  return "/bazaar/search" + (parts.length ? "?" + parts.join("&") : "");
+}
+// ---------- end bazaar helpers ----------
+
+// Customers see the bazaar as Home only when the server says so (GET /v1/auth/config → shopHome).
+const BZ = { data: null, err: "", errCode: "", loading: false, seq: 0, key: "", at: 0,
+  q: "", cat: "", sort: "relevance", page: 0, items: [], shops: [], more: false, wider: false, searching: false, sErr: "", searched: "", sseq: 0, skey: "", timer: null,
+  shop: null, shopCat: "", photos: [], sheet: 0 };
+let homeMode = "bazaar"; // "feed" = the old neighbor requests home, still one tap away
+const bazaarOn = () => AUTH.cfg?.shopHome === true;
+const bzArr = v => Array.isArray(v) ? v.filter(x => x && typeof x === "object") : [];
+const bzKey = () => haveLoc() ? `${S.me.lat},${S.me.lng}` : "";
+const bzPt = () => haveLoc() ? { lat: S.me.lat, lng: S.me.lng } : {};
+const bzPtQ = () => haveLoc() ? `?lat=${S.me.lat}&lng=${S.me.lng}` : "";
+const okUpload = id => typeof id === "string" && (FILE_ID.test(id) || ASSET_ID.test(id));
+const bzSearching = () => !!(BZ.q.trim() || BZ.cat);
+const bzSheetLive = tok => BZ.sheet === tok && $("#bzSheet")?.dataset.t === String(tok);
+const recentSearches = () => addRecentSearch(LS.get("recentSearches", []), "");
+const rememberSearch = q => LS.set("recentSearches", addRecentSearch(recentSearches(), q));
+const bzMoney = n => inr(numIn(n, 0, 1e7, 0));
+function bzLogo(s) {
+  const first = [...str(s?.name, 60)][0] || "?";
+  return `<span class="bz-logo" aria-hidden="true">${okUpload(s?.logo) ? `<img src="/v1/uploads/${esc(s.logo)}" alt="" loading="lazy">` : esc(first.toUpperCase())}</span>`;
+}
+function bzCard(p) {
+  if (!p || !okId(p.id)) return "";
+  const out = p.inStock !== true, off = discountPct(p.price, p.mrp), s = p.shop || null;
+  const meta = s ? [str(s.name, 60), fmtDist(s.distanceM)].filter(Boolean).join(" · ") : "";
+  return `<article class="mkc card${out ? " bz-out" : ""}"><button class="mk-open" data-act="bz-prod" data-id="${esc(p.id)}" aria-label="${esc(p.name)}, ${bzMoney(p.price)}${out ? ", out of stock" : ""}">
+    <div class="mk-ph">${okUpload(p.photo) ? `<img src="/v1/uploads/${esc(p.photo)}" alt="" loading="lazy">` : `<span class="mk-noimg">${shopCat(p.category).e}</span>`}${off && !out ? `<span class="drop-tag">${off}% off</span>` : ""}${out ? `<span class="bz-oos">Out of stock</span>` : ""}</div>
+    <div class="mk-bd"><span class="mk-pr num">${bzMoney(p.price)}${off ? ` <s>${bzMoney(p.mrp)}</s>` : ""}</span><span class="t">${esc(p.name)}</span>${p.unit ? `<span class="s">${esc(p.unit)}</span>` : ""}${meta ? `<span class="s">${esc(meta)}</span>` : ""}</div>
+  </button></article>`;
+}
+function bzShopCard(s) {
+  if (!s || !okId(s.id)) return "";
+  const d = fmtDist(s.distanceM);
+  return `<button class="bz-shop card" data-act="bz-shop" data-id="${esc(s.id)}">${bzLogo(s)}<b>${esc(s.name)}</b><small>${esc(shopCat(s.category).label)}</small>${d ? `<small class="num">${esc(d)}</small>` : ""}${s.isOpen === false ? `<span class="pill shut">Closed now</span>` : ""}</button>`;
+}
+function bazaarHTML() {
+  return `<div id="bzRoot">
+  <div class="bz-search"><label class="mk-search">${ic("search")}<input id="bzQ" type="search" maxlength="80" enterkeyhint="search" autocomplete="off" placeholder="Search for atta, milk, earphones…" aria-label="Search shops and products near you" value="${esc(BZ.q)}"></label></div>
+  <div id="notice"></div><div id="pushSlot"></div><div id="earnSlot"></div><div id="confirmSlot"></div>
+  <div id="bzRecent"></div>
+  <div id="bzResults" hidden></div>
+  <div id="bzMain"></div>
+  <section id="bzHelp"><h2>Help from neighbors</h2>
+    <div class="bz-help">${[["bike", "Bike"], ["food", "Food"], ["rent", "Rent"], ["sell", "Secondhand"]].map(([k, l]) => `<button data-go="${k}" style="--k:${kc(k)}">${ic(k)}${l}</button>`).join("")}</div>
+    <button class="bz-link" data-act="bz-feed">See neighbor requests →</button>
+    <div id="activity"></div></section>
+  </div>`;
+}
+function bindBazaar() {
+  const q = $("#bzQ"); if (!q) return;
+  q.addEventListener("input", () => {
+    BZ.q = q.value; clearTimeout(BZ.timer);
+    if (!bzSearching()) return bzReset();
+    BZ.searching = true; drawBazaar();
+    BZ.timer = setTimeout(() => bzSearch(0), 250);
+  });
+  q.addEventListener("keydown", e => {
+    if (e.key !== "Enter") return;
+    e.preventDefault(); rememberSearch(q.value);
+    if (bzSearching()) bzSearch(0);
+    q.blur();
+  });
+  $("#bzRoot").addEventListener("change", e => {
+    if (e.target.id !== "bzSort") return;
+    BZ.sort = BZ_SORTS.some(([v]) => v === e.target.value) ? e.target.value : "relevance";
+    bzSearch(0);
+  });
+  drawBazaar();
+}
+function drawBazaar() {
+  const res = $("#bzResults"), main = $("#bzMain"), help = $("#bzHelp"), rec = $("#bzRecent"); if (!res) return;
+  const on = bzSearching();
+  res.hidden = !on; main.hidden = on; help.hidden = on;
+  const r = on ? [] : recentSearches();
+  rec.innerHTML = r.length ? `<div class="chips" role="group" aria-label="Recent searches">${r.map(t => `<button class="chip" data-act="bz-recent" data-q="${esc(t)}">🕘 ${esc(t)}</button>`).join("")}<button class="chip" data-act="bz-recent-clear" aria-label="Clear recent searches">Clear</button></div>` : "";
+  if (on) drawBzResults(); else drawBzMain();
+}
+function drawBzMain() {
+  const el = $("#bzMain"); if (!el) return;
+  const d = BZ.data;
+  if (!d) {
+    el.innerHTML = BZ.errCode === "no_location" ? `<div class="empty"><b>Set your area</b>Set your area to see shops near you.<div class="acts" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="loc">Set your area</button></div></div>`
+      : BZ.err ? `<div class="empty"><b>Couldn't load shops</b>${esc(BZ.err)}<div class="acts" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="bz-reload">Try again</button></div></div>`
+      : emptyHTML("Finding shops near you…", "");
+    return;
+  }
+  const cats = d.categories.filter(c => isShopCat(c.id) && c.count > 0);
+  if (!d.shops.length && !d.fresh.length) {
+    el.innerHTML = `<div class="empty"><b>No shops near you yet.</b>Know a shop owner? Tell them to sell on NeighborDoor.<div class="acts" style="justify-content:center;margin-top:10px"><button class="btn sm k" style="--k:var(--sell)" data-act="my-shop">Open your own shop</button></div></div>`;
+    return;
+  }
+  el.innerHTML = `${d.wider ? `<p class="muted bz-note">No shops within 3 km — showing up to 5 km.</p>` : ""}
+    ${cats.length ? `<h2>Shop by category</h2><div class="bz-cats">${cats.map(c => `<button class="bz-cat" data-act="bz-cat" data-c="${c.id}"><b aria-hidden="true">${shopCat(c.id).e}</b>${esc(shopCat(c.id).label)}</button>`).join("")}</div>` : ""}
+    ${d.shops.length ? `<h2>Shops near you</h2><div class="bz-row">${d.shops.map(bzShopCard).join("")}</div>` : ""}
+    ${d.fresh.length ? `<h2>Fresh near you</h2><div class="mk-grid">${d.fresh.map(bzCard).join("")}</div>` : ""}`;
+}
+function drawBzResults() {
+  const el = $("#bzResults"); if (!el) return;
+  const have = new Set((BZ.data?.categories || []).filter(c => c.count > 0).map(c => c.id)); if (BZ.cat) have.add(BZ.cat);
+  const cats = have.size ? SHOP_CATS.filter(c => have.has(c.id)) : SHOP_CATS;
+  const bar = `<div class="mk-tools"><button class="btn sm ghost" data-act="bz-back" style="justify-self:start">← Back</button>
+    <select id="bzSort" aria-label="Sort">${BZ_SORTS.map(([v, l]) => `<option value="${v}" ${BZ.sort === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    <div class="chips" role="group" aria-label="Category"><button class="chip" data-act="bz-fcat" data-c="" aria-pressed="${!BZ.cat}">All</button>${cats.map(c => `<button class="chip" data-act="bz-fcat" data-c="${c.id}" aria-pressed="${BZ.cat === c.id}">${c.e} ${esc(c.label)}</button>`).join("")}</div>`;
+  let body;
+  if (BZ.sErr) body = `<div class="empty"><b>Couldn't search</b>${esc(BZ.sErr)}</div>`;
+  else if (!BZ.items.length && !BZ.shops.length) body = BZ.searching ? emptyHTML("Searching…", "")
+    : BZ.searched ? `<div class="empty"><b>Nothing found for “${esc(BZ.searched)}”.</b>Try another spelling.</div>`
+    : `<div class="empty"><b>Nothing here yet</b>No shop near you has listed this yet.</div>`;
+  else body = `${BZ.searching ? `<p class="muted" role="status">Searching…</p>` : ""}${BZ.wider ? `<p class="muted bz-note">No shops within 3 km — showing up to 5 km.</p>` : ""}
+    ${BZ.shops.length ? `<h2>Shops</h2><div class="bz-row">${BZ.shops.map(bzShopCard).join("")}</div>` : ""}
+    ${BZ.items.length ? `<h2>Products</h2><div class="mk-grid">${BZ.items.map(bzCard).join("")}</div>` : `<p class="muted">No products match. Try another spelling.</p>`}
+    ${BZ.more ? `<button class="btn full ghost" style="margin-top:12px" data-act="bz-more" ${BZ.searching ? "disabled" : ""}>Load more</button>` : ""}`;
+  el.innerHTML = bar + body;
+}
+// reload when the area changes or the data is a few minutes old; never while a load is running
+function bazaarSync() {
+  if (S.mode !== "live" || !$("#bzRoot")) return;
+  if (!BZ.loading && ((!BZ.data && !BZ.err) || BZ.key !== bzKey() || Date.now() - BZ.at > 300000)) loadBazaar();
+  if (bzSearching() && !BZ.searching && BZ.skey !== bzKey()) bzSearch(0);
+}
+async function loadBazaar() {
+  if (S.mode !== "live" || !$("#bzRoot")) return;
+  const my = ++BZ.seq, key = bzKey(), generation = authGeneration;
+  BZ.loading = true;
+  if (BZ.key !== key) { BZ.data = null; BZ.err = ""; BZ.errCode = ""; drawBzMain(); }
+  try {
+    const r = await http("GET", "/bazaar" + bzPtQ());
+    if (my !== BZ.seq || generation !== authGeneration) return;
+    BZ.data = { wider: r.wider === true, categories: bzArr(r.categories), shops: bzArr(r.shops), fresh: bzArr(r.fresh) };
+    BZ.err = ""; BZ.errCode = "";
+  } catch (e) {
+    if (my !== BZ.seq || generation !== authGeneration) return;
+    BZ.errCode = e.code || ""; BZ.err = e.serverMessage || "Check your internet and try again.";
+    BZ.data = null;
+  } finally { if (my === BZ.seq) BZ.loading = false; }
+  BZ.key = key; BZ.at = Date.now();
+  if (!bzSearching()) drawBzMain();
+}
+// search as you type; an older answer that arrives late is ignored (sequence number)
+async function bzSearch(page = 0) {
+  clearTimeout(BZ.timer);
+  if (!$("#bzRoot")) return;
+  if (!bzSearching()) return bzReset();
+  const my = ++BZ.sseq, generation = authGeneration;
+  BZ.searching = true; BZ.sErr = "";
+  drawBazaar();
+  try {
+    const r = await http("GET", bzSearchPath({ q: BZ.q, cat: BZ.cat, sort: BZ.sort, page, wide: page > 0 && BZ.wider, ...bzPt() }));
+    if (my !== BZ.sseq || generation !== authGeneration) return;
+    const items = bzArr(r.items);
+    if (page === 0) { BZ.items = items; BZ.shops = bzArr(r.shops); BZ.wider = r.wider === true; }
+    else { const seen = new Set(BZ.items.map(x => x.id)); BZ.items = [...BZ.items, ...items.filter(x => !seen.has(x.id))]; }
+    BZ.page = page; BZ.more = r.more === true; BZ.searched = BZ.q.trim();
+  } catch (e) {
+    if (my !== BZ.sseq || generation !== authGeneration) return;
+    BZ.sErr = e.serverMessage || "Search isn't working right now. Check your internet and try again.";
+  }
+  BZ.searching = false; BZ.skey = bzKey();
+  drawBazaar();
+}
+function bzReset() {
+  clearTimeout(BZ.timer); ++BZ.sseq;
+  Object.assign(BZ, { q: "", cat: "", page: 0, items: [], shops: [], more: false, wider: false, searching: false, sErr: "", searched: "" });
+  const i = $("#bzQ"); if (i && i.value) i.value = "";
+  drawBazaar();
+}
+const bzLoadingSheet = (tok, title) => showSheet(`<div class="sh-head" style="--k:var(--sell)"><div class="mid"><h3>${esc(title)}</h3><p>Loading…</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+  <div class="sh-body" id="bzSheet" data-t="${tok}"><div class="sys">Loading…</div></div>`);
+const bzSheetError = (e, what) => `<div class="empty"><b>${e.code === "not_found" ? `This ${what} isn't available` : `Couldn't open this ${what}`}</b>${esc(e.serverMessage || "Check your internet and try again.")}</div>`;
+async function bzProductSheet(id) {
+  if (!okId(id)) return;
+  const tok = ++BZ.sheet;
+  bzLoadingSheet(tok, "Product");
+  let p;
+  try { p = await http("GET", `/products/${encodeURIComponent(id)}${bzPtQ()}`); }
+  catch (e) { if (bzSheetLive(tok)) $("#bzSheet").innerHTML = bzSheetError(e, "product"); return; }
+  if (!bzSheetLive(tok) || !p || !okId(p.id)) return;
+  const photos = (Array.isArray(p.photos) ? p.photos : []).filter(okUpload).slice(0, 6), s = p.shop && okId(p.shop.id) ? p.shop : null;
+  const off = discountPct(p.price, p.mrp), out = p.inStock !== true, cat = shopCat(p.category);
+  BZ.photos = photos;
+  const gal = photos.length ? `<div class="mk-gal" id="bzGal">${photos.map((ph, i) => `<button type="button" data-act="bz-photo" data-i="${i}" aria-label="Open photo ${i + 1}"><img src="/v1/uploads/${esc(ph)}" alt="${esc(p.name)}, photo ${i + 1}" ${i ? 'loading="lazy"' : ""}></button>`).join("")}</div>${photos.length > 1 ? `<div class="gal-dots" id="bzDots">${photos.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}</div>` : ""}` : "";
+  const shopLine = s ? [shopCat(s.category).label, str(s.area, 80), fmtDist(s.distanceM), s.isOpen === false ? "Closed now" : ""].filter(Boolean).join(" · ") : "";
+  showSheet(`<div class="sh-head" style="--k:var(--sell)"><div class="mid"><h3>${esc(p.name)}</h3><p>${cat.e} ${esc(cat.label)}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" id="bzSheet" data-t="${tok}" style="--k:var(--sell)">
+      ${gal}
+      <div class="mk-price"><b class="num">${bzMoney(p.price)}</b>${off ? `<s class="num">${bzMoney(p.mrp)}</s><span class="pill bad">${off}% off</span>` : ""}</div>
+      <div class="meta">${p.brand ? `<span class="pill">${esc(p.brand)}</span>` : ""}${p.unit ? `<span class="pill">${esc(p.unit)}</span>` : ""}<span class="pill ${out ? "bad" : "ok"}">${out ? "Out of stock" : "In stock"}</span></div>
+      ${p.details ? `<p class="mk-desc">${esc(p.details)}</p>` : ""}
+      ${s ? `<button class="mk-seller" data-act="bz-shop" data-id="${esc(s.id)}">${bzLogo(s)}<span><b>${esc(s.name)}</b><small>${esc(shopLine)}</small><small>See everything in this shop →</small></span></button>` : ""}
+      <div class="order-bar">${p.mine === true ? `<button class="btn full ghost" data-act="my-shop">Manage it in My shop</button>` : `<button class="btn full" disabled>Buying opens soon</button>`}</div>
+    </div>`);
+  const g = $("#bzGal"), dots = $("#bzDots");
+  if (g && dots) g.addEventListener("scroll", () => { const i = Math.round(g.scrollLeft / Math.max(1, g.clientWidth)); dots.querySelectorAll("i").forEach((d, j) => d.classList.toggle("on", j === i)); }, { passive: true });
+}
+async function bzShopSheet(id) {
+  if (!okId(id)) return;
+  const tok = ++BZ.sheet;
+  bzLoadingSheet(tok, "Shop");
+  let r;
+  try { r = await http("GET", `/shops/${encodeURIComponent(id)}${bzPtQ()}`); }
+  catch (e) { if (bzSheetLive(tok)) $("#bzSheet").innerHTML = bzSheetError(e, "shop"); return; }
+  if (!bzSheetLive(tok) || !r?.shop || !okId(r.shop.id)) return;
+  const s = r.shop, cat = shopCat(s.category), dist = fmtDist(s.distanceM);
+  BZ.shop = { s, items: bzArr(r.products) }; BZ.shopCat = "";
+  showSheet(`<div class="sh-head" style="--k:var(--sell)">${bzLogo(s)}<div class="mid"><h3>${esc(s.name)}</h3><p>${cat.e} ${esc(cat.label)}${s.area ? " · " + esc(s.area) : ""}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" id="bzSheet" data-t="${tok}" style="--k:var(--sell)">
+      <div class="meta"><span class="pill ${s.isOpen ? "ok" : "shut"}">${s.isOpen ? "Open now" : "Closed now"}</span>${dist ? `<span class="pill num">${esc(dist)} away</span>` : ""}${s.hours ? `<span class="pill">🕘 ${esc(s.hours)}</span>` : ""}</div>
+      ${s.about ? `<p class="mk-desc">${esc(s.about)}</p>` : ""}
+      ${r.mine === true ? `<button class="btn full ghost" data-act="my-shop">Manage My shop</button>` : ""}
+      <div class="chips" id="bzShopCats" role="group" aria-label="Category"></div>
+      <div id="bzShopGrid"></div>
+    </div>`);
+  drawShopProducts();
+}
+function drawShopProducts() {
+  const st = BZ.shop, grid = $("#bzShopGrid"), chipsEl = $("#bzShopCats"); if (!st || !grid) return;
+  const counts = {}; for (const p of st.items) counts[p.category] = (counts[p.category] || 0) + 1;
+  const cats = SHOP_CATS.filter(c => counts[c.id]);
+  if (chipsEl) {
+    chipsEl.hidden = cats.length < 2;
+    chipsEl.innerHTML = `<button class="chip" data-act="bz-shopcat" data-c="" aria-pressed="${!BZ.shopCat}">All <span class="num">${st.items.length}</span></button>${cats.map(c => `<button class="chip" data-act="bz-shopcat" data-c="${c.id}" aria-pressed="${BZ.shopCat === c.id}">${c.e} ${esc(c.label)} <span class="num">${counts[c.id]}</span></button>`).join("")}`;
+  }
+  const list = st.items.filter(p => !BZ.shopCat || p.category === BZ.shopCat);
+  grid.innerHTML = list.length ? `<div class="mk-grid">${list.map(p => bzCard({ ...p, shop: null })).join("")}</div>` : emptyHTML("No products yet", "This shop hasn't listed anything yet.");
+}
+
+// ---------- Bazaar: the seller's own shop ----------
+const MY = { shop: undefined, items: [], q: "" }; // shop: undefined = not loaded yet, null = no shop
+const shopMenuHTML = () => MY.shop
+  ? `<button data-act="my-shop" id="acShop"><span>🏪</span><span class="mid">My shop<small>Your products, stock and shop details</small></span></button>`
+  : `<button data-act="my-shop" id="acShop"><span>🏪</span><span class="mid">Sell on NeighborDoor<small>Open your shop. Customers within 3 km can find it.</small></span></button>`;
+async function fetchMyShop() {
+  const r = await safe(() => http("GET", "/me/shop"), "shop");
+  if (r !== undefined) MY.shop = r.shop && typeof r.shop === "object" && okId(r.shop.id) ? r.shop : null;
+  return r;
+}
+function openMyShop(btn) {
+  return busy(btn, async () => {
+    if (await fetchMyShop() === undefined) return;
+    if (MY.shop) myShopSheet(); else shopFormSheet(null);
+  });
+}
+const shopBody = (s, extra = {}) => ({ name: s.name, about: s.about || "", category: s.category, address: s.address, area: s.area || "", hours: s.hours || "",
+  logo: okUpload(s.logo) ? s.logo : "", lat: s.lat, lng: s.lng, isOpen: s.isOpen !== false, ...extra });
+async function myShopSheet() {
+  const tok = ++BZ.sheet;
+  bzLoadingSheet(tok, "My shop");
+  const [s, list] = await Promise.all([safe(() => http("GET", "/me/shop"), "shop"), safe(() => http("GET", "/me/shop/products"), "shop")]);
+  if (!bzSheetLive(tok)) return;
+  if (s === undefined || list === undefined) { $("#bzSheet").innerHTML = `<div class="empty"><b>Couldn't load your shop</b>Check your internet and try again.<div class="acts" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="my-shop">Try again</button></div></div>`; return; }
+  MY.shop = s.shop && okId(s.shop.id) ? s.shop : null;
+  if (!MY.shop) return shopFormSheet(null);
+  MY.items = bzArr(list.items).filter(p => okId(p.id)); MY.q = "";
+  const sh = MY.shop, cat = shopCat(sh.category);
+  showSheet(`<div class="sh-head" style="--k:var(--sell)">${bzLogo(sh)}<div class="mid"><h3>${esc(sh.name)}</h3><p>${cat.e} ${esc(cat.label)}${sh.area ? " · " + esc(sh.area) : ""}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" id="bzSheet" data-t="${tok}" style="--k:var(--sell)">
+      <div class="card" style="padding:12px;display:flex;flex-direction:column;gap:10px">
+        <label class="sw-l" style="justify-content:space-between"><span><b>Open now</b><small class="muted" style="display:block;font-weight:500">When off, customers see "Closed now"</small></span><input type="checkbox" class="sw" id="msOpen" ${sh.isOpen !== false ? "checked" : ""}></label>
+        <div class="meta" id="msCounts"></div>
+        <div class="acts"><button class="btn sm ghost" data-act="shop-edit">Edit shop</button><button class="btn sm ghost" data-act="bz-shop" data-id="${esc(sh.id)}">See it as a customer</button></div>
+      </div>
+      <button class="mk-new card" data-act="prod-new" style="margin-top:0"><span class="plus">＋</span><span><b>Add product</b><small>Photo, name and price. Takes a minute.</small></span></button>
+      <label class="mk-search">${ic("search")}<input id="msQ" type="search" maxlength="60" placeholder="Search your products" aria-label="Search your products"></label>
+      <div class="list" id="msList"></div>
+    </div>`);
+  drawMyProducts();
+  $("#msQ").addEventListener("input", e => { MY.q = e.target.value; drawMyProducts(); });
+  $("#msOpen").addEventListener("change", async e => {
+    const sw = e.target, on = sw.checked; sw.disabled = true;
+    const r = await safe(() => http("PUT", "/me/shop", shopBody(MY.shop, { isOpen: on })), "shop");
+    if (sw.isConnected) sw.disabled = false;
+    if (r === undefined) { if (sw.isConnected) sw.checked = !on; return; }
+    if (r.shop && okId(r.shop.id)) MY.shop = r.shop;
+    toast(on ? "Your shop is open." : "Your shop shows as closed now.");
+  });
+  $("#bzSheet").addEventListener("change", async e => {
+    const sw = e.target.closest?.("[data-sid]"); if (!sw) return;
+    const id = sw.dataset.sid, on = sw.checked; sw.disabled = true;
+    const r = await safe(() => http("POST", `/me/shop/products/${encodeURIComponent(id)}/stock`, { inStock: on }), "stock");
+    if (r === undefined) { if (sw.isConnected) { sw.checked = !on; sw.disabled = false; } return; }
+    const i = MY.items.findIndex(x => x.id === id); if (i >= 0 && r && okId(r.id)) MY.items[i] = r;
+    drawMyProducts();
+    toast(!on ? "Marked out of stock." : r.stock === 0 ? "Switched on, but the stock is 0. Edit the product to add stock." : "Back in stock.");
+  });
+}
+function stockBadge(p) {
+  if (p.status && p.status !== "active") return `<span class="pill bad">Hidden</span>`;
+  if (p.switch === false) return `<span class="pill bad">Out of stock</span>`;
+  if (Number.isInteger(p.stock)) return p.stock > 0 ? `<span class="pill ok num">${p.stock} left</span>` : `<span class="pill bad">Out of stock (0 left)</span>`;
+  return `<span class="pill ok">In stock</span>`;
+}
+function myProdRow(p) {
+  const id = esc(p.id), off = discountPct(p.price, p.mrp), sub = [p.brand, p.unit].filter(Boolean).join(" · ") || shopCat(p.category).label;
+  return `<article class="card bz-mine">${okUpload(p.photo) ? `<img src="/v1/uploads/${esc(p.photo)}" alt="" loading="lazy">` : `<span class="noimg"></span>`}
+    <div class="mid"><b>${esc(p.name)}</b><small class="muted">${esc(sub)}</small>
+      <span class="num"><b>${bzMoney(p.price)}</b>${off ? ` <s class="muted">${bzMoney(p.mrp)}</s>` : ""}</span>
+      <div class="meta">${stockBadge(p)}</div>
+      <div class="acts" data-acts="${id}"><label class="sw-l"><input type="checkbox" class="sw" data-sid="${id}" ${p.switch !== false ? "checked" : ""} aria-label="In stock: ${esc(p.name)}"> In stock</label>
+        <button class="btn sm ghost" data-act="prod-edit" data-id="${id}">Edit</button><button class="btn sm ghost" data-act="prod-rm" data-id="${id}">Remove</button></div></div></article>`;
+}
+function drawMyProducts() {
+  const el = $("#msList"); if (!el) return;
+  const n = MY.items.length, live = MY.items.filter(p => p.status === "active" && p.inStock === true).length;
+  const c = $("#msCounts"); if (c) c.innerHTML = `<span class="pill num">${n} ${n === 1 ? "product" : "products"}</span><span class="pill ok num">${live} live</span>`;
+  const words = normQ(MY.q).split(" ").filter(Boolean);
+  const list = MY.items.filter(p => !words.length || (h => words.every(w => h.includes(w)))(normQ(`${p.name} ${p.brand} ${p.unit} ${shopCat(p.category).label}`)));
+  el.innerHTML = list.length ? list.map(myProdRow).join("") : n ? emptyHTML("Nothing matches", "Try another word.") : emptyHTML("No products yet", "Tap Add product to list your first one.");
+}
+function prodRemoveAsk(id) {
+  const box = okId(id) ? document.querySelector(`[data-acts="${CSS.escape(id)}"]`) : null; if (!box) return;
+  box.innerHTML = `<span style="flex-basis:100%;font-weight:600">Remove this product from your shop?</span><button class="btn sm red" data-act="prod-rm-yes" data-id="${esc(id)}">Yes, remove</button><button class="btn sm ghost" data-act="prod-rm-no">Keep it</button>`;
+}
+function prodRemove(btn) {
+  const id = btn.dataset.id; if (!okId(id)) return;
+  return busy(btn, async () => {
+    if (await safe(() => http("DELETE", `/me/shop/products/${encodeURIComponent(id)}`), "remove") === undefined) return;
+    MY.items = MY.items.filter(x => x.id !== id); drawMyProducts(); toast("Product removed.");
+  });
+}
+// Open or edit the shop. Choosing on the map leaves this sheet, so the draft (st) is kept and the form reopens.
+function shopFormSheet(draft) {
+  const s = MY.shop;
+  const st = draft || { edit: !!s, name: s?.name || "", category: s?.category || "", about: s?.about || "", address: s?.address || "", hours: s?.hours || "",
+    area: s?.area || "", lat: s ? s.lat : null, lng: s ? s.lng : null, logo: s?.logo || "", logoUrl: "", logoBusy: false, logoSeq: 0, isOpen: s ? s.isOpen !== false : true, done: false };
+  let away = false, sel = 0;
+  showSheet(`<div class="sh-head" style="--k:var(--sell)"><div class="mid"><h3>${st.edit ? "Edit shop" : "Open your shop"}</h3><p>Customers within 3 km can find your shop.</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <form class="sh-body" id="shopForm" style="--k:var(--sell)" novalidate>
+      <label class="field"><span>SHOP NAME</span><input id="sfName" maxlength="60" value="${esc(st.name)}" placeholder="e.g. Sharma General Store"></label>
+      <label class="field"><span>WHAT DO YOU SELL</span><select id="sfCat"><option value="">Choose</option>${SHOP_CATS.map(c => `<option value="${c.id}" ${st.category === c.id ? "selected" : ""}>${c.e} ${esc(c.label)}</option>`).join("")}</select></label>
+      <label class="field"><span>ABOUT (OPTIONAL)</span><textarea id="sfAbout" maxlength="300" rows="3" placeholder="Home delivery, brands you keep, anything special…">${esc(st.about)}</textarea></label>
+      <label class="field"><span>SHOP ADDRESS</span><input id="sfAddr" maxlength="200" value="${esc(st.address)}" placeholder="Shop 4, Main Market, Sector 15"></label>
+      <div class="field"><span id="sfLocLbl">SHOP LOCATION</span>
+        <button type="button" class="gps-btn" id="sfGps">${ic("pin")} Use my current location</button>
+        <div class="combo"><input id="sfPlace" maxlength="60" aria-labelledby="sfLocLbl" placeholder="Or search the market, street or landmark"></div>
+        <button type="button" class="btn sm ghost" id="sfMap" style="align-self:flex-start">🗺️ Choose on map</button>
+        <div class="gps-st" id="sfLocSt"></div></div>
+      <label class="field"><span>OPENING HOURS</span><input id="sfHours" maxlength="60" value="${esc(st.hours)}" placeholder="8 am – 10 pm"></label>
+      <div class="field"><span>LOGO (OPTIONAL)</span><div class="ph-row" id="sfLogo"></div>
+        <label class="btn ghost full ph-add" id="sfLogoBtn">📷 Add logo<input type="file" id="sfLogoIn" accept="image/*" hidden></label></div>
+      <label class="sw-l"><input type="checkbox" class="sw" id="sfOpen" ${st.isOpen ? "checked" : ""}> Open now</label>
+      <button class="btn full k" type="submit">${st.edit ? "Save shop" : "Open my shop"}</button>
+    </form>`, () => {
+      ++sel; if (away) return;
+      if (st.logoUrl) { URL.revokeObjectURL(st.logoUrl); st.logoUrl = ""; }
+      if (st.edit || st.done) myShopSheet();
+    });
+  const readForm = () => { if (!$("#shopForm")) return; st.name = $("#sfName").value; st.category = $("#sfCat").value; st.about = $("#sfAbout").value; st.address = $("#sfAddr").value; st.hours = $("#sfHours").value; st.isOpen = $("#sfOpen").checked; };
+  const showLoc = () => { const el = $("#sfLocSt"); if (!el) return;
+    el.innerHTML = okLat(st.lat) && okLng(st.lng) ? `<span>📍 <b>${esc(st.area || "Location set")}</b>${haveLoc() ? ` · ${fmtKm(km(S.me.lat, S.me.lng, st.lat, st.lng))} from your area` : ""}</span>` : `<span>Not set yet</span>`; };
+  const setLoc = (lat, lng, label, full) => {
+    st.lat = Math.round(lat * 1e5) / 1e5; st.lng = Math.round(lng * 1e5) / 1e5; st.area = str(label, 80) || areaFallback;
+    const a = $("#sfAddr"); if (a && !a.value.trim() && full) a.value = str(full, 200);
+    showLoc();
+  };
+  const drawLogo = () => { const el = $("#sfLogo"); if (!el) return;
+    const src = st.logoUrl || (okUpload(st.logo) ? "/v1/uploads/" + st.logo : "");
+    el.innerHTML = src || st.logoBusy ? `<div class="th">${src ? `<img src="${esc(src)}" alt="">` : ""}${st.logoBusy ? "<span>Uploading…</span>" : ""}<button type="button" data-rm-logo aria-label="Remove logo">×</button></div>` : "";
+    $("#sfLogoBtn").hidden = !!(src || st.logoBusy); };
+  showLoc(); drawLogo();
+  $("#sfGps").addEventListener("click", e => busy(e.currentTarget, async () => {
+    const my = ++sel;
+    try {
+      $("#sfLocSt").innerHTML = "<span>Finding you…</span>";
+      const g = await getGPS(), place = await geoReverse(g.lat, g.lng);
+      if (my !== sel) return;
+      setLoc(g.lat, g.lng, place?.label, place?.full); $("#sfPlace").value = "";
+    } catch (err) { if (my === sel) { showLoc(); toast(err.message); } }
+  }));
+  attachCombo($("#sfPlace"), { near: () => okLat(st.lat) && okLng(st.lng) ? { lat: st.lat, lng: st.lng } : haveLoc() ? { lat: S.me.lat, lng: S.me.lng } : null,
+    onPick: it => { ++sel; setLoc(it.lat, it.lng, it.label || it.n, it.full || [it.n, it.t].filter(Boolean).join(", ")); $("#sfPlace").value = it.n; } });
+  $("#sfMap").addEventListener("click", () => {
+    readForm(); away = true;
+    pinPicker({ title: "Pin your shop", start: okLat(st.lat) && okLng(st.lng) ? { lat: st.lat, lng: st.lng } : null, maxKm: 60 }, async res => {
+      const place = await geoReverse(res.lat, res.lng);
+      st.lat = res.lat; st.lng = res.lng; st.area = str(place?.label, 80) || st.area || areaFallback;
+      if (!st.address.trim() && res.full) st.address = str(res.full, 200);
+      shopFormSheet(st);
+    }, () => shopFormSheet(st));
+  });
+  $("#shopForm").addEventListener("click", e => {
+    if (!e.target.closest("[data-rm-logo]")) return;
+    st.logoSeq++; st.logo = ""; st.logoBusy = false; if (st.logoUrl) URL.revokeObjectURL(st.logoUrl); st.logoUrl = ""; drawLogo();
+  });
+  $("#sfLogoIn").addEventListener("change", async e => {
+    const file = e.target.files[0]; e.target.value = ""; if (!file) return;
+    const my = ++st.logoSeq; st.logoBusy = true; drawLogo();
+    try {
+      const blob = await shrinkImage(file, 512, 0.85);
+      if (my !== st.logoSeq) return;
+      if (st.logoUrl) URL.revokeObjectURL(st.logoUrl);
+      st.logoUrl = URL.createObjectURL(blob); drawLogo();
+      const r = await uploadFile(blob, "photo");
+      if (my !== st.logoSeq) return;
+      st.logo = r.id;
+    } catch (err) {
+      if (my !== st.logoSeq) return;
+      if (st.logoUrl) URL.revokeObjectURL(st.logoUrl); st.logoUrl = "";
+      toast(err.serverMessage || MESSAGES[err.code] || "The logo didn't upload. Try another photo.");
+    }
+    st.logoBusy = false; drawLogo();
+  });
+  $("#shopForm").addEventListener("submit", e => {
+    e.preventDefault(); readForm();
+    if (st.logoBusy) return toast("Wait a moment, the logo is still uploading.");
+    const body = { name: str(st.name, 60), category: st.category, about: str(st.about, 300), address: str(st.address, 200), area: str(st.area, 80), hours: str(st.hours, 60),
+      logo: okUpload(st.logo) ? st.logo : "", lat: st.lat, lng: st.lng, isOpen: st.isOpen };
+    const bad = shopFormError(body); if (bad) return toast(bad);
+    busy($("#shopForm button[type=submit]"), async () => {
+      const r = await safe(() => http("PUT", "/me/shop", body), "shop"); if (r === undefined) return;
+      MY.shop = r.shop && okId(r.shop.id) ? r.shop : MY.shop; st.done = true;
+      toast(st.edit ? "Shop saved." : "Your shop is open! Now add your first product.");
+      closeSheet();
+    });
+  });
+}
+function productFormSheet(item) {
+  const ed = item && okId(item.id) ? item : null, shopCatId = MY.shop?.category || "";
+  const st = { photos: ed ? (Array.isArray(ed.photos) ? ed.photos : []).filter(okUpload).map(id => ({ id, url: "/v1/uploads/" + id, remote: true })) : [] };
+  const v = x => esc(x ?? "");
+  showSheet(`<div class="sh-head" style="--k:var(--sell)"><div class="mid"><h3>${ed ? "Edit product" : "Add product"}</h3><p>${esc(MY.shop?.name || "Your shop")}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <form class="sh-body" id="pfForm" style="--k:var(--sell)" novalidate>
+      <div class="field"><span>PHOTOS (1 TO 6) · TAP ONE TO MAKE IT THE COVER</span><div class="ph-row" id="pfPhotos"></div>
+        <label class="btn ghost full ph-add" id="pfPhotoBtn">📷 Add photos<input type="file" id="pfPhotoIn" accept="image/*" multiple hidden></label>
+        <small class="muted">A clear photo of the real product sells best.</small></div>
+      <label class="field"><span>NAME</span><input id="pfName" maxlength="80" value="${v(ed?.name)}" placeholder="Aashirvaad Atta"></label>
+      <div class="row"><label class="field"><span>BRAND (OPTIONAL)</span><input id="pfBrand" maxlength="40" value="${v(ed?.brand)}" placeholder="Aashirvaad"></label>
+        <label class="field"><span>UNIT / SIZE</span><input id="pfUnit" maxlength="24" value="${v(ed?.unit)}" placeholder="1 kg, 500 ml"></label></div>
+      <label class="field"><span>CATEGORY</span><select id="pfCat"><option value="">Choose</option>${SHOP_CATS.map(c => `<option value="${c.id}" ${(ed ? ed.category : shopCatId) === c.id ? "selected" : ""}>${c.e} ${esc(c.label)}</option>`).join("")}</select></label>
+      <div class="row"><label class="field"><span>PRICE (₹)</span><input id="pfPrice" type="number" inputmode="numeric" min="1" max="500000" step="1" value="${v(ed?.price)}" placeholder="250"></label>
+        <label class="field"><span>MRP ₹ (OPTIONAL)</span><input id="pfMrp" type="number" inputmode="numeric" min="1" max="500000" step="1" value="${v(ed?.mrp)}" placeholder="280"></label></div>
+      <label class="field"><span>STOCK (OPTIONAL)</span><input id="pfStock" type="number" inputmode="numeric" min="0" max="100000" step="1" value="${Number.isInteger(ed?.stock) ? ed.stock : ""}" placeholder="How many you have">
+        <small class="muted">Leave empty if you don't keep count.</small></label>
+      <label class="field"><span>DETAILS (OPTIONAL)</span><textarea id="pfDetails" maxlength="600" rows="3" placeholder="Pack size, flavour, warranty, expiry…">${v(ed?.details)}</textarea></label>
+      <label class="sw-l"><input type="checkbox" class="sw" id="pfIn" ${!ed || ed.switch !== false ? "checked" : ""}> In stock</label>
+      <button class="btn full k" type="submit">${ed ? "Save changes" : "Add product"}</button>
+    </form>`, () => { st.photos.forEach(ph => { if (!ph.remote && ph.url) URL.revokeObjectURL(ph.url); }); myShopSheet(); });
+  const f = $("#pfForm");
+  const drawPhotos = () => { const el = $("#pfPhotos"); if (!el) return;
+    el.innerHTML = st.photos.map((ph, i) => `<div class="th ${i === 0 && ph.id ? "cover" : ""}" ${ph.id ? `data-cover="${i}" role="button" tabindex="0" aria-label="Make photo ${i + 1} the cover"` : ""}>${ph.url ? `<img src="${esc(ph.url)}" alt="">` : ""}${ph.id ? "" : "<span>Uploading…</span>"}<button type="button" data-rm-photo="${i}" aria-label="Remove photo ${i + 1}">×</button></div>`).join("");
+    $("#pfPhotoBtn").hidden = st.photos.length >= 6; };
+  f.addEventListener("click", e => {
+    const rp = e.target.closest("[data-rm-photo]"); if (rp) { const ph = st.photos.splice(+rp.dataset.rmPhoto, 1)[0]; if (ph && !ph.remote && ph.url) URL.revokeObjectURL(ph.url); return drawPhotos(); }
+    const cv = e.target.closest("[data-cover]"); if (cv) { const i = +cv.dataset.cover; if (i > 0) { st.photos.unshift(...st.photos.splice(i, 1)); drawPhotos(); toast("Cover photo changed"); } }
+  });
+  $("#pfPhotoIn").addEventListener("change", async e => {
+    const files = [...e.target.files].slice(0, 6 - st.photos.length); e.target.value = "";
+    await Promise.all(files.map(async file => {
+      const ph = { id: null, url: "" }; st.photos.push(ph); drawPhotos();
+      try {
+        const big = await shrinkImage(file, 1080, 0.8);
+        ph.url = URL.createObjectURL(big); drawPhotos();
+        ph.id = (await uploadFile(big, "photo")).id;
+      } catch (err) {
+        const i = st.photos.indexOf(ph); if (i >= 0) st.photos.splice(i, 1); if (ph.url) URL.revokeObjectURL(ph.url);
+        toast(err.serverMessage || MESSAGES[err.code] || "A photo didn't upload. Try another.");
+      }
+      drawPhotos();
+    }));
+  });
+  f.addEventListener("submit", e => {
+    e.preventDefault();
+    if (st.photos.some(ph => !ph.id)) return toast("Wait a moment, still uploading.");
+    const num = sel => { const x = $(sel).value.trim(); return x === "" ? null : Number(x); };
+    const body = { name: str($("#pfName").value, 80), brand: str($("#pfBrand").value, 40), unit: str($("#pfUnit").value, 24), category: $("#pfCat").value,
+      price: num("#pfPrice"), mrp: num("#pfMrp"), stock: num("#pfStock"), details: str($("#pfDetails").value, 600), inStock: $("#pfIn").checked, photos: st.photos.map(ph => ph.id) };
+    const bad = productFormError(body); if (bad) return toast(bad);
+    if (body.mrp === null) body.mrp = 0;
+    busy(f.querySelector("button[type=submit]"), async () => {
+      const r = await safe(() => ed ? http("PUT", `/me/shop/products/${encodeURIComponent(ed.id)}`, body) : http("POST", "/me/shop/products", body), "product");
+      if (r === undefined) return;
+      toast(ed ? "Product saved." : `Added “${body.name}” to your shop.`);
+      closeSheet();
+    });
+  });
+  drawPhotos();
+}
+
 // ---------- food friend: offers, live tracking, ratings ----------
 const curStage = p => (p.track && p.track.length ? p.track[p.track.length - 1].s : "accepted");
 const stageOf = id => STAGES[Math.max(0, STAGE_IDS.indexOf(id))];
@@ -3506,6 +4097,7 @@ function accountSheet() {
     <div class="sh-body"><div class="menu">
       <button data-act="history"><span>🧾</span><span class="mid">Order history<small>Bills for every order you made or delivered</small></span>${due ? `<span class="red-t num">₹${due} due</span>` : ""}</button>
       <button data-act="earnings"><span>💰</span><span class="mid">Your earnings<small>What you earned helping neighbors</small></span></button>
+      ${shopMenuHTML()}
       <button data-act="help"><span>❓</span><span class="mid">Help & contact<small>Questions, problems, write to us</small></span></button>
       <button data-go="about"><span>🏡</span><span class="mid">About NeighborDoor<small>What we do, how it works, our vision</small></span></button>
       <button data-go="careers"><span>🚀</span><span class="mid">Careers<small>Work with us</small></span></button>
@@ -3516,6 +4108,11 @@ function accountSheet() {
       <button data-act="change-pin"><span>🔢</span><span class="mid">${S.me.pinSet ? "Change PIN" : "Create a PIN"}<small>Asked every time you log in</small></span></button>
       <button data-act="logout"><span>↩️</span><span class="mid">Log out<small>Switch to another account</small></span></button>
     </div></div>`);
+  // "Sell on NeighborDoor" becomes "My shop" once we know the account has a shop
+  http("GET", "/me/shop").then(r => {
+    MY.shop = r.shop && typeof r.shop === "object" && okId(r.shop.id) ? r.shop : null;
+    const b = $("#acShop"); if (b) b.outerHTML = shopMenuHTML();
+  }, () => {});
 }
 async function historySheet() {
   showSheet(`<div class="sh-head"><div class="mid"><h3>Order history</h3><p>Every order you made or delivered</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
@@ -5331,6 +5928,30 @@ document.addEventListener("click", e => {
   }
   if (act === "home-tab") { homeTab = a.dataset.t === "need" ? "need" : "offer"; homeCat = "all"; return refreshHome(); }
   if (act === "home-cat") { homeCat = a.dataset.k || "all"; return refreshHome(); }
+  if (act === "bz-feed" || act === "bz-home") { homeMode = act === "bz-feed" ? "feed" : "bazaar"; renderView(); window.scrollTo(0, 0); return; }
+  if (act === "bz-cat" || act === "bz-fcat") {
+    BZ.cat = isShopCat(a.dataset.c) ? a.dataset.c : "";
+    if (act === "bz-cat") { BZ.q = ""; const i = $("#bzQ"); if (i) i.value = ""; window.scrollTo(0, 0); }
+    return bzSearch(0);
+  }
+  if (act === "bz-back") return bzReset();
+  if (act === "bz-recent") { BZ.q = a.dataset.q || ""; const i = $("#bzQ"); if (i) i.value = BZ.q; rememberSearch(BZ.q); return bzSearch(0); }
+  if (act === "bz-recent-clear") { LS.set("recentSearches", []); return drawBazaar(); }
+  if (act === "bz-more") { if (!BZ.searching) bzSearch(BZ.page + 1); return; }
+  if (act === "bz-reload") return loadBazaar();
+  if (act === "bz-prod" || act === "bz-shop") {
+    if (BZ.q.trim() && a.closest("#bzResults")) rememberSearch(BZ.q);
+    return act === "bz-prod" ? bzProductSheet(a.dataset.id) : bzShopSheet(a.dataset.id);
+  }
+  if (act === "bz-photo") return lightbox(BZ.photos, Number(a.dataset.i) || 0);
+  if (act === "bz-shopcat") { BZ.shopCat = isShopCat(a.dataset.c) ? a.dataset.c : ""; return drawShopProducts(); }
+  if (act === "my-shop") return openMyShop(a);
+  if (act === "shop-edit") return shopFormSheet(null);
+  if (act === "prod-new") return productFormSheet(null);
+  if (act === "prod-edit") { const it = MY.items.find(x => x.id === a.dataset.id); return it ? productFormSheet(it) : toast("This product was removed."); }
+  if (act === "prod-rm") return prodRemoveAsk(a.dataset.id);
+  if (act === "prod-rm-no") return drawMyProducts();
+  if (act === "prod-rm-yes") return prodRemove(a);
   if (act === "mk-tab") { if ($(".scrim")) closeSheet(); if (S.view !== "sell") { mktPicked = true; mktTab = a.dataset.t === "sell" ? "sell" : "buy"; return go("sell"); } return setMktTab(a.dataset.t); }
   if (act === "mk-cat") { mkCat = a.dataset.c || "all"; return refreshMarket(); }
   if (act === "mk") return mkSheet(pid);
@@ -5761,7 +6382,8 @@ async function boot() {
     const q = new URLSearchParams(location.search), o = q.get("open");
     if (o) { PUSH.pending = JSON.parse(o); history.replaceState(null, "", location.pathname + location.hash); }
   } catch {}
-  renderShell(); renderView(); authConfig();
+  renderShell(); renderView();
+  authConfig().then(() => { if (bazaarOn() && S.view === "home" && homeMode === "bazaar" && !$("#bzRoot")) renderView(); });
   await loadFeed();
   for (const event of ['pointerdown','keydown']) document.addEventListener(event, () => { if (S.view === 'admin' && adminOk()) PIN.expires = Date.now() + PIN_IDLE_MIN * 60000; }, {passive:true});
   setInterval(() => { if (S.view === 'admin' && PIN.unlocked && Date.now() >= PIN.expires) lockAdmin('Admin panel locked after inactivity'); }, 30000);

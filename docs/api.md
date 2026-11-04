@@ -191,6 +191,37 @@ The page `/crm` is served by the website. Its API needs a signed-in staff accoun
 
 Agent writes: 30 burst / 60 per min per agent. Every support change sends `{type: "support"}` over `/v1/ws` to the customer and to every staff member with `support_desk`; the desk refreshes on it. Safety tickets start with `priority: urgent`. The owner's `GET /admin/audit` now lists `crm.*` rows too, and every audit row carries `ip`. Ticket messages and `support_ticket_events` are append-only.
 
+## Bazaar: shops and products (phase 1, no buying yet)
+
+Any signed-in user can open **one shop** and list products. Customers see live shops (status `active`, owner not paused)
+within **3 km** of their point (`?lat&lng` when sent, else their current nearby area); when nothing is that close the
+answer widens to **5 km** with `wider: true`. `GET /auth/config` has `shopHome`: when `true` (env `SHOP_HOME=true`) the
+clients show the bazaar as the home page; sellers can list before that. Categories (shops and products):
+`grocery, fruits-veg, dairy-bakery, snacks-drinks, meat-fish, pharmacy, personal-care, home-kitchen, electronics, mobiles, fashion, stationery, pet, restaurant, other`.
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| GET | `/me/shop` | — | `{shop}` (null before opening). Shop: `{id, name, about, category, area, address, hours, logo, isOpen, status, verification, createdAt, lat, lng, products, live}`. `verification` is `unverified` for now. |
+| PUT | `/me/shop` | `{name (2–60), about (≤300), category, address (1–200), area?, hours? (≤60), logo? (own upload id), lat, lng, isOpen?}` | Opens or edits the account's shop; same shape as GET. Paused accounts 403. 10 burst / 10 per min. |
+| GET | `/me/shop/products` | — | `{items}` own products (not removed), newest first. Seller item = product card + `details, switch (seller on/off), status, stock`. |
+| POST | `/me/shop/products` | `{name (2–80), brand? (≤40), details? (≤600), category, unit? (≤24), price (₹1–5,00,000), mrp? (≥ price), stock? (0–1,00,000 or null = not tracked), inStock?, photos (1–6 own upload ids)}` | Seller item. 409 `no_shop` before opening a shop; 409 `too_many` past 2,000 products. 30 burst / 30 per min. |
+| PUT | `/me/shop/products/{id}` | same as POST | Replaces the product. Someone else's product is 404. |
+| POST | `/me/shop/products/{id}/stock` | `{inStock, stock?}` | Quick in/out-of-stock switch. |
+| DELETE | `/me/shop/products/{id}` | — | Removes it from the shop (`status = removed`; never hard-deleted). |
+| GET | `/bazaar?lat&lng` | — | `{radiusKm, wider, area, categories:[{id, count}], shops:[shop card + products], fresh:[product cards, newest 20]}`. Shops with no in-stock product are left out. 409 `no_location` without a point. |
+| GET | `/bazaar/search?q&cat&sort&page&lat&lng` | — | `{items:[product cards], shops:[shop cards whose name matches], more, page, radiusKm, wider}`. 40 per page, pages 0–50. After a page-0 answer with `wider: true`, send `wide=1` with later pages so they use 5 km too. `sort`: `relevance` (default), `price_low`, `price_high`, `nearest`, `new`. In-stock and open shops first. `q` ≤ 80 characters, 30 burst / 120 per min. |
+| GET | `/shops/{id}` | — | `{shop (+ distanceM), products, mine}`; a hidden/closed shop or a paused owner is 404 (except to the owner). |
+| GET | `/products/{id}` | — | Product card + `details, mine` and `shop`. |
+
+Product card: `{id, name, brand, category, unit, price, mrp (only when above price), inStock, photo, photos, updatedAt, shop}`.
+Shop card: `{id, name, category, area, logo, isOpen, verified, distanceM}`. Photos are public uploads (`/v1/uploads/{id}`).
+No phone numbers or exact addresses of customers appear anywhere in the bazaar.
+
+**Search:** each query word must match as a prefix of the name, brand, category or details (`aash` → Aashirvaad), or
+the name matches by trigram similarity (typos), or a Hinglish-normalised key matches (`aata`/`atta`, `doodh`/`dudh`,
+`paneer`/`panir`, `phone`/`fone`: long vowels shortened, ph→f, w→v, doubled letters once). Only letters and digits
+reach the query. Indexes: GIN full text, GIN trigram on name and the key, GiST on shop locations.
+
 ## Ready-food orders
 
 `POST /posts/{id}/order` accepts `{items: [{i, qty}], mode: "pickup"|"delivery", drop, note, requestId}`.
