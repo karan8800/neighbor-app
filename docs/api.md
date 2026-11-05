@@ -46,7 +46,7 @@ No provider credentials, GitHub account, app login or paid distribution service 
 |---|---|---|---|
 | POST | `/auth/otp` | `{phone}` | 10-digit Indian mobile. 30 s between codes, 5 per hour. In DEV_MODE the response has `devCode`. With `PHONE_SIGNUP=false`, only numbers of accounts that already have a PIN (and the owner/configured admins) get a code; any other number gets 403 `phone_signup_closed` "New accounts are made with Google. Tap Continue with Google to sign up." and no code is created. `/auth/verify` checks the same rule. |
 | POST | `/auth/verify` | `{phone, code}` | 5 wrong tries lock the code. Returns `{token, newUser}` and sets the cookie. |
-| GET | `/auth/config` | | `{googleClientId, phone, phoneSignup}`: which logins the screen offers. `phoneSignup: false` = phone login is only for existing accounts; the login screens then say "Phone login is for existing accounts. New here? Sign up with Google above." |
+| GET | `/auth/config` | | `{googleClientId, phone, phoneSignup, shopHome, orderDeliveryFee}`: which logins the screen offers, whether the bazaar is the home page, and the flat delivery fee in rupees. `phoneSignup: false` = phone login is only for existing accounts; the login screens then say "Phone login is for existing accounts. New here? Sign up with Google above." |
 | POST | `/auth/google` | `{credential, link}` | Google ID token from the Google button. Logs in or signs up; with `link: true` (logged in) adds Google to this account (409 `google_taken`). Every login logs out the account's other devices (they get 401 `signed_out_elsewhere`). |
 | POST | `/auth/pin` | `{ticket, pin}` | Step 2 of every login. `/auth/verify` and `/auth/google` return `{step: "pin" or "set_pin", ticket, canEmail, email}`; this creates or checks the PIN and returns `{token, newUser}`. Wrong: 400 `pin_wrong`; 5 wrong: 429 `pin_locked`. |
 | POST | `/auth/pin/forgot` | `{ticket}` | Emails a 6-digit code to the account. |
@@ -240,6 +240,48 @@ No phone numbers or exact addresses of customers appear anywhere in the bazaar.
 the name matches by trigram similarity (typos), or a Hinglish-normalised key matches (`aata`/`atta`, `doodh`/`dudh`,
 `paneer`/`panir`, `phone`/`fone`: long vowels shortened, ph→f, w→v, doubled letters once). Only letters and digits
 reach the query. Indexes: GIN full text, GIN trigram on name and the key, GiST on shop locations.
+
+## Bazaar orders (buying from a shop)
+
+One order = one shop. The cart lives on the client; the server re-prices and re-checks everything when the order is
+placed. Order ids look like `ND-100001`. Statuses: `placed → accepted → ready → out → delivered` (delivery) or
+`placed → accepted → ready → delivered` (pickup); `cancelled` (by the customer) or `rejected` (by the seller) end it.
+Realtime: every change sends `{type: "order", post: "ND-…"}` over `/v1/ws` to the customer and the shop owner.
+Push: the seller gets "🛒 New order ND-… · ₹…" (`data {type:"order", order, side:"shop"}`); the customer gets
+accepted / packed / on the way / delivered / rejected / payment received (`side:"customer"`).
+
+**Cart body** (quote and place): `{shop, items:[{product, qty 1–50}] (max 30 lines), fulfilment: delivery|pickup,
+payment: cash|upi, address (delivery: 5–200 chars), landmark? (≤80), lat, lng (delivery), note? (≤200)}`.
+
+Customer side (403 `switch_to_customer` on the shop side):
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| POST | `/orders/quote` | cart body | `{shop:{id, name, isOpen, live}, items:[product card + qty, available, lineTotal, problem?], subtotal, deliveryFee, appFee, total, ok}`. `problem`: `out_of_stock`, `only_N_left`, `removed`. `ok` is false when any line can't be bought or the shop is closed. 30 burst / 60 per min. |
+| POST | `/orders` | cart body | The order (customer view). Inside one transaction with the product rows locked: shop live and open, not the customer's own shop (409 `own_shop`), every line available (409 `cart_changed`), delivery point within 5 km of the shop (409 `too_far`), stock reserved. 409 `shop_closed` when the seller switched the shop off. 10 burst / 10 per min. |
+| GET | `/orders` | — | `{items}`: the customer's orders, newest first (100). |
+| GET | `/orders/{ND-…}` | — | Customer view. 404 for anyone else's order. |
+| POST | `/orders/{ND-…}/cancel` | `{reason?}` | Allowed while `placed`, or within 2 minutes of `accepted` (`canCancel`); 409 `too_late` after that, 409 `closed` when finished. Stock is restored; the seller is notified. |
+
+Customer view = order + `shop{id, name, logo, area, address}`, `address`, `landmark`, `otp` (4 digits, delivery orders
+while open: "Share this code when your order arrives"), `payTo` (the shop's UPI id, for unpaid UPI orders), `canCancel`.
+
+Shop side (403 `switch_to_shop` elsewhere):
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| GET | `/me/shop/orders?view=` | `view`: `new` (default, `placed`), `preparing` (`accepted`), `ready` (`ready`+`out`), `done` (closed), `all` | `{view, items:[seller view], counts:{new, preparing, ready, pending}, today:{orders, sales, pending}}` (India day; sales exclude cancelled/rejected). 409 `no_shop` without a shop. |
+| GET | `/me/shop/orders/{ND-…}` | — | Seller view. 404 for another shop's order. |
+| POST | `/me/shop/orders/{ND-…}` | `{action, reason?, otp?}` | `accept`, `ready`, `out` (delivery only), `delivered` (delivery orders need the customer's `otp`: 409 `otp_wrong`), `reject` (`reason` 3–200 chars; stock restored), `paid` (cash/UPI received). Only the actions in the order's `actions` list are allowed; others 409 `wrong_step`. 30 burst / 60 per min. |
+
+Seller view = order + `customer{name (first name only), area}`, `address`, `landmark`, `dropLat`, `dropLng`, `distanceM`
+(delivery), and `actions` (the buttons to show now). Never the customer's phone or OTP.
+
+Order shape (both views): `{id, status, fulfilment, open, subtotal, deliveryFee, appFee, total, payment{method, state,
+paidAt}, items:[{product, name, unit, photo, price, qty, lineTotal}], note, cancelReason, cancelledBy, createdAt,
+acceptedAt, readyAt, outAt, deliveredAt, closedAt, shop{…}}`. Item prices are snapshots taken when the order was placed.
+Delivery fee: `ORDER_DELIVERY_FEE` (default ₹20) for delivery, ₹0 for pickup; surge/distance pricing plugs in there later.
+Tables: `orders`, `order_items` (append-only), `order_events` (append-only history by trigger).
 
 ## Ready-food orders
 

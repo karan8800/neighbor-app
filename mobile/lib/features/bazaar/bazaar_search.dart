@@ -9,16 +9,19 @@ import '../../ui/widgets.dart';
 import 'bazaar_api.dart';
 import 'bazaar_models.dart';
 import 'bazaar_widgets.dart';
+import 'cart.dart';
+import 'cart_widgets.dart';
 
 const searchHint = 'Search for atta, milk, earphones…';
 const widerNote = 'No shops within 3 km — showing up to 5 km.';
 
 /// Search products in shops nearby (GET /bazaar/search): typed words, a category and a sort.
 class BazaarSearchScreen extends StatefulWidget {
-  const BazaarSearchScreen({super.key, this.query = '', this.cat = '', this.client, this.prefs, this.debounce = const Duration(milliseconds: 250)});
+  const BazaarSearchScreen({super.key, this.query = '', this.cat = '', this.client, this.prefs, this.cart, this.debounce = const Duration(milliseconds: 250)});
   final String query, cat;
   final BazaarClient? client;
   final Prefs? prefs;
+  final Cart? cart;
   final Duration debounce;
   @override
   State<BazaarSearchScreen> createState() => _BazaarSearchScreenState();
@@ -215,7 +218,7 @@ class _BazaarSearchScreenState extends State<BazaarSearchScreen> {
             if (r.shops.isNotEmpty) ...[
               const FieldLabel('Shops'),
               gap8,
-              ShopRow(shops: r.shops, client: widget.client, onOpen: (_) => _remember()),
+              ShopRow(shops: r.shops, client: widget.client, cart: widget.cart, onOpen: (_) => _remember()),
               gap16,
             ],
             if (_items.isEmpty && r.shops.isEmpty && !_loading)
@@ -224,7 +227,7 @@ class _BazaarSearchScreenState extends State<BazaarSearchScreen> {
                 title: q.isEmpty ? 'Nothing here yet.' : 'Nothing found for “$q”. Try another spelling.',
               )
             else if (_items.isNotEmpty) ...[
-              ProductGrid(products: _items, client: widget.client, onOpen: (_) => _remember()),
+              ProductGrid(products: _items, client: widget.client, cart: widget.cart, onOpen: (_) => _remember()),
               if (r.more) ...[
                 gap16,
                 Center(
@@ -238,6 +241,7 @@ class _BazaarSearchScreenState extends State<BazaarSearchScreen> {
             const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())),
         ],
       ),
+      bottomNavigationBar: CartBar(cart: widget.cart, client: widget.client),
     );
   }
 

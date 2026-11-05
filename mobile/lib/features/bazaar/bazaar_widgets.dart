@@ -5,16 +5,18 @@ import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import 'bazaar_api.dart';
 import 'bazaar_models.dart';
+import 'cart.dart';
+import 'cart_widgets.dart';
 import 'product_screen.dart';
 import 'shop_screen.dart';
 
 /// Opens a product page.
-Future<void> openProduct(BuildContext context, String id, {BazaarClient? client}) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ProductScreen(id: id, client: client)));
+Future<void> openProduct(BuildContext context, String id, {BazaarClient? client, Cart? cart}) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ProductScreen(id: id, client: client, cart: cart)));
 
 /// Opens a shop page.
-Future<void> openShop(BuildContext context, String id, {BazaarClient? client}) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ShopScreen(id: id, client: client)));
+Future<void> openShop(BuildContext context, String id, {BazaarClient? client, Cart? cart}) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ShopScreen(id: id, client: client, cart: cart)));
 
 /// The shop's logo, or its first letter in a coloured circle.
 class ShopLogo extends StatelessWidget {
@@ -54,13 +56,18 @@ class PriceLine extends StatelessWidget {
   }
 }
 
-/// One product in a grid: photo, name, unit, price, MRP and the shop's distance.
+/// One product in a grid: photo, name, unit, price, MRP, the shop's distance and the cart's
+/// "Add" / stepper.
 class ProductTile extends StatelessWidget {
-  const ProductTile({super.key, required this.product, this.showShop = true, this.onOpen, this.client});
+  const ProductTile({super.key, required this.product, this.showShop = true, this.onOpen, this.client, this.shop, this.cart});
   final ProductCard product;
   final bool showShop;
   final VoidCallback? onOpen;
   final BazaarClient? client;
+
+  /// The shop the product is sold by when the card doesn't say (the shop page).
+  final CartShop? shop;
+  final Cart? cart;
 
   @override
   Widget build(BuildContext context) {
@@ -77,7 +84,7 @@ class ProductTile extends StatelessWidget {
       child: InkWell(
         onTap: () {
           onOpen?.call();
-          openProduct(context, p.id, client: client);
+          openProduct(context, p.id, client: client, cart: cart);
         },
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           AspectRatio(
@@ -117,22 +124,27 @@ class ProductTile extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(shopLine, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontSize: 12)),
                 ),
+              const SizedBox(height: 8),
+              Align(alignment: Alignment.centerLeft, child: CartStepper(product: p, shop: this.shop, cart: cart)),
             ]),
           ),
         ]),
       ),
     );
+    // out of stock: the card is dimmed and its "Add" stays disabled
     return p.inStock ? card : Opacity(opacity: .62, child: card);
   }
 }
 
 /// Two products per row; each card takes its natural height (no overflow with big text).
 class ProductGrid extends StatelessWidget {
-  const ProductGrid({super.key, required this.products, this.showShop = true, this.onOpen, this.client});
+  const ProductGrid({super.key, required this.products, this.showShop = true, this.onOpen, this.client, this.shop, this.cart});
   final List<ProductCard> products;
   final bool showShop;
   final void Function(ProductCard p)? onOpen;
   final BazaarClient? client;
+  final CartShop? shop;
+  final Cart? cart;
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (ctx, box) {
@@ -142,7 +154,7 @@ class ProductGrid extends StatelessWidget {
         for (final p in products)
           SizedBox(
             width: w,
-            child: ProductTile(key: ValueKey(p.id), product: p, showShop: showShop, client: client, onOpen: onOpen == null ? null : () => onOpen!(p)),
+            child: ProductTile(key: ValueKey(p.id), product: p, showShop: showShop, client: client, shop: shop, cart: cart, onOpen: onOpen == null ? null : () => onOpen!(p)),
           ),
       ]);
     });
@@ -151,11 +163,12 @@ class ProductGrid extends StatelessWidget {
 
 /// A shop in the "Shops near you" row.
 class ShopChip extends StatelessWidget {
-  const ShopChip({super.key, required this.shop, this.width = 132, this.onOpen, this.client});
+  const ShopChip({super.key, required this.shop, this.width = 132, this.onOpen, this.client, this.cart});
   final ShopCard shop;
   final double width;
   final VoidCallback? onOpen;
   final BazaarClient? client;
+  final Cart? cart;
   @override
   Widget build(BuildContext context) {
     final c = context.c;
@@ -168,7 +181,7 @@ class ShopChip extends StatelessWidget {
         child: InkWell(
           onTap: () {
             onOpen?.call();
-            openShop(context, s.id, client: client);
+            openShop(context, s.id, client: client, cart: cart);
           },
           child: Padding(
             padding: const EdgeInsets.all(10),
@@ -193,10 +206,11 @@ class ShopChip extends StatelessWidget {
 
 /// A horizontal row of shops.
 class ShopRow extends StatelessWidget {
-  const ShopRow({super.key, required this.shops, this.onOpen, this.client});
+  const ShopRow({super.key, required this.shops, this.onOpen, this.client, this.cart});
   final List<ShopCard> shops;
   final void Function(ShopCard s)? onOpen;
   final BazaarClient? client;
+  final Cart? cart;
   @override
   Widget build(BuildContext context) {
     // tall enough for the text at 1.3x font scale
@@ -207,7 +221,7 @@ class ShopRow extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         itemCount: shops.length,
         separatorBuilder: (_, _) => gap8,
-        itemBuilder: (ctx, i) => ShopChip(shop: shops[i], client: client, onOpen: onOpen == null ? null : () => onOpen!(shops[i])),
+        itemBuilder: (ctx, i) => ShopChip(shop: shops[i], client: client, cart: cart, onOpen: onOpen == null ? null : () => onOpen!(shops[i])),
       ),
     );
   }

@@ -916,8 +916,13 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .hub-seg{grid-template-columns:repeat(4,minmax(0,1fr));margin:2px 0 0}
 .hub-seg button{font-size:.84rem;padding:9px 2px}
 .hub-seg .num{color:var(--sell)}
-.hub-order{display:flex;align-items:center;gap:12px;padding:12px 14px}
-.hub-order .mid{flex:1;min-width:0;display:flex;flex-direction:column}
+.hub-order{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;padding:12px 14px;text-align:left;color:var(--ink)}
+.ho-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ho-top b{font-family:var(--display);font-size:1.05rem}
+.ho-items{font-size:.9rem;overflow-wrap:anywhere}
+.ho-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px}
+.ho-foot b{font-size:1.05rem;white-space:nowrap}
+.ho-acts{flex-direction:column}
 .hub-shop{padding:14px;display:flex;flex-direction:column;gap:12px}
 .hub-shop-top{display:flex;align-items:center;gap:12px}
 .hub-shop-top .mid{min-width:0}
@@ -928,6 +933,74 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .hub-dl dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .hub-dl dd small{display:block}
 .hub .notice{margin-top:0;border-left-color:var(--sell)}
+/* cart (one shop at a time) and bazaar orders */
+.bz-c .mk-bd{padding-bottom:4px}
+.mk-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 10px 10px}
+.cart-ctl{flex:none}
+.cart-add{padding:6px 14px;border-radius:10px;border:1.5px solid var(--sell);background:color-mix(in srgb,var(--sell) 10%,var(--surface));color:var(--sell);font-weight:800;font-size:.82rem;letter-spacing:.03em;text-transform:uppercase}
+.cart-step{gap:0;border-radius:10px;background:var(--sell);color:var(--surface)}
+.cart-step button{width:30px;height:30px;border:0;background:transparent;color:var(--surface);border-radius:10px;font-size:1.05rem}
+.cart-step b{min-width:22px;color:var(--surface);font-size:.95rem}
+.cart-ctl.big{display:flex;align-items:center;gap:10px}
+.cart-ctl.big .cart-step{padding:2px}
+.cart-ctl.big .cart-step button{width:42px;height:42px;font-size:1.3rem}
+.cart-ctl.big .cart-step b{min-width:28px;font-size:1.05rem}
+.cart-ctl.big .btn{flex:1}
+.cart-bar{position:fixed;left:12px;right:12px;bottom:calc(74px + env(safe-area-inset-bottom,0px));z-index:7;max-width:536px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:10px 14px;border:0;border-radius:14px;background:var(--sell);color:var(--surface);box-shadow:0 6px 18px rgba(0,0,0,.28);text-align:left}
+.cart-bar .mid{flex:1;min-width:0;display:flex;flex-direction:column}
+.cart-bar b{font-size:1rem}
+.cart-bar small{opacity:.88;font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cart-bar .go{font-weight:800;white-space:nowrap}
+.cart-on .app{padding-bottom:180px}
+.cart-ask{position:fixed;left:12px;right:12px;bottom:calc(74px + env(safe-area-inset-bottom,0px));z-index:25;max-width:536px;margin:0 auto;padding:14px;border-radius:14px;background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.28);display:flex;flex-direction:column;gap:10px}
+.cart-lines{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.cart-line{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)}
+.cart-line:last-child{border-bottom:0}
+.cart-line>img,.cart-line>.noimg{width:48px;height:48px;border-radius:8px;object-fit:cover;background:var(--sunk);display:grid;place-items:center;font-size:1.4rem}
+.cart-line .mid{min-width:0;display:flex;flex-direction:column;gap:1px}
+.cart-line .mid b{font-size:.95rem;line-height:1.25;overflow-wrap:anywhere}
+.cart-line .mid small{font-size:.8rem}
+.cart-line .right{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.cart-line.bad>img{filter:grayscale(1);opacity:.55}
+.cart-prob{color:var(--food);font-weight:700;font-size:.82rem}
+.cart-rm{background:none;border:0;color:var(--muted);font-size:.8rem;text-decoration:underline;padding:0;text-align:left;align-self:flex-start}
+.pick-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pick-row label{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;font-weight:700;min-width:0;cursor:pointer}
+.pick-row input{width:20px;height:20px;flex:none;margin:0;accent-color:var(--sell)}
+.pick-row span{display:flex;flex-direction:column;min-width:0;line-height:1.2}
+.pick-row small{font-weight:600;font-size:.78rem;color:var(--muted)}
+.pick-row label:has(input:checked){border-color:var(--sell);background:color-mix(in srgb,var(--sell) 8%,var(--surface))}
+.ord-steps{list-style:none;margin:4px 0 0;padding:0;display:grid;grid-template-columns:repeat(var(--n,5),minmax(0,1fr))}
+.ord-steps li{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;font-size:.72rem;color:var(--muted);line-height:1.15;min-width:0}
+.ord-steps li i{width:14px;height:14px;border-radius:50%;background:var(--sunk);border:2px solid var(--line);z-index:1}
+.ord-steps li::before{content:"";position:absolute;top:6px;left:-50%;right:50%;height:2px;background:var(--line)}
+.ord-steps li:first-child::before{display:none}
+.ord-steps li.done i,.ord-steps li.now i{background:var(--sell);border-color:var(--sell)}
+.ord-steps li.done::before,.ord-steps li.now::before{background:var(--sell)}
+.ord-steps li.done{color:var(--ink)}
+.ord-steps li.now{color:var(--ink);font-weight:800}
+.ord-steps li.now i{box-shadow:0 0 0 4px color-mix(in srgb,var(--sell) 25%,transparent)}
+.ord-otp{display:flex;flex-direction:column;align-items:center;gap:4px;padding:14px;border-radius:14px;border:2px dashed var(--sell);background:color-mix(in srgb,var(--sell) 10%,var(--surface));text-align:center}
+.ord-otp b{font-family:var(--display);font-size:2.2rem;letter-spacing:.25em;line-height:1;color:var(--sell)}
+.ord-otp small{font-weight:700;font-size:.85rem}
+.ord-end{padding:12px 14px;border-radius:12px;background:var(--sunk)}
+.ord-end.bad{background:color-mix(in srgb,var(--food) 10%,var(--surface));color:var(--food)}
+.ord-end p{color:var(--ink);margin-top:4px;font-size:.92rem;overflow-wrap:anywhere}
+.ord-addr{padding:10px 12px;border-radius:12px;border:1px solid var(--line);display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.ord-addr b{font-size:.85rem}
+.ord-addr small{color:var(--muted)}
+.ord-ask{display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:12px;border:1.5px solid var(--line);background:var(--sunk)}
+.ord-otp-in{font-family:var(--display);font-size:1.6rem;letter-spacing:.3em;text-align:center}
+.ord-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;padding:12px;text-align:left;color:var(--ink)}
+.ord-row .mid{min-width:0;display:flex;flex-direction:column}
+.ord-row .mid b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ord-row .mid small{color:var(--muted);font-size:.82rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ord-row>small{color:var(--muted);font-size:.78rem;white-space:nowrap}
+.ord-row .pill{white-space:nowrap;font-size:.74rem}
+.ord-log{border-left-color:var(--line)}
+.ord-log li::before{background:var(--sell)}
+.bill-row .l small{display:block;color:var(--muted);font-size:.8rem}
+.sh-body .ord-lines .bill-row .l{color:var(--ink)}
 </style>
 </head>
 <body>
@@ -943,6 +1016,7 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 </div>
 <nav class="nav" aria-label="Sections"><div class="in" id="nav"></div></nav>
 <div id="sheetRoot"></div>
+<div id="cartBar"></div><div id="cartAsk"></div>
 <div id="toastRoot"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
@@ -1593,6 +1667,7 @@ function connectWS() {
     if (ev && ev.type === "signed_out") { wsStop = true; return showLogin(SIGNED_OUT_MSG); }
     if (ev && ev.type === "message") msgListeners.forEach(fn => { try { fn(ev); } catch {} });
     if (ev && ev.type === "support") { if (SUP.open) loadSupport(); return; }
+    if (ev && ev.type === "order") { onOrderEvent(ev.post); return; } // a bazaar order changed (customer app or Seller Hub)
     if (ev && ev.type === "ride" && !hubOn()) { toast("🛵 A neighbor just shared a trip going your way. Open Bike → Segmented ride."); if (S.view === "bike") loadRides(); }
     scheduleFeed();
     if (S.view === "admin") scheduleAdmin();
@@ -1695,6 +1770,7 @@ function renderView() {
   const v = S.view, el = $("#view");
   if (hubOn()) { // business side: only the Seller Hub
     $(".app")?.classList.remove("admin-wide");
+    drawCartBar(); $("#cartAsk").innerHTML = "";
     el.innerHTML = hubHTML(); bindHub(); hubPaint(true); renderShell();
     if (!HUB.loaded) hubLoad();
     return;
@@ -1716,6 +1792,7 @@ function renderView() {
   if (v === "sell") bindMarket();
   if (S.view === "home" && $("#bzRoot")) bindBazaar();
   refresh();
+  drawCartBar(); // the sticky cart bar lives on the bazaar home only
 }
 
 // ---------- home ----------
@@ -3222,14 +3299,16 @@ function bzLogo(s) {
   const first = [...str(s?.name, 60)][0] || "?";
   return `<span class="bz-logo" aria-hidden="true">${okUpload(s?.logo) ? `<img src="/v1/uploads/${esc(s.logo)}" alt="" loading="lazy">` : esc(first.toUpperCase())}</span>`;
 }
-function bzCard(p) {
+// A product card. The photo and name open the product; the price row holds Add / + − for the cart.
+// `shopFor` is the shop the card belongs to when the card itself doesn't say (the shop page).
+function bzCard(p, shopFor) {
   if (!p || !okId(p.id)) return "";
   const out = p.inStock !== true, off = discountPct(p.price, p.mrp), s = p.shop || null;
   const meta = s ? [str(s.name, 60), fmtDist(s.distanceM)].filter(Boolean).join(" · ") : "";
-  return `<article class="mkc card${out ? " bz-out" : ""}"><button class="mk-open" data-act="bz-prod" data-id="${esc(p.id)}" aria-label="${esc(p.name)}, ${bzMoney(p.price)}${out ? ", out of stock" : ""}">
+  return `<article class="mkc bz-c card${out ? " bz-out" : ""}"><button class="mk-open" data-act="bz-prod" data-id="${esc(p.id)}" aria-label="${esc(p.name)}, ${bzMoney(p.price)}${out ? ", out of stock" : ""}">
     <div class="mk-ph">${okUpload(p.photo) ? `<img src="/v1/uploads/${esc(p.photo)}" alt="" loading="lazy">` : `<span class="mk-noimg">${shopCat(p.category).e}</span>`}${off && !out ? `<span class="drop-tag">${off}% off</span>` : ""}${out ? `<span class="bz-oos">Out of stock</span>` : ""}</div>
-    <div class="mk-bd"><span class="mk-pr num">${bzMoney(p.price)}${off ? ` <s>${bzMoney(p.mrp)}</s>` : ""}</span><span class="t">${esc(p.name)}</span>${p.unit ? `<span class="s">${esc(p.unit)}</span>` : ""}${meta ? `<span class="s">${esc(meta)}</span>` : ""}</div>
-  </button></article>`;
+    <div class="mk-bd"><span class="t">${esc(p.name)}</span>${p.unit ? `<span class="s">${esc(p.unit)}</span>` : ""}${meta ? `<span class="s">${esc(meta)}</span>` : ""}</div>
+  </button><div class="mk-foot"><span class="mk-pr num">${bzMoney(p.price)}${off ? ` <s>${bzMoney(p.mrp)}</s>` : ""}</span>${cartCtl(p, shopFor || s)}</div></article>`;
 }
 function bzShopCard(s) {
   if (!s || !okId(s.id)) return "";
@@ -3240,6 +3319,7 @@ function bazaarHTML() {
   return `<div id="bzRoot">
   <div class="bz-search"><label class="mk-search">${ic("search")}<input id="bzQ" type="search" maxlength="80" enterkeyhint="search" autocomplete="off" placeholder="Search for atta, milk, earphones…" aria-label="Search shops and products near you" value="${esc(BZ.q)}"></label></div>
   <div id="notice"></div><div id="pushSlot"></div><div id="earnSlot"></div><div id="confirmSlot"></div>
+  <div id="bzOrders"></div>
   <div id="bzRecent"></div>
   <div id="bzResults" hidden></div>
   <div id="bzMain"></div>
@@ -3277,6 +3357,7 @@ function drawBazaar() {
   const r = on ? [] : recentSearches();
   rec.innerHTML = r.length ? `<div class="chips" role="group" aria-label="Recent searches">${r.map(t => `<button class="chip" data-act="bz-recent" data-q="${esc(t)}">🕘 ${esc(t)}</button>`).join("")}<button class="chip" data-act="bz-recent-clear" aria-label="Clear recent searches">Clear</button></div>` : "";
   if (on) drawBzResults(); else drawBzMain();
+  drawBzOrders();
 }
 function drawBzMain() {
   const el = $("#bzMain"); if (!el) return;
@@ -3320,6 +3401,7 @@ function bazaarSync() {
   if (S.mode !== "live" || !$("#bzRoot")) return;
   if (!BZ.loading && ((!BZ.data && !BZ.err) || BZ.key !== bzKey() || Date.now() - BZ.at > 300000)) loadBazaar();
   if (bzSearching() && !BZ.searching && BZ.skey !== bzKey()) bzSearch(0);
+  if (Date.now() - ORD.at > (ORD.list ? 120000 : 30000)) loadMyOrders(); // "Your orders" on the bazaar home
 }
 async function loadBazaar() {
   if (S.mode !== "live" || !$("#bzRoot")) return;
@@ -3390,7 +3472,7 @@ async function bzProductSheet(id) {
       <div class="meta">${p.brand ? `<span class="pill">${esc(p.brand)}</span>` : ""}${p.unit ? `<span class="pill">${esc(p.unit)}</span>` : ""}<span class="pill ${out ? "bad" : "ok"}">${out ? "Out of stock" : "In stock"}</span></div>
       ${p.details ? `<p class="mk-desc">${esc(p.details)}</p>` : ""}
       ${s ? `<button class="mk-seller" data-act="bz-shop" data-id="${esc(s.id)}">${bzLogo(s)}<span><b>${esc(s.name)}</b><small>${esc(shopLine)}</small><small>See everything in this shop →</small></span></button>` : ""}
-      <div class="order-bar">${p.mine === true ? `<button class="btn full ghost" data-act="my-shop">Manage it in your seller account</button>` : `<button class="btn full" disabled>Buying opens soon</button>`}</div>
+      <div class="order-bar">${p.mine === true ? `<button class="btn full ghost" data-act="my-shop">Manage it in your seller account</button>` : out ? `<button class="btn full" disabled>Out of stock</button>` : s ? cartCtl(p, s, true) : ""}</div>
     </div>`);
   const g = $("#bzGal"), dots = $("#bzDots");
   if (g && dots) g.addEventListener("scroll", () => { const i = Math.round(g.scrollLeft / Math.max(1, g.clientWidth)); dots.querySelectorAll("i").forEach((d, j) => d.classList.toggle("on", j === i)); }, { passive: true });
@@ -3424,7 +3506,460 @@ function drawShopProducts() {
     chipsEl.innerHTML = `<button class="chip" data-act="bz-shopcat" data-c="" aria-pressed="${!BZ.shopCat}">All <span class="num">${st.items.length}</span></button>${cats.map(c => `<button class="chip" data-act="bz-shopcat" data-c="${c.id}" aria-pressed="${BZ.shopCat === c.id}">${c.e} ${esc(c.label)} <span class="num">${counts[c.id]}</span></button>`).join("")}`;
   }
   const list = st.items.filter(p => !BZ.shopCat || p.category === BZ.shopCat);
-  grid.innerHTML = list.length ? `<div class="mk-grid">${list.map(p => bzCard({ ...p, shop: null })).join("")}</div>` : emptyHTML("No products yet", "This shop hasn't listed anything yet.");
+  grid.innerHTML = list.length ? `<div class="mk-grid">${list.map(p => bzCard({ ...p, shop: null }, st.s)).join("")}</div>` : emptyHTML("No products yet", "This shop hasn't listed anything yet.");
+}
+
+// ---------- order helpers ----------
+// Pure rules for the cart and bazaar orders (tools/test_orders.cjs). The server prices and checks everything
+// when the order is placed; these only shape the screens. No DOM, no network, no other helpers in here.
+const CART_MAX_LINES = 30, CART_MAX_QTY = 50; // the same limits as the server (orders.go)
+const ORDER_ID = /^ND-\d{1,12}$/, CART_ID = /^[A-Za-z0-9_\-.~:@+]{1,200}$/;
+const okOrderId = v => typeof v === "string" && ORDER_ID.test(v);
+const emptyCart = () => ({ shop: null, items: [] });
+const rupeesIn = (v, hi = 1e7) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? Math.round(Math.min(hi, x)) : 0; };
+// A saved cart is untrusted (localStorage): keep only well-formed lines from one shop with sane quantities.
+function cartNormalize(c) {
+  const t = (v, n) => typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, n) : "";
+  const sid = c && typeof c === "object" && c.shop && typeof c.shop === "object" ? t(c.shop.id, 200) : "";
+  const out = emptyCart();
+  if (!CART_ID.test(sid)) return out;
+  for (const it of Array.isArray(c.items) ? c.items : []) {
+    if (!it || typeof it !== "object") continue;
+    const product = t(it.product, 200), qty = it.qty; // a real number only; "2" from a tampered store is dropped
+    if (!CART_ID.test(product) || !Number.isInteger(qty) || qty < 1 || out.items.some(x => x.product === product)) continue;
+    out.items.push({ product, name: t(it.name, 80) || "Item", unit: t(it.unit, 24), photo: t(it.photo, 200), price: rupeesIn(it.price), qty: Math.min(CART_MAX_QTY, qty) });
+    if (out.items.length >= CART_MAX_LINES) break;
+  }
+  if (out.items.length) out.shop = { id: sid, name: t(c.shop.name, 60) || "Shop" };
+  return out;
+}
+const cartLineOf = p => ({ product: p.id, name: typeof p.name === "string" ? p.name : "Item", unit: typeof p.unit === "string" ? p.unit : "", photo: typeof p.photo === "string" ? p.photo : "", price: rupeesIn(p.price), qty: 0 });
+const cartQty = (cart, id) => cart.items.find(x => x.product === id)?.qty || 0;
+const cartCount = cart => cart.items.reduce((t, x) => t + x.qty, 0);
+const cartTotal = cart => cart.items.reduce((t, x) => t + x.price * x.qty, 0);
+// Set one product's quantity (0 removes it). One shop per cart: a product from another shop reports a conflict and
+// changes nothing, so the screen can ask "Start a new cart?". Returns {cart, conflict, full, capped}.
+function cartSet(cart, shop, p, qty) {
+  const asked = Math.max(0, Math.round(Number(qty) || 0)), want = Math.min(CART_MAX_QTY, asked);
+  const base = cartNormalize(cart), had = base.items.findIndex(x => x.product === p.id);
+  const r = { cart: base, conflict: false, full: false, capped: false };
+  if (want > 0 && base.shop && base.shop.id !== shop.id) return { ...r, conflict: true };
+  if (want > 0 && had < 0 && base.items.length >= CART_MAX_LINES) return { ...r, full: true };
+  const items = base.items.filter(x => x.product !== p.id);
+  if (want > 0) items.splice(had < 0 ? items.length : had, 0, { ...cartLineOf(p), qty: want });
+  r.cart = items.length ? { shop: { id: shop.id, name: typeof shop.name === "string" && shop.name.trim() ? shop.name.trim().slice(0, 60) : "Shop" }, items } : emptyCart();
+  r.capped = asked > want;
+  return r;
+}
+// The body for POST /v1/orders/quote and POST /v1/orders. Delivery details go only with delivery.
+function cartBody(cart, o) {
+  const t = (v, n) => typeof v === "string" ? v.trim().slice(0, n) : "";
+  const b = { shop: cart.shop ? cart.shop.id : "", items: cart.items.map(x => ({ product: x.product, qty: x.qty })),
+    fulfilment: o?.fulfilment === "pickup" ? "pickup" : "delivery", payment: o?.payment === "upi" ? "upi" : "cash", note: t(o?.note, 200) };
+  if (b.fulfilment === "delivery") Object.assign(b, { address: t(o?.address, 200), landmark: t(o?.landmark, 80), lat: Number(o?.lat), lng: Number(o?.lng) });
+  return b;
+}
+// What's wrong with a quoted line, in words ("" when it can be bought as it is).
+function quoteProblem(problem) {
+  if (problem === "out_of_stock") return "Out of stock";
+  if (problem === "removed") return "No longer available";
+  const m = /^only_(\d+)_left$/.exec(String(problem || ""));
+  if (m) return Number(m[1]) > 0 ? `Only ${Number(m[1])} left` : "Out of stock";
+  return "";
+}
+// How many of a cart line the quote still allows: all of it, N for only_N_left, 0 when it's gone.
+function quoteAllowed(qty, problem) {
+  if (!problem) return qty;
+  const m = /^only_(\d+)_left$/.exec(String(problem));
+  return m ? Math.min(qty, Number(m[1])) : 0;
+}
+// Follow the server's quote: live names and prices, and with fix=true ("Fix cart") drop what can't be bought
+// and trim lines to what's left.
+function syncCart(cart, quote, fix) {
+  const qi = Array.isArray(quote?.items) ? quote.items : [], items = [];
+  for (const line of cart.items) {
+    const q = qi.find(x => x && typeof x === "object" && x.id === line.product);
+    if (!q) { items.push(line); continue; }
+    const qty = fix ? quoteAllowed(line.qty, q.problem) : line.qty;
+    if (qty > 0) items.push({ ...line, qty, name: typeof q.name === "string" && q.name.trim() ? q.name.trim().slice(0, 80) : line.name, price: Number.isFinite(Number(q.price)) ? rupeesIn(q.price) : line.price });
+  }
+  return items.length ? { shop: cart.shop, items } : emptyCart();
+}
+const fixCart = (cart, quote) => syncCart(cart, quote, true);
+// Status steppers: delivery has an "On the way" step, pickup ends with "Picked up".
+const ORDER_STEPS = {
+  delivery: [["placed", "Placed"], ["accepted", "Accepted"], ["ready", "Packed"], ["out", "On the way"], ["delivered", "Delivered"]],
+  pickup: [["placed", "Placed"], ["accepted", "Accepted"], ["ready", "Ready"], ["delivered", "Picked up"]]
+};
+const orderSteps = fulfilment => ORDER_STEPS[fulfilment === "pickup" ? "pickup" : "delivery"];
+const orderStep = o => orderSteps(o?.fulfilment).findIndex(([s]) => s === o?.status); // -1 when cancelled/rejected/unknown
+// The status word on pills and lists.
+function orderStatusLabel(o) {
+  if (o?.status === "cancelled") return "Cancelled";
+  if (o?.status === "rejected") return "Rejected";
+  const i = orderStep(o);
+  if (i < 0) return "Order";
+  if (o.status === "ready" && o.fulfilment === "pickup") return "Ready for pickup";
+  return orderSteps(o.fulfilment)[i][1];
+}
+const orderTone = status => status === "delivered" ? "ok" : status === "cancelled" || status === "rejected" ? "bad" : "";
+// Seller Hub buttons for the server's `actions` list ("" for an action this page doesn't know).
+const SELLER_ACTIONS = { accept: "Accept", ready: ["Mark packed", "Ready for pickup"], out: "Out for delivery", delivered: ["Delivered", "Picked up"], reject: "Reject", paid: "Mark paid" };
+function sellerActionLabel(action, fulfilment) {
+  const l = Object.prototype.hasOwnProperty.call(SELLER_ACTIONS, action) ? SELLER_ACTIONS[action] : "";
+  return Array.isArray(l) ? l[fulfilment === "pickup" ? 1 : 0] : l;
+}
+// "2× Aashirvaad Atta, 1× Amul Butter" on one line; long lists are cut with an ellipsis.
+function itemsSummary(items, max = 60) {
+  const parts = [];
+  for (const it of Array.isArray(items) ? items : []) {
+    if (!it || typeof it !== "object") continue;
+    const q = Math.round(Number(it.qty)), name = typeof it.name === "string" ? it.name.trim() : "";
+    if (!name || !Number.isFinite(q) || q < 1) continue;
+    parts.push(`${q}× ${name}`);
+  }
+  const s = parts.join(", ");
+  return [...s].length > max ? [...s].slice(0, max - 1).join("").trimEnd() + "…" : s;
+}
+// "just now", "5 min ago", "2 h ago", "Yesterday", "3 days ago"; "" for a missing time.
+function orderAgo(ms, now = Date.now()) {
+  const t = Number(ms); if (!Number.isFinite(t) || t <= 0) return "";
+  const m = Math.max(0, Math.floor((now - t) / 60000));
+  if (m < 1) return "just now"; if (m < 60) return `${m} min ago`;
+  const h = Math.floor(m / 60); if (h < 24) return `${h} h ago`;
+  const d = Math.floor(h / 24); return d === 1 ? "Yesterday" : `${d} days ago`;
+}
+const payLabel = pay => `${pay?.method === "upi" ? "UPI" : "Cash"} · ${pay?.state === "paid" ? "paid" : "unpaid"}`;
+// The timeline rows of an order, in the order they happened (only the steps that did happen).
+function orderTimeline(o) {
+  const pickup = o?.fulfilment === "pickup";
+  const rows = [["Placed", o?.createdAt], ["Accepted", o?.acceptedAt], [pickup ? "Ready for pickup" : "Packed", o?.readyAt], ["Out for delivery", o?.outAt], [pickup ? "Picked up" : "Delivered", o?.deliveredAt]];
+  if (o?.status === "cancelled") rows.push(["Cancelled by the customer", o.closedAt]);
+  if (o?.status === "rejected") rows.push(["Rejected", o.closedAt]);
+  if (o?.payment?.state === "paid") rows.push(["Payment received", o.payment.paidAt]);
+  return rows.filter(([, at]) => Number.isFinite(Number(at)) && Number(at) > 0).map(([label, at]) => ({ label, at: Number(at) })).sort((a, b) => a.at - b.at);
+}
+// ---------- end order helpers ----------
+
+// ---------- cart and checkout (customer side; one shop per cart, saved in this browser) ----------
+let cart = cartNormalize(LS.get("cart", null));
+const CART_SEEN = new Map(); // product id → { p, shop } for every product card drawn, so Add / + / − know the line
+// checkout choices live here so the cart sheet can reopen after the map picker without losing anything
+const CK = { fulfilment: "delivery", payment: "cash", address: "", landmark: "", note: "", lat: null, lng: null, locLabel: "", fee: null, quote: null, qerr: "", qcode: "", quoting: false, qseq: 0, timer: null, sel: 0 };
+const cartRemember = (p, shop) => { if (okId(p?.id) && shop && okId(shop.id)) CART_SEEN.set(p.id, { p, shop: { id: shop.id, name: str(shop.name, 60) || "Shop" } }); };
+// a line already in the cart can be changed even when its card was never drawn in this session
+const cartSeen = id => CART_SEEN.get(id) || (cart.shop && cart.items.some(x => x.product === id) ? { p: { id, ...cart.items.find(x => x.product === id), inStock: true }, shop: cart.shop } : null);
+// Add / + − for one product. `big` is the product sheet's full-width version.
+function cartCtl(p, shop, big = false) {
+  if (!p || p.inStock !== true || !shop || !okId(shop.id)) return "";
+  cartRemember(p, shop);
+  const q = cartQty(cart, p.id), id = esc(p.id), n = esc(p.name);
+  const step = `<div class="stepper cart-step"><button type="button" data-act="cart-dec" data-id="${id}" aria-label="One less ${n}">−</button><b class="num" aria-live="polite">${q}</b><button type="button" data-act="cart-inc" data-id="${id}" aria-label="One more ${n}">+</button></div>`;
+  if (big) return `<div class="cart-ctl big" data-cart-p="${id}">${q ? `${step}<button type="button" class="btn k" data-act="cart">View cart · ${inr(cartTotal(cart))}</button>` : `<button type="button" class="btn full k" data-act="cart-inc" data-id="${id}">Add to cart · ${bzMoney(p.price)}</button>`}</div>`;
+  return `<div class="cart-ctl" data-cart-p="${id}">${q ? step : `<button type="button" class="cart-add" data-act="cart-inc" data-id="${id}" aria-label="Add ${n} to cart">Add</button>`}</div>`;
+}
+function saveCart() { LS.set("cart", cart); drawCartCtls(); drawCartBar(); if ($("#cartSheet")) { drawCartItems(); drawCartBill(); } }
+// redraw every Add / stepper on screen (cards, product sheet) after the cart changed
+function drawCartCtls() {
+  document.querySelectorAll("[data-cart-p]").forEach(el => {
+    const s = CART_SEEN.get(el.dataset.cartP); if (!s) return;
+    const t = document.createElement("div"); t.innerHTML = cartCtl(s.p, s.shop, el.classList.contains("big"));
+    if (t.firstElementChild) el.replaceWith(t.firstElementChild);
+  });
+}
+function cartChange(id, delta) {
+  const seen = okId(id) ? cartSeen(id) : null; if (!seen) return;
+  const want = cartQty(cart, id) + delta, r = cartSet(cart, seen.shop, seen.p, want);
+  if (r.conflict) return cartAsk(seen, want);
+  if (r.full) return toast(`You can order up to ${CART_MAX_LINES} different items at once.`);
+  if (r.capped) toast(`You can add up to ${CART_MAX_QTY} of one item.`);
+  cart = r.cart; saveCart();
+  if ($("#cartSheet")) cartQuote();
+}
+// "Your cart has items from X. Start a new cart?" — asked in the page, never a browser pop-up.
+function cartAsk(seen, qty) {
+  $("#cartAsk").innerHTML = `<div class="cart-ask" role="alertdialog" aria-label="Start a new cart?"><p>Your cart has items from <b>${esc(cart.shop.name)}</b>. Start a new cart?</p>
+    <div class="acts"><button class="btn sm" data-act="cart-new" data-id="${esc(seen.p.id)}" data-qty="${Math.max(1, qty)}">Start new cart</button><button class="btn sm ghost" data-act="cart-keep">Keep cart</button></div></div>`;
+}
+function cartNew(id, qty) {
+  $("#cartAsk").innerHTML = "";
+  const seen = okId(id) ? cartSeen(id) : null; if (!seen) return;
+  cart = cartSet(emptyCart(), seen.shop, seen.p, qty).cart; saveCart();
+  toast(`New cart started with ${seen.shop.name}.`);
+}
+// The sticky "3 items · ₹273 · View cart" bar above the nav, only on the bazaar home while the cart has items.
+function drawCartBar() {
+  const el = $("#cartBar"); if (!el) return;
+  const n = cartCount(cart), show = n > 0 && S.mode === "live" && !hubOn() && !!$("#bzRoot");
+  document.body.classList.toggle("cart-on", show);
+  el.innerHTML = show ? `<button class="cart-bar" data-act="cart" aria-label="View cart: ${n} items, ${inr(cartTotal(cart))}"><span class="mid"><b class="num">${n} ${n === 1 ? "item" : "items"} · ${inr(cartTotal(cart))}</b><small>${esc(cart.shop.name)}</small></span><span class="go">View cart ›</span></button>` : "";
+}
+// ---------- the cart sheet: lines, live quote, delivery or pickup, cash or UPI, address, bill, Place order ----------
+function cartSheet() {
+  const tok = ++CK.sel;
+  CK.quote = null; CK.qerr = "";
+  if (!okLat(CK.lat) && haveLoc()) { CK.lat = S.me.lat; CK.lng = S.me.lng; CK.locLabel = S.me.area ? `${S.me.area} (your area)` : "Your area"; }
+  const d = CK.fulfilment === "delivery";
+  showSheet(`<div class="sh-head" style="--k:var(--sell)"><div class="mid"><h3>Your cart</h3><p>${esc(cart.shop?.name || "Nothing in it yet")}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <form class="sh-body" id="cartSheet" style="--k:var(--sell)" novalidate>
+      <div id="cartItems"></div>
+      <div class="field"><span>DELIVERY OR PICKUP</span><div class="pick-row">
+        <label><input type="radio" name="cf" value="delivery" ${d ? "checked" : ""}><span>🛵 Delivery<small id="cartFeeLbl">${CK.fee === null ? "Fee shown in the bill" : CK.fee ? inr(CK.fee) : "Free"}</small></span></label>
+        <label><input type="radio" name="cf" value="pickup" ${d ? "" : "checked"}><span>🏪 Pickup<small>Free · collect at the shop</small></span></label></div></div>
+      <div id="cartAddr" ${d ? "" : "hidden"}>
+        <label class="field"><span>DELIVERY ADDRESS</span><input id="cAddr" maxlength="200" autocomplete="street-address" value="${esc(CK.address)}" placeholder="House no, building, street"></label>
+        <label class="field"><span>LANDMARK (OPTIONAL)</span><input id="cLm" maxlength="80" value="${esc(CK.landmark)}" placeholder="Near the temple, opposite the park"></label>
+        <div class="field"><span id="cLocLbl">DELIVERY LOCATION</span>
+          <button type="button" class="gps-btn" data-act="cart-gps">${ic("pin")} Use my current location</button>
+          <div class="combo"><input id="cPlace" maxlength="60" aria-labelledby="cLocLbl" placeholder="Or search a place or landmark"></div>
+          <button type="button" class="linkish" data-act="cart-map">Choose on map</button>
+          <div class="gps-st" id="cLocSt"></div></div>
+      </div>
+      <div class="field"><span>HOW WILL YOU PAY</span><div class="pick-row">
+        <label><input type="radio" name="cp" value="cash" ${CK.payment === "upi" ? "" : "checked"}><span>💵 Cash<small>Pay when you get it</small></span></label>
+        <label><input type="radio" name="cp" value="upi" ${CK.payment === "upi" ? "checked" : ""}><span>📲 UPI<small>To the shop's UPI ID</small></span></label></div></div>
+      <label class="field"><span>NOTE FOR THE SHOP (OPTIONAL)</span><input id="cNote" maxlength="200" value="${esc(CK.note)}" placeholder="Call when you arrive"></label>
+      <div id="cartBill"></div>
+      <div class="order-bar"><button class="btn full k" type="submit" id="cartPlace" disabled>Place order</button></div>
+    </form>`, () => { if (tok === CK.sel) ++CK.sel; clearTimeout(CK.timer); });
+  const f = $("#cartSheet");
+  f.addEventListener("input", readCartForm);
+  f.addEventListener("change", e => {
+    readCartForm();
+    if (e.target.name === "cf") { $("#cartAddr").hidden = CK.fulfilment !== "delivery"; cartQuote(); }
+  });
+  f.addEventListener("submit", e => { e.preventDefault(); placeOrder($("#cartPlace")); });
+  attachCombo($("#cPlace"), { near: () => haveLoc() ? { lat: S.me.lat, lng: S.me.lng } : null,
+    onPick: it => { ++CK.sel; cartSetLoc(it.lat, it.lng, it.label || it.n); $("#cPlace").value = it.n; } });
+  drawCartLoc(); drawCartItems(); drawCartBill(); cartQuote();
+}
+function readCartForm() {
+  const f = $("#cartSheet"); if (!f) return;
+  CK.fulfilment = f.querySelector('input[name="cf"]:checked')?.value === "pickup" ? "pickup" : "delivery";
+  CK.payment = f.querySelector('input[name="cp"]:checked')?.value === "upi" ? "upi" : "cash";
+  CK.address = $("#cAddr").value; CK.landmark = $("#cLm").value; CK.note = $("#cNote").value;
+}
+function cartSetLoc(lat, lng, label) {
+  CK.lat = Math.round(lat * 1e5) / 1e5; CK.lng = Math.round(lng * 1e5) / 1e5; CK.locLabel = str(label, 80) || "Location set";
+  drawCartLoc();
+}
+function drawCartLoc() {
+  const el = $("#cLocSt"); if (!el) return;
+  el.innerHTML = okLat(CK.lat) && okLng(CK.lng) ? `<span>📍 <b>${esc(CK.locLabel || "Location set")}</b></span>` : `<span>Not set. Use your location, search a place, or choose on the map.</span>`;
+}
+function cartGPS(btn) {
+  return busy(btn, async () => {
+    const my = ++CK.sel;
+    try {
+      $("#cLocSt").innerHTML = "<span>Finding you…</span>";
+      const g = await getGPS(), place = await geoReverse(g.lat, g.lng);
+      if (my !== CK.sel || !$("#cartSheet")) return;
+      cartSetLoc(g.lat, g.lng, place?.label || "Current location"); $("#cPlace").value = "";
+      const a = $("#cAddr"); if (a && !a.value.trim() && place?.full) { a.value = str(place.full, 200); CK.address = a.value; }
+    } catch (err) { if (my === CK.sel) { drawCartLoc(); toast(err.message); } }
+  });
+}
+// The map picker is a sheet of its own, so the cart sheet closes and reopens with everything kept in CK.
+function cartMap() {
+  readCartForm();
+  pinPicker({ title: "Pin your delivery spot", start: okLat(CK.lat) && okLng(CK.lng) ? { lat: CK.lat, lng: CK.lng } : null, maxKm: 10 }, async res => {
+    const place = await geoReverse(res.lat, res.lng);
+    CK.lat = res.lat; CK.lng = res.lng; CK.locLabel = str(place?.label, 80) || str(res.name, 80) || "Spot chosen on map";
+    if (!CK.address.trim() && res.full) CK.address = str(res.full, 200);
+    cartSheet();
+  }, () => cartSheet());
+}
+function drawCartItems() {
+  const el = $("#cartItems"); if (!el) return;
+  if (!cart.items.length) { el.innerHTML = emptyHTML("Your cart is empty", "Add something from a shop near you."); return; }
+  const q = CK.quote, qi = id => q ? (Array.isArray(q.items) ? q.items : []).find(x => x && x.id === id) : null;
+  let problems = 0;
+  el.innerHTML = `<div class="cart-lines">${cart.items.map(line => {
+    const it = qi(line.product), prob = it ? quoteProblem(it.problem) : ""; if (prob) problems++;
+    const id = esc(line.product), n = esc(line.name);
+    return `<div class="cart-line${prob ? " bad" : ""}">${okUpload(line.photo) ? `<img src="/v1/uploads/${esc(line.photo)}" alt="" loading="lazy">` : `<span class="noimg">🛍️</span>`}
+      <div class="mid"><b>${n}</b><small class="muted num">${[line.unit, inr(line.price)].filter(Boolean).map(esc).join(" · ")}</small>${prob ? `<small class="cart-prob">${esc(prob)}</small>` : ""}<button type="button" class="cart-rm" data-act="cart-rm" data-id="${id}">Remove</button></div>
+      <div class="right"><div class="stepper cart-step"><button type="button" data-act="cart-dec" data-id="${id}" aria-label="One less ${n}">−</button><b class="num">${line.qty}</b><button type="button" data-act="cart-inc" data-id="${id}" aria-label="One more ${n}">+</button></div><b class="num">${inr(line.price * line.qty)}</b></div></div>`;
+  }).join("")}</div>
+  ${problems ? `<button type="button" class="btn full ghost" data-act="cart-fix">Fix cart · remove what's not available</button>` : ""}`;
+}
+function drawCartBill() {
+  const el = $("#cartBill"), btn = $("#cartPlace"); if (!el) return;
+  const q = CK.quote, n = cartCount(cart), delivery = CK.fulfilment === "delivery";
+  const sub = q ? rupeesIn(q.subtotal) : cartTotal(cart), fee = q ? rupeesIn(q.deliveryFee) : delivery ? CK.fee : 0, total = q ? rupeesIn(q.total) : sub + (fee || 0);
+  const row = (l, v, cls = "") => `<div class="bill-row${cls}"><span class="l">${l}</span><span class="v num">${v}</span></div>`;
+  const closed = q && q.shop && q.shop.isOpen === false;
+  el.innerHTML = !n ? "" : `<div class="bill">${row("Items", inr(sub))}${row("Delivery fee", !delivery ? "Free" : fee === null ? "—" : fee ? inr(fee) : "Free")}${row("Total", inr(total), " tot")}</div>
+    ${CK.qerr ? `<p class="cart-prob">${esc(CK.qerr)} <button type="button" class="linkish" data-act="cart-requote">Try again</button></p>` : closed ? `<p class="cart-prob">${esc(q.shop.name || "This shop")} is closed right now. You can place the order when it opens.</p>` : ""}
+    ${CK.quoting ? `<p class="muted" role="status">Checking prices and stock…</p>` : ""}
+    ${!CK.quoting && CK.qerr && CK.qcode === "not_found" ? `<button type="button" class="btn full ghost" data-act="cart-clear">Clear cart</button>` : ""}`;
+  if (btn) { btn.disabled = !n || CK.quoting || !q || q.ok !== true; btn.textContent = n ? `Place order · ${inr(total)}` : "Place order"; }
+}
+// POST /v1/orders/quote (debounced): live prices, stock problems and the delivery fee. Late answers are ignored.
+function cartQuote() {
+  clearTimeout(CK.timer);
+  if (!$("#cartSheet")) return;
+  if (!cart.items.length) { CK.quote = null; CK.qerr = ""; CK.quoting = false; drawCartBill(); return; }
+  CK.quoting = true; drawCartBill();
+  CK.timer = setTimeout(async () => {
+    if (!$("#cartSheet") || !cart.items.length) return; // the sheet closed or the cart emptied meanwhile
+    const my = ++CK.qseq, generation = authGeneration;
+    try {
+      const r = await http("POST", "/orders/quote", cartBody(cart, CK));
+      if (my !== CK.qseq || generation !== authGeneration) return;
+      CK.quote = r && typeof r === "object" ? r : null; CK.qerr = ""; CK.qcode = "";
+      if (CK.quote && CK.fulfilment === "delivery") { CK.fee = rupeesIn(r.deliveryFee); const l = $("#cartFeeLbl"); if (l) l.textContent = CK.fee ? inr(CK.fee) : "Free"; }
+      cart = syncCart(cart, r, false); LS.set("cart", cart); // live names and prices
+    } catch (e) {
+      if (my !== CK.qseq || generation !== authGeneration) return;
+      if (e.code === "signed_out_elsewhere") return showLogin(SIGNED_OUT_MSG);
+      if (e.code === "unauthorized") return showLogin();
+      CK.quote = null; CK.qcode = e.code || "";
+      CK.qerr = e.code === "not_found" ? "This shop isn't on NeighborDoor any more." : e.serverMessage || MESSAGES[e.code] || "Couldn't check prices. Check your internet.";
+    }
+    CK.quoting = false;
+    if ($("#cartSheet")) { drawCartItems(); drawCartBill(); drawCartCtls(); drawCartBar(); }
+  }, 350);
+}
+function placeOrder(btn) {
+  readCartForm();
+  if (!cart.items.length) return toast("Your cart is empty.");
+  if (CK.fulfilment === "delivery") {
+    if ([...CK.address.trim()].length < 5) { $("#cAddr")?.focus(); return toast("Add your delivery address."); }
+    if (!okLat(CK.lat) || !okLng(CK.lng)) return toast("Set your delivery location.");
+  }
+  const shopName = cart.shop.name;
+  return busy(btn, async () => {
+    let r;
+    try { r = await http("POST", "/orders", cartBody(cart, CK)); }
+    catch (e) {
+      if (e.code === "signed_out_elsewhere") return showLogin(SIGNED_OUT_MSG);
+      if (e.code === "unauthorized") return showLogin();
+      toast(e.serverMessage || MESSAGES[e.code] || "The order didn't go through. Check your connection and try again.");
+      if (e.code === "cart_changed" || e.code === "shop_closed" || e.code === "not_found") cartQuote(); // show what changed
+      return;
+    }
+    if (!okOrderId(r?.id)) return;
+    cart = emptyCart(); LS.set("cart", cart); CK.quote = null; CK.note = "";
+    drawCartCtls(); drawCartBar();
+    ORD.list = null; loadMyOrders();
+    toast(`Order placed! ${shopName} will accept it soon.`);
+    orderSheet(r);
+  });
+}
+
+// ---------- my orders (customer side): list and one order with its status stepper ----------
+const ORD = { list: null, at: 0, loading: false, seq: 0, sheet: 0, pending: "" };
+async function loadMyOrders() {
+  if (S.mode !== "live" || hubOn() || ORD.loading) return;
+  const my = ++ORD.seq, generation = authGeneration;
+  ORD.loading = true;
+  try {
+    const r = await http("GET", "/orders");
+    if (my !== ORD.seq || generation !== authGeneration) return;
+    ORD.list = bzArr(r.items).filter(o => okOrderId(o.id)); ORD.at = Date.now();
+  } catch (e) {
+    if (my !== ORD.seq || generation !== authGeneration) return;
+    if (e.code === "signed_out_elsewhere") return showLogin(SIGNED_OUT_MSG);
+    ORD.at = Date.now(); // try again a little later, not on every refresh
+    if ($("#ordList") && !ORD.list) $("#ordList").innerHTML = `<div class="empty"><b>Couldn't load your orders</b>${esc(e.serverMessage || "Check your internet and try again.")}</div>`;
+  } finally { if (my === ORD.seq) ORD.loading = false; }
+  drawOrdersList(); drawBzOrders();
+}
+function orderRowHTML(o) {
+  const shop = o.shop && typeof o.shop === "object" ? o.shop : {};
+  return `<button class="card ord-row" data-act="order" data-id="${esc(o.id)}"><span class="pill ${orderTone(o.status)}">${esc(orderStatusLabel(o))}</span>
+    <span class="mid"><b>${esc(str(shop.name, 60) || "Shop")}</b><small>${esc(itemsSummary(o.items, 48) || o.id)} · ${inr(numIn(o.total, 0, 1e7, 0))}</small></span><small class="num">${esc(orderAgo(o.createdAt))}</small></button>`;
+}
+// "Your orders" on the bazaar home: the open ones, newest first
+function drawBzOrders() {
+  const el = $("#bzOrders"); if (!el) return;
+  const open = (ORD.list || []).filter(o => o.open === true).slice(0, 3);
+  el.innerHTML = open.length ? `<h2>Your orders</h2><div class="list">${open.map(orderRowHTML).join("")}</div>` : "";
+}
+function ordersSheet() {
+  showSheet(`<div class="sh-head" style="--k:var(--sell)"><div class="mid"><h3>My orders</h3><p>Orders from shops near you</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" id="ordList" style="--k:var(--sell)"><div class="sys">Loading your orders…</div></div>`);
+  if (ORD.list) drawOrdersList();
+  ORD.at = 0; loadMyOrders();
+}
+function drawOrdersList() {
+  const el = $("#ordList"); if (!el || !ORD.list) return;
+  el.innerHTML = ORD.list.length ? `<div class="list">${ORD.list.map(orderRowHTML).join("")}</div>` : emptyHTML("No orders yet", "Order from a shop near you and it shows up here.");
+}
+// One order: fetched by id, or drawn straight from a server answer (after placing or cancelling).
+async function orderSheet(src) {
+  const id = typeof src === "string" ? src : src?.id; if (!okOrderId(id)) return;
+  const tok = ++ORD.sheet;
+  if (src && typeof src === "object") return drawOrderSheet(src);
+  showSheet(`<div class="sh-head" style="--k:var(--sell)"><div class="mid"><h3>Order ${esc(id)}</h3><p>Loading…</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" id="ordSheet" data-id="${esc(id)}"><div class="sys">Loading…</div></div>`);
+  let o;
+  try { o = await http("GET", `/orders/${encodeURIComponent(id)}`); }
+  catch (e) { if (tok === ORD.sheet && $("#ordSheet")) $("#ordSheet").innerHTML = bzSheetError(e, "order"); return; }
+  if (tok === ORD.sheet && $("#ordSheet")?.dataset.id === id) drawOrderSheet(o);
+}
+function orderStepsHTML(o) {
+  if (o.status === "cancelled" || o.status === "rejected") return `<div class="ord-end bad"><b>${o.status === "cancelled" ? "You cancelled this order" : `${esc(o.shop?.name || "The shop")} couldn't take this order`}</b>${o.cancelReason ? `<p>${esc(o.cancelReason)}</p>` : ""}</div>`;
+  const steps = orderSteps(o.fulfilment), i = orderStep(o);
+  return `<ol class="ord-steps" style="--n:${steps.length}" aria-label="Order progress">${steps.map(([, l], j) => `<li class="${j < i ? "done" : j === i ? "now" : ""}" ${j === i ? 'aria-current="step"' : ""}><i></i><span>${l}</span></li>`).join("")}</ol>`;
+}
+// The bill of an order: every line, then Items / Delivery fee / Total. `head` is an optional header row.
+function orderLinesHTML(o, head = "") {
+  const row = (l, v, cls = "") => `<div class="bill-row${cls}"><span class="l">${l}</span><span class="v num">${v}</span></div>`;
+  const items = bzArr(o.items).map(it => row(`<b class="num">${Math.round(numIn(it.qty, 0, 999, 0))}×</b> ${esc(str(it.name, 80))}${it.unit ? `<small>${esc(str(it.unit, 24))}</small>` : ""}`, inr(numIn(it.lineTotal, 0, 1e7, 0)))).join("");
+  const fee = rupeesIn(o.deliveryFee);
+  return `<div class="bill ord-lines">${head}${items}${row("Items", inr(rupeesIn(o.subtotal)))}${row("Delivery fee", o.fulfilment === "pickup" ? "Free" : fee ? inr(fee) : "Free")}${row("Total", inr(rupeesIn(o.total)), " tot")}</div>`;
+}
+function drawOrderSheet(o) {
+  if (!okOrderId(o?.id)) return;
+  const shop = o.shop && typeof o.shop === "object" ? o.shop : {}, delivery = o.fulfilment === "delivery", pay = o.payment || {}, total = rupeesIn(o.total);
+  const otp = delivery && o.open === true && /^\d{4}$/.test(String(o.otp || "")) ? `<div class="ord-otp"><b class="num" aria-label="Delivery code ${esc(String(o.otp).split("").join(" "))}">${esc(String(o.otp))}</b><small>Share this code when your order arrives</small></div>` : "";
+  const upi = pay.method === "upi" && pay.state !== "paid" && o.open !== false
+    ? okUpi(o.payTo) ? `<h4>Pay by UPI</h4><div class="vpa"><code>${esc(o.payTo)}</code>${copyBtn(o.payTo)}</div><a class="btn full ghost" href="${esc(upiLink(o.payTo, str(shop.name, 40) || "Shop", total, "NeighborDoor " + o.id))}">Open UPI app (on your phone)</a><p class="muted" style="font-size:.85rem">After you pay, the shop marks the order as paid.</p>`
+      : `<p class="muted">The shop hasn't added a UPI ID yet. Pay in their UPI app or in cash when your order arrives.</p>` : "";
+  showSheet(`<div class="sh-head" style="--k:var(--sell)">${bzLogo(shop)}<div class="mid"><h3>Order ${esc(o.id)}</h3><p>${esc(str(shop.name, 60))} · ${esc(orderStatusLabel(o))}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" id="ordSheet" data-id="${esc(o.id)}" style="--k:var(--sell)">
+      ${orderStepsHTML(o)}
+      ${otp}
+      <div class="meta"><span class="pill">${delivery ? "🛵 Delivery" : "🏪 Pickup"}</span><span class="pill ${pay.state === "paid" ? "ok" : ""}">${esc(payLabel(pay))}</span><span class="pill num">${esc(fmtDT(o.createdAt))}</span></div>
+      ${orderLinesHTML(o)}
+      ${upi}
+      ${delivery ? `<div class="ord-addr"><b>Delivering to</b><p>${esc(str(o.address, 200))}</p>${o.landmark ? `<small>${esc(str(o.landmark, 80))}</small>` : ""}</div>`
+        : `<div class="ord-addr"><b>Pick up from ${esc(str(shop.name, 60))}</b><p>${esc(str(shop.address, 200) || str(shop.area, 80) || "Address on the shop page")}</p></div>`}
+      ${o.note ? `<div class="ord-addr"><b>Your note</b><p>${esc(str(o.note, 200))}</p></div>` : ""}
+      ${okId(shop.id) ? `<button class="mk-seller" data-act="bz-shop" data-id="${esc(shop.id)}">${bzLogo(shop)}<span><b>${esc(str(shop.name, 60))}</b><small>${esc(str(shop.area, 80))}</small><small>Open the shop →</small></span></button>` : ""}
+      <div id="ordCancel">${o.canCancel === true ? `<button class="btn full ghost" data-act="ord-cancel-ask" data-id="${esc(o.id)}">Cancel order</button>` : ""}</div>
+      <button class="btn full ghost" data-act="orders">All my orders</button>
+    </div>`);
+}
+function orderCancelAsk(id) {
+  const box = $("#ordCancel"); if (!box || !okOrderId(id)) return;
+  box.innerHTML = `<div class="ord-ask"><b>Cancel this order?</b><label class="field"><span>REASON (OPTIONAL)</span><input id="ordReason" maxlength="200" placeholder="Ordered by mistake"></label>
+    <div class="acts"><button type="button" class="btn sm red" data-act="ord-cancel" data-id="${esc(id)}">Yes, cancel order</button><button type="button" class="btn sm ghost" data-act="ord-cancel-no" data-id="${esc(id)}">Keep order</button></div></div>`;
+  $("#ordReason").focus();
+}
+function orderCancel(btn) {
+  const id = btn.dataset.id; if (!okOrderId(id)) return;
+  const reason = str($("#ordReason")?.value, 200);
+  return busy(btn, async () => {
+    const r = await safe(() => http("POST", `/orders/${encodeURIComponent(id)}/cancel`, { reason }), "cancel");
+    if (r === undefined) { if ($("#ordSheet")?.dataset.id === id) orderSheet(id); return; } // too_late / closed: show the real state
+    toast("Order cancelled.");
+    ORD.at = 0; loadMyOrders();
+    if ($("#ordSheet")?.dataset.id === id) drawOrderSheet(r);
+  });
+}
+// A realtime "order" event: refresh the open sheet (unless the person is typing in it) and the lists.
+function onOrderEvent(id) {
+  if (!okOrderId(id)) return;
+  if (hubOn()) {
+    hubLoadOrders();
+    if ($("#hoSheet")?.dataset.id === id && !$("#hoSheet input")) hubOrderSheet(id);
+    return;
+  }
+  ORD.at = 0; loadMyOrders();
+  if ($("#ordSheet")?.dataset.id === id && !$("#ordSheet input")) orderSheet(id);
 }
 
 // ---------- account helpers ----------
@@ -3465,28 +4000,9 @@ function startCards(start, hasShop) {
     { mode: "captain", title: "Become a rider", text: "Deliver orders and give rides. Earn on your time.", enabled: false, soon: true, has: false }
   ];
 }
-// Seller orders: four tabs; server statuses map onto them. Unknown statuses are left out.
+// Seller orders: four tabs, each one a server view (GET /v1/me/shop/orders?view=). The server groups and counts.
 const ORDER_TABS = [["new", "New"], ["preparing", "Preparing"], ["ready", "Ready"], ["done", "Done"]];
-const ORDER_TAB_OF = { new: "new", placed: "new", pending: "new", accepted: "preparing", preparing: "preparing", packing: "preparing",
-  ready: "ready", out: "ready", picked: "ready", done: "done", delivered: "done", completed: "done", cancelled: "done", rejected: "done" };
-const orderTime = o => Number.isFinite(o?.at) ? o.at : Number.isFinite(o?.createdAt) ? o.createdAt : 0;
-function groupOrders(list) {
-  const g = { new: [], preparing: [], ready: [], done: [] };
-  for (const o of Array.isArray(list) ? list : []) {
-    const t = o && typeof o === "object" && typeof o.status === "string" && Object.prototype.hasOwnProperty.call(ORDER_TAB_OF, o.status) ? ORDER_TAB_OF[o.status] : null;
-    if (t) g[t].push(o);
-  }
-  for (const k of Object.keys(g)) g[k].sort((a, b) => orderTime(b) - orderTime(a));
-  return g;
-}
-// Today's numbers for the Orders summary cards. Cancelled/rejected orders don't count as sales.
-function orderSummary(list, dayStart) {
-  const g = groupOrders(list), today = o => orderTime(o) >= dayStart;
-  const all = [...g.new, ...g.preparing, ...g.ready, ...g.done].filter(today);
-  const sales = all.filter(o => o.status !== "cancelled" && o.status !== "rejected")
-    .reduce((t, o) => t + (Number.isFinite(o.total) && o.total > 0 ? o.total : 0), 0);
-  return { orders: all.length, sales: Math.round(sales), pending: g.new.length + g.preparing.length + g.ready.length };
-}
+const isOrderTab = t => ORDER_TABS.some(([k]) => k === t);
 // ---------- end account helpers ----------
 
 // ---------- Bazaar: the seller's own shop ----------
@@ -3502,7 +4018,8 @@ Object.assign(ICON, {
   store: '<path d="M4 10v10h16V10"/><path d="M3 10l2-6h14l2 6c0 1.7-1.3 3-3 3s-3-1.3-3-3c0 1.7-1.3 3-3 3s-3-1.3-3-3c0 1.7-1.3 3-3 3s-3-1.3-3-3z"/><path d="M10 20v-5h4v5"/>'
 });
 const hubOn = () => S.mode === "live" && sideOf(S.me.mode) === "shop";
-const HUB = { tab: "orders", otab: "new", orders: [], loaded: false, loading: false, err: false, seq: 0, nextTab: "" };
+const HUB = { tab: "orders", otab: "new", orders: [], oview: "", counts: {}, today: null, oloading: false, oerr: "", oseq: 0, osheet: 0, oOpen: null,
+  loaded: false, loading: false, err: false, seq: 0, nextTab: "", nextOrder: "" };
 const HUB_TABS = [["orders", "Orders", "orders"], ["products", "Products", "box"], ["shop", "Shop", "store"]];
 // The session's side changed (this tab, another tab, or the server): show that side's interface.
 function setSide(mode) {
@@ -3515,11 +4032,13 @@ function setSide(mode) {
 function reroute() {
   if (S.view === "admin") clearAdminState();
   closeSheet();
-  HUB.seq++; HUB.loaded = false; HUB.loading = false; HUB.err = false;
+  HUB.seq++; HUB.oseq++; HUB.loaded = false; HUB.loading = false; HUB.err = false; HUB.oview = ""; HUB.orders = [];
   if (hubOn()) { HUB.tab = HUB.nextTab || "orders"; HUB.otab = "new"; MY.q = ""; }
-  else { S.view = "home"; homeMode = "bazaar"; try { history.replaceState(null, "", location.pathname); } catch {} scheduleFeed(); }
+  else { S.view = "home"; homeMode = "bazaar"; ORD.list = null; try { history.replaceState(null, "", location.pathname); } catch {} scheduleFeed(); }
   HUB.nextTab = "";
   renderView(); window.scrollTo(0, 0);
+  // a tapped "order" notification for the side we just moved to
+  if (!hubOn() && ORD.pending) { const id = ORD.pending; ORD.pending = ""; orderSheet(id); }
 }
 // A 403 "switch_to_…" means another tab moved this session; ask the server which side it is on now.
 let sideCheck = null, sideEpoch = 0;
@@ -3606,6 +4125,32 @@ async function hubLoad() {
   MY.items = bzArr(list?.items).filter(p => okId(p.id));
   const first = !HUB.loaded; HUB.loaded = true; HUB.err = false; S.conn = "ok";
   renderShell(); hubPaint(first);
+  hubLoadOrders();
+  if (HUB.nextOrder) { const id = HUB.nextOrder; HUB.nextOrder = ""; hubOrderSheet(id); } // a tapped "new order" notification
+}
+// GET /v1/me/shop/orders?view=… for the open tab, plus the tab counts and today's numbers. Late answers are ignored.
+async function hubLoadOrders() {
+  if (!hubOn() || !MY.shop) return;
+  const my = ++HUB.oseq, generation = authGeneration, view = HUB.otab, before = Number(HUB.counts?.new) || 0, had = HUB.oview !== "";
+  HUB.oloading = true; HUB.oerr = "";
+  if (HUB.tab === "orders" && HUB.oview !== view) hubPaint(false);
+  try {
+    const r = await http("GET", `/me/shop/orders?view=${encodeURIComponent(view)}`);
+    if (my !== HUB.oseq || generation !== authGeneration) return;
+    HUB.orders = bzArr(r.items).filter(o => okOrderId(o.id)); HUB.oview = view;
+    HUB.counts = r.counts && typeof r.counts === "object" ? r.counts : {};
+    HUB.today = r.today && typeof r.today === "object" ? r.today : null;
+    if (had && (Number(HUB.counts.new) || 0) > before) toast("🛒 New order! Open the New tab to accept it."); // no sounds, just a toast
+  } catch (e) {
+    if (my !== HUB.oseq || generation !== authGeneration) return;
+    if (e.code === "signed_out_elsewhere") return showLogin(SIGNED_OUT_MSG);
+    if (e.code === "unauthorized") return showLogin();
+    if (wrongSideTarget(e.status, e.code) !== null) return; // recheckSide() moves us to the right side
+    if (e.code === "no_shop") { HUB.orders = []; HUB.oview = view; }
+    else HUB.oerr = e.serverMessage || "Check your internet and try again.";
+  }
+  HUB.oloading = false;
+  if (HUB.tab === "orders") hubPaint(false);
 }
 function hubHTML() {
   return `<div class="hub" id="hubRoot" style="--k:var(--sell)"><header class="hub-top" id="hubHead"></header><div id="hubBody"></div></div>`;
@@ -3617,18 +4162,97 @@ function hubHeadHTML() {
     <button class="me-btn hub-me" data-act="hub-menu" aria-label="Account menu">${esc(([...str(S.me.nick, 30)][0] || "?").toUpperCase())}</button>`;
 }
 function hubOrdersHTML() {
-  const sum = orderSummary(HUB.orders, startOfToday()), g = groupOrders(HUB.orders), list = g[HUB.otab] || [];
+  const t = HUB.today || {}, c = HUB.counts || {}, n = k => Math.round(numIn(c[k], 0, 99999, 0));
   const stat = (l, v) => `<div class="card hub-stat"><small>${l}</small><b class="num">${v}</b></div>`;
-  const anyOrders = ORDER_TABS.some(([t]) => g[t].length);
-  return `<div class="hub-stats">${stat("Today's orders", sum.orders)}${stat("Today's sales", inr(sum.sales))}${stat("Pending", sum.pending)}</div>
-    <div class="seg hub-seg" role="tablist" aria-label="Orders">${ORDER_TABS.map(([t, l]) => `<button role="tab" data-act="hub-otab" data-t="${t}" aria-selected="${HUB.otab === t}">${l}${g[t].length ? ` <span class="num">${g[t].length}</span>` : ""}</button>`).join("")}</div>
-    <div class="list">${list.length ? list.map(hubOrderRow).join("")
-      : anyOrders ? emptyHTML("Nothing here right now", "Orders move here as you work on them.")
-      : emptyHTML("No orders yet", "When customers order from your shop, they'll show up here.")}</div>`;
+  const list = HUB.oview === HUB.otab ? HUB.orders : [], anyOrders = n("pending") > 0 || n("new") + n("preparing") + n("ready") > 0;
+  const body = HUB.oerr ? `<div class="empty"><b>Couldn't load orders</b>${esc(HUB.oerr)}<div class="acts" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="hub-oretry">Try again</button></div></div>`
+    : HUB.oview !== HUB.otab ? `<div class="sys">Loading orders…</div>`
+    : list.length ? list.map(hubOrderRow).join("")
+    : anyOrders || HUB.otab === "done" ? emptyHTML("Nothing here right now", HUB.otab === "done" ? "Finished orders show up here." : "Orders move here as you work on them.")
+    : emptyHTML("No orders yet", "When customers order from your shop, they'll show up here.");
+  return `<div class="hub-stats">${stat("Today's orders", Math.round(numIn(t.orders, 0, 1e6, 0)))}${stat("Today's sales", inr(numIn(t.sales, 0, 1e9, 0)))}${stat("Pending", Math.round(numIn(t.pending, 0, 1e6, 0)))}</div>
+    <div class="seg hub-seg" role="tablist" aria-label="Orders">${ORDER_TABS.map(([k, l]) => `<button role="tab" data-act="hub-otab" data-t="${k}" aria-selected="${HUB.otab === k}">${l}${k !== "done" && n(k) ? ` <span class="num">${n(k)}</span>` : ""}</button>`).join("")}</div>
+    <div class="list">${body}</div>`;
 }
+const fulfilPill = o => `<span class="pill">${o.fulfilment === "delivery" ? `🛵 Delivery${fmtDist(o.distanceM) ? " · " + esc(fmtDist(o.distanceM)) : ""}` : "🏪 Pickup"}</span>`;
+const payPill = o => `<span class="pill ${o.payment?.state === "paid" ? "ok" : ""}">${esc(payLabel(o.payment))}</span>`;
 function hubOrderRow(o) {
-  const total = numIn(o.total, 0, 1e7, 0), items = Math.round(numIn(o.items, 0, 9999, 0));
-  return `<article class="card hub-order"><div class="mid"><b>${esc(orderNo(o.id))}</b><small class="muted">${items ? `${items} ${items === 1 ? "item" : "items"} · ` : ""}${esc(clock(orderTime(o)))}</small></div><b class="num">${inr(total)}</b></article>`;
+  const cu = o.customer && typeof o.customer === "object" ? o.customer : {}, who = [str(cu.name, 30), str(cu.area, 60)].filter(Boolean).join(" · ");
+  return `<button class="card hub-order" data-act="hub-order" data-id="${esc(o.id)}"><div class="ho-top"><b>${esc(o.id)}</b><small class="muted num">${esc(orderAgo(o.createdAt))}</small></div>
+    ${who ? `<small class="muted">${esc(who)}</small>` : ""}<span class="ho-items">${esc(itemsSummary(o.items))}</span>
+    <div class="ho-foot"><div class="meta">${fulfilPill(o)}${payPill(o)}${HUB.otab === "done" ? `<span class="pill ${orderTone(o.status)}">${esc(orderStatusLabel(o))}</span>` : ""}</div><b class="num">${inr(numIn(o.total, 0, 1e7, 0))}</b></div></button>`;
+}
+// One order for the seller: items, bill, where to deliver, the note, the timeline and the buttons the server allows.
+async function hubOrderSheet(id) {
+  if (!okOrderId(id)) return;
+  const tok = ++HUB.osheet;
+  showSheet(`<div class="sh-head" style="--k:var(--sell)"><div class="mid"><h3>${esc(id)}</h3><p>Loading…</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" id="hoSheet" data-id="${esc(id)}"><div class="sys">Loading…</div></div>`);
+  let o;
+  try { o = await http("GET", `/me/shop/orders/${encodeURIComponent(id)}`); }
+  catch (e) { if (tok === HUB.osheet && $("#hoSheet")) $("#hoSheet").innerHTML = bzSheetError(e, "order"); return; }
+  if (tok === HUB.osheet && $("#hoSheet")?.dataset.id === id) drawHubOrder(o);
+}
+function drawHubOrder(o) {
+  if (!okOrderId(o?.id)) return;
+  HUB.oOpen = o;
+  const cu = o.customer && typeof o.customer === "object" ? o.customer : {}, delivery = o.fulfilment === "delivery";
+  showSheet(`<div class="sh-head" style="--k:var(--sell)"><div class="mid"><h3>${esc(o.id)}</h3><p>${esc(orderStatusLabel(o))} · ${esc(orderAgo(o.createdAt))}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" id="hoSheet" data-id="${esc(o.id)}" style="--k:var(--sell)">
+      ${o.status === "cancelled" || o.status === "rejected" ? `<div class="ord-end bad"><b>${o.status === "cancelled" ? "The customer cancelled this order" : "You rejected this order"}</b>${o.cancelReason ? `<p>${esc(str(o.cancelReason, 200))}</p>` : ""}</div>` : ""}
+      <div class="meta">${fulfilPill(o)}${payPill(o)}<span class="pill ${orderTone(o.status)}">${esc(orderStatusLabel(o))}</span></div>
+      ${orderLinesHTML(o, `<div class="bill-h"><div><b>${esc(str(cu.name, 30) || "Customer")}</b><small>${esc(str(cu.area, 60))}</small></div><span class="num">${esc(fmtDT(o.createdAt))}</span></div>`)}
+      ${delivery ? `<div class="ord-addr"><b>Deliver to</b><p>${esc(str(o.address, 200))}</p>${o.landmark ? `<small>Landmark: ${esc(str(o.landmark, 80))}</small>` : ""}${fmtDist(o.distanceM) ? `<small>${esc(fmtDist(o.distanceM))} from your shop</small>` : ""}</div>`
+        : `<div class="ord-addr"><b>Customer picks up</b><p>They'll collect it at your shop. Mark it ready when it's packed.</p></div>`}
+      ${o.note ? `<div class="ord-addr"><b>Note from the customer</b><p>${esc(str(o.note, 200))}</p></div>` : ""}
+      <div id="hoActs">${hubActsHTML(o)}</div>
+      <h4>Timeline</h4><ul class="tr-log ord-log">${orderTimeline(o).map(r => `<li><time class="num">${esc(clock(r.at))}</time><div><b>${esc(r.label)}</b></div></li>`).join("")}</ul>
+    </div>`, () => { if (HUB.oOpen?.id === o.id) HUB.oOpen = null; });
+}
+function hubActsHTML(o) {
+  const acts = (Array.isArray(o.actions) ? o.actions : []).filter(a => sellerActionLabel(a, o.fulfilment));
+  if (!acts.length) return "";
+  const btn = (a, cls) => `<button type="button" class="btn full ${cls}" data-act="ho-act" data-a="${a}" data-id="${esc(o.id)}">${esc(sellerActionLabel(a, o.fulfilment))}${a === "reject" ? " order" : ""}</button>`;
+  return `<div class="acts ho-acts">${acts.filter(a => a !== "reject" && a !== "paid").map(a => btn(a, "k")).join("")}${acts.includes("paid") ? btn("paid", "ghost") : ""}${acts.includes("reject") ? btn("reject", "ghost") : ""}</div>`;
+}
+// A seller button: reject asks for a reason, delivery needs the customer's code; everything else goes straight to the server.
+function hubOrderAct(btn) {
+  const id = btn.dataset.id, a = btn.dataset.a, o = HUB.oOpen, box = $("#hoActs");
+  if (!box || !o || o.id !== id) return;
+  if (a === "reject") {
+    box.innerHTML = `<div class="ord-ask"><b>Reject this order?</b><label class="field"><span>WHY? THE CUSTOMER WILL SEE THIS</span><input id="hoReason" maxlength="200" placeholder="Item out of stock"></label>
+      <div class="acts"><button type="button" class="btn sm red" data-act="ho-send" data-a="reject" data-id="${esc(id)}">Reject order</button><button type="button" class="btn sm ghost" data-act="ho-back">Back</button></div></div>`;
+    return $("#hoReason").focus();
+  }
+  if (a === "delivered" && o.fulfilment === "delivery") {
+    box.innerHTML = `<div class="ord-ask"><label class="field"><span>ASK THE CUSTOMER FOR THEIR CODE</span><input id="hoOtp" class="ord-otp-in" inputmode="numeric" maxlength="4" autocomplete="one-time-code" placeholder="••••" aria-label="Customer's 4-digit delivery code"></label>
+      <div class="acts"><button type="button" class="btn sm k" data-act="ho-send" data-a="delivered" data-id="${esc(id)}">Confirm delivery</button><button type="button" class="btn sm ghost" data-act="ho-back">Back</button></div></div>`;
+    return $("#hoOtp").focus();
+  }
+  return hubOrderSend(btn, a);
+}
+const HO_DONE = { accept: "Accepted. The customer has been told.", ready: ["Marked packed. Next: out for delivery.", "Marked ready. The customer has been told to come."], out: "On the way. Ask the customer for their 4-digit code when you hand it over.", delivered: ["Delivered. Nice work!", "Handed over. Nice work!"], reject: "Order rejected. The customer has been told.", paid: "Marked as paid." };
+function hubOrderSend(btn, a) {
+  const id = btn.dataset.id, o = HUB.oOpen; if (!okOrderId(id) || !o || o.id !== id) return;
+  const body = { action: a };
+  if (a === "reject") { body.reason = str($("#hoReason")?.value, 200); if ([...body.reason].length < 3) { $("#hoReason")?.focus(); return toast("Tell the customer why (for example: item out of stock)."); } }
+  if (a === "delivered" && $("#hoOtp")) { body.otp = $("#hoOtp").value.trim(); if (!/^\d{4}$/.test(body.otp)) { $("#hoOtp").focus(); return toast("Enter the customer's 4-digit code."); } }
+  return busy(btn, async () => {
+    let r;
+    try { r = await http("POST", `/me/shop/orders/${encodeURIComponent(id)}`, body); }
+    catch (e) {
+      if (e.code === "signed_out_elsewhere") return showLogin(SIGNED_OUT_MSG);
+      if (e.code === "unauthorized") return showLogin();
+      toast(e.serverMessage || MESSAGES[e.code] || "That didn't go through. Check your connection and try again.");
+      if (e.code === "otp_wrong") { $("#hoOtp")?.select(); return; }
+      if (e.code === "wrong_step" || e.code === "not_found") { hubLoadOrders(); if (e.code === "wrong_step") hubOrderSheet(id); else closeSheet(); } // the order moved on: show its real state
+      return;
+    }
+    if (!okOrderId(r?.id)) return;
+    const done = HO_DONE[a]; toast(Array.isArray(done) ? done[o.fulfilment === "pickup" ? 1 : 0] : done || "Done.");
+    hubLoadOrders();
+    if ($("#hoSheet")?.dataset.id === id) drawHubOrder(r);
+  });
 }
 function hubProductsHTML() {
   return `<button class="mk-new card" data-act="prod-new" style="margin-top:0"><span class="plus">＋</span><span><b>Add product</b><small>Photo, name and price. Takes a minute.</small></span></button>
@@ -4373,6 +4997,7 @@ function accountSheet() {
   const due = feeDue();
   showSheet(`<div class="sh-head"><div class="mid"><h3>${esc(S.me.nick || "Your account")}</h3><p>${esc(S.me.phone || S.me.email || "")} · ${esc(S.me.area || "Area not set")}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body"><div class="menu">
+      <button data-act="orders"><span>🛍️</span><span class="mid">My orders<small>Orders from shops near you</small></span></button>
       <button data-act="history"><span>🧾</span><span class="mid">Order history<small>Bills for every order you made or delivered</small></span>${due ? `<span class="red-t num">₹${due} due</span>` : ""}</button>
       <button data-act="earnings"><span>💰</span><span class="mid">Your earnings<small>What you earned helping neighbors</small></span></button>
       <button data-act="accounts"><span>🔁</span><span class="mid">Switch account<small>Your customer and business accounts</small></span></button>
@@ -6091,6 +6716,16 @@ async function pushOpen(d) {
   if (d.recipient && d.recipient !== S.me.id) return;
   if (d.type === "news") { closeSheet(); return go("home"); }
   if (d.type === "support") { supportPending = true; return openSupportPending(); }
+  if (d.type === "order") { // a bazaar order: the shop side opens it in the Seller Hub, the customer side in the order sheet
+    const id = str(d.order, 20); if (!okOrderId(id)) return;
+    closeSheet();
+    if (d.side === "shop") {
+      if (hubOn()) { HUB.tab = "orders"; HUB.otab = "new"; renderShell(); hubPaint(true); hubLoadOrders(); return hubOrderSheet(id); }
+      HUB.nextTab = "orders"; HUB.nextOrder = id; return switchSide("shop", null, "Switched to your shop account.");
+    }
+    if (hubOn()) { ORD.pending = id; return switchSide("customer", null, "Switched to your customer account."); }
+    return orderSheet(id);
+  }
   if (hubOn() || !okId(d.post)) return;
   if (!S.posts.has(d.post)) await loadFeed();
   const p = S.posts.get(d.post); if (!p) return toast(MESSAGES.gone);
@@ -6233,7 +6868,29 @@ document.addEventListener("click", e => {
   if (act === "hub-menu") return hubMenuSheet();
   if (act === "hub-retry") { HUB.err = false; hubPaint(true); return hubLoad(); }
   if (act === "hub-tab") { if (HUB_TABS.some(([t]) => t === a.dataset.t)) { HUB.tab = a.dataset.t; renderShell(); hubPaint(true); window.scrollTo(0, 0); } return; }
-  if (act === "hub-otab") { if (ORDER_TABS.some(([t]) => t === a.dataset.t)) { HUB.otab = a.dataset.t; hubPaint(true); } return; }
+  if (act === "hub-otab") { if (isOrderTab(a.dataset.t) && HUB.otab !== a.dataset.t) { HUB.otab = a.dataset.t; hubPaint(true); hubLoadOrders(); } return; }
+  if (act === "hub-oretry") return hubLoadOrders();
+  if (act === "hub-order") return hubOrderSheet(a.dataset.id);
+  if (act === "ho-act") return hubOrderAct(a);
+  if (act === "ho-send") return hubOrderSend(a, a.dataset.a);
+  if (act === "ho-back") { const box = $("#hoActs"); if (box && HUB.oOpen) box.innerHTML = hubActsHTML(HUB.oOpen); return; }
+  // cart and bazaar orders (customer side)
+  if (act === "cart-inc") return cartChange(a.dataset.id, 1);
+  if (act === "cart-dec") return cartChange(a.dataset.id, -1);
+  if (act === "cart-rm") return cartChange(a.dataset.id, -cartQty(cart, a.dataset.id));
+  if (act === "cart-new") return cartNew(a.dataset.id, Math.round(numIn(a.dataset.qty, 1, CART_MAX_QTY, 1)));
+  if (act === "cart-keep") { $("#cartAsk").innerHTML = ""; return; }
+  if (act === "cart") return cartSheet();
+  if (act === "cart-fix") { cart = fixCart(cart, CK.quote); saveCart(); cartQuote(); return; }
+  if (act === "cart-clear") { cart = emptyCart(); CK.quote = null; CK.qerr = ""; saveCart(); return; }
+  if (act === "cart-requote") return cartQuote();
+  if (act === "cart-gps") return cartGPS(a);
+  if (act === "cart-map") return cartMap();
+  if (act === "orders") return ordersSheet();
+  if (act === "order") return orderSheet(a.dataset.id);
+  if (act === "ord-cancel-ask") return orderCancelAsk(a.dataset.id);
+  if (act === "ord-cancel-no") { const box = $("#ordCancel"); if (box && okOrderId(a.dataset.id)) box.innerHTML = `<button class="btn full ghost" data-act="ord-cancel-ask" data-id="${esc(a.dataset.id)}">Cancel order</button>`; return; }
+  if (act === "ord-cancel") return orderCancel(a);
   if (act === "shop-edit") return shopFormSheet(null);
   if (act === "prod-new") return productFormSheet(null);
   if (act === "prod-edit") { const it = MY.items.find(x => x.id === a.dataset.id); return it ? productFormSheet(it) : toast("This product was removed."); }

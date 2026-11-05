@@ -172,7 +172,7 @@ func (a *App) isAdminEmail(email string) bool {
 
 // GET /v1/auth/config: what the login screen can offer.
 func (a *App) authConfig(w http.ResponseWriter, r *http.Request) error {
-	return ok(w, map[string]any{"googleClientId": a.cfg.GoogleClientID, "phone": true, "phoneSignup": !a.cfg.PhoneSignupClosed, "shopHome": a.cfg.ShopHome})
+	return ok(w, map[string]any{"googleClientId": a.cfg.GoogleClientID, "phone": true, "phoneSignup": !a.cfg.PhoneSignupClosed, "shopHome": a.cfg.ShopHome, "orderDeliveryFee": a.cfg.OrderDeliveryFee})
 }
 
 // POST /v1/auth/google {credential, link}: log in (or sign up) with Google; with link=true while

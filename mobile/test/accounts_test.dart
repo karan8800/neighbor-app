@@ -13,6 +13,7 @@ import 'package:neighbor/features/accounts/accounts.dart';
 import 'package:neighbor/features/accounts/seller_hub.dart';
 import 'package:neighbor/features/bazaar/bazaar_api.dart';
 import 'package:neighbor/features/bazaar/bazaar_models.dart';
+import 'package:neighbor/features/bazaar/order_models.dart';
 import 'package:neighbor/ui/theme.dart';
 import 'package:neighbor/ui/widgets.dart';
 
@@ -110,6 +111,10 @@ class _FakeShop extends BazaarClient {
       'status': 'active',
     })!,
   ];
+
+  // no orders yet in these tests (orders_test.dart covers the Orders tab)
+  @override
+  Future<HubOrdersPage> shopOrders({String view = 'new'}) async => HubOrdersPage(view: view);
 }
 
 // --- a fake HttpClient answering every request with one error (like api_session_test.dart)
@@ -239,35 +244,6 @@ void main() {
       expect(startCards.map((c) => c.title), ['Sell products', 'Sell food', 'Become a rider']);
     });
 
-    test('orders are grouped by step and summed for today', () {
-      final now = DateTime(2026, 11, 5, 12);
-      final today = now.millisecondsSinceEpoch;
-      final yesterday = now.subtract(const Duration(days: 1)).millisecondsSinceEpoch;
-      final orders = [
-        for (final o in [
-          {'id': 'o_1', 'status': 'placed', 'total': 120, 'at': today},
-          {'id': 'o_2', 'status': 'preparing', 'total': 80, 'at': today - 1000},
-          {'id': 'o_3', 'status': 'ready', 'total': 50, 'at': yesterday},
-          {'id': 'o_4', 'status': 'delivered', 'total': 200, 'at': today - 2000},
-          {'id': 'o_5', 'status': 'cancelled', 'total': 999, 'at': today - 3000},
-          {'id': 'o_6', 'status': 'placed', 'total': 10, 'at': today - 500},
-          {'status': 'placed'},
-        ])
-          ?HubOrder.parse(o),
-      ];
-      expect(orders, hasLength(6));
-      final g = groupOrders(orders);
-      expect(g.keys, ['new', 'preparing', 'ready', 'done']);
-      expect(g['new']!.map((o) => o.id), ['o_1', 'o_6']); // newest first
-      expect(g['preparing']!.single.id, 'o_2');
-      expect(g['ready']!.single.id, 'o_3');
-      expect(g['done']!.map((o) => o.id), ['o_4', 'o_5']);
-      expect(groupOrders(const []).values.every((l) => l.isEmpty), isTrue);
-      final s = ordersSummary(orders, now);
-      expect(s.orders, 5);
-      expect(s.sales, 120 + 80 + 200 + 10);
-      expect(s.pending, 4);
-    });
   });
 
   group('wrong side', () {
@@ -412,7 +388,7 @@ void main() {
         expect(find.text("Today's sales"), findsOneWidget);
         expect(find.text('Pending'), findsOneWidget);
         expect(find.text('₹0'), findsOneWidget);
-        for (final s in ['New 0', 'Preparing 0', 'Ready 0', 'Done 0']) {
+        for (final s in ['New 0', 'Preparing 0', 'Ready 0', 'Done']) {
           expect(find.text(s), findsOneWidget);
         }
         expect(find.text('No orders yet'), findsOneWidget);

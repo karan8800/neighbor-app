@@ -11,7 +11,7 @@ function helpers() {
   const end = html.indexOf('// ---------- end account helpers ----------', start);
   assert.ok(start >= 0 && end > start, 'account helpers are a separately testable block');
   const ctx = vm.createContext({});
-  vm.runInContext(html.slice(start, end) + ';this.out={sideOf,wrongSideTarget,accountRows,canStartBusiness,startCards,ORDER_TABS,groupOrders,orderSummary};', ctx);
+  vm.runInContext(html.slice(start, end) + ';this.out={sideOf,wrongSideTarget,accountRows,canStartBusiness,startCards,ORDER_TABS,isOrderTab};', ctx);
   return ctx.out;
 }
 const plain = v => JSON.parse(JSON.stringify(v));
@@ -71,22 +71,9 @@ test('"Start a business": shown only when the server offers something; only Sell
   assert.deepEqual(early.slice(1).map(c => [c.enabled, c.soon]), [[false, true], [false, true]]);
 });
 
-test('orders group into New / Preparing / Ready / Done, newest first; unknown statuses are left out', () => {
-  const { ORDER_TABS, groupOrders } = helpers();
-  assert.deepEqual(plain(ORDER_TABS).map(t => t[1]), ['New', 'Preparing', 'Ready', 'Done']);
-  const g = plain(groupOrders([
-    { id: 'a', status: 'new', at: 1 }, { id: 'b', status: 'placed', at: 5 }, { id: 'c', status: 'accepted', at: 2 }, { id: 'd', status: 'ready', at: 3 },
-    { id: 'e', status: 'delivered', at: 4 }, { id: 'f', status: 'cancelled', at: 6 }, { id: 'g', status: 'weird', at: 7 }, { id: 'h', status: 'toString' }, null, 'x', { id: 'i' }
-  ]));
-  assert.deepEqual(Object.fromEntries(Object.entries(g).map(([k, v]) => [k, v.map(o => o.id)])),
-    { new: ['b', 'a'], preparing: ['c'], ready: ['d'], done: ['f', 'e'] });
-  for (const bad of [null, undefined, 'x', {}]) assert.deepEqual(plain(groupOrders(bad)), { new: [], preparing: [], ready: [], done: [] });
-});
-
-test("today's summary: orders and sales since the start of today, pending across open tabs", () => {
-  const { orderSummary } = helpers();
-  assert.deepEqual(plain(orderSummary([], 1000)), { orders: 0, sales: 0, pending: 0 });
-  const list = [{ status: 'new', at: 1500, total: 100 }, { status: 'ready', at: 500, total: 300 }, { status: 'done', at: 2000, total: 250.4 },
-    { status: 'cancelled', at: 2100, total: 999 }, { status: 'preparing', at: 1200, total: -5 }, { status: 'done', at: 1100, total: 'x' }];
-  assert.deepEqual(plain(orderSummary(list, 1000)), { orders: 5, sales: 350, pending: 3 });
+test('seller order tabs are the four server views; anything else is not a tab', () => {
+  const { ORDER_TABS, isOrderTab } = helpers();
+  assert.deepEqual(plain(ORDER_TABS), [['new', 'New'], ['preparing', 'Preparing'], ['ready', 'Ready'], ['done', 'Done']]);
+  for (const t of ['new', 'preparing', 'ready', 'done']) assert.equal(isOrderTab(t), true, t);
+  for (const bad of ['all', 'placed', '', 'NEW', null, undefined, 0, 'constructor']) assert.equal(isOrderTab(bad), false, String(bad));
 });

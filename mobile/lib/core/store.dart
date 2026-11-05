@@ -12,6 +12,7 @@ import 'geo.dart';
 import 'json.dart';
 import 'models.dart';
 import 'prefs.dart';
+import '../features/bazaar/cart.dart';
 
 enum AppPhase { starting, loggedOut, live }
 
@@ -61,6 +62,7 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   final _messages = StreamController<Map<String, dynamic>>.broadcast();
   final _rides = StreamController<void>.broadcast();
   final _support = StreamController<void>.broadcast();
+  final _orders = StreamController<String>.broadcast();
 
   /// Toasts to show (new offer, order confirmed, ...).
   Stream<Notice> get notices => _notices.stream;
@@ -73,6 +75,13 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
 
   /// My support chat changed (a reply, resolved, a call noted): an open support screen refetches it.
   Stream<void> get supportChanged => _support.stream;
+
+  /// A bazaar order changed (its id, like "ND-100001"): open order screens and the Seller Hub
+  /// refetch it.
+  Stream<String> get ordersChanged => _orders.stream;
+
+  /// Lets tests (and the app, after it changed an order itself) ring the same bell.
+  void orderChanged(String id) => _orders.add(id);
 
   void notice(String text, {String? go}) => _notices.add(Notice(text, go: go));
 
@@ -164,6 +173,8 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     posts = {};
     people = {};
     _loadedOnce = false;
+    Cart.instance
+        .clear(); // a shared phone must not hand the next person this cart
   }
 
   void _authLost(ApiException e) {
@@ -419,6 +430,11 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
       case 'support':
         _support.add(null);
         return; // only the support chat changed, not the feed
+      case 'order':
+        // a bazaar order moved (placed, accepted, packed, ...): the order screen, "Your orders"
+        // and the Seller Hub refetch it; the neighbor feed didn't change
+        _orders.add(asStr(ev['post'], 40));
+        return;
     }
     scheduleRefresh();
   }

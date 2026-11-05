@@ -24,19 +24,21 @@ type Config struct {
 	// owner. New accounts sign up with Google. Use it while there is no real SMS provider.
 	PhoneSignupClosed bool
 	// ShopHome (SHOP_HOME=true) makes the bazaar the home page. Sellers can list before it is on.
-	ShopHome       bool
-	AdminPhones    []string // phone numbers (E.164) that become admin on login
-	OwnerPhones    []string // explicitly configured verified identities with owner permissions
-	OwnerEmails    []string // never inferred from legacy ADMIN_* values
-	AllowedOrigins []string // extra origins allowed to call the API (the site itself is always allowed)
-	WebDir         string   // folder with the website (served at /)
-	UploadDir      string   // where photos are stored (local disk; swap for S3 in production)
-	OTPPepper      string   // secret mixed into OTP hashes
-	SMSProvider    string   // console | msg91
-	MSG91AuthKey   string
-	MSG91Template  string
-	CookieSecure   bool // Secure flag on cookies (true behind HTTPS)
-	TrustProxy     bool // read the client IP from X-Forwarded-For (only behind a load balancer)
+	ShopHome bool
+	// OrderDeliveryFee: the flat delivery charge (rupees) on bazaar orders until surge/distance pricing exists.
+	OrderDeliveryFee int
+	AdminPhones      []string // phone numbers (E.164) that become admin on login
+	OwnerPhones      []string // explicitly configured verified identities with owner permissions
+	OwnerEmails      []string // never inferred from legacy ADMIN_* values
+	AllowedOrigins   []string // extra origins allowed to call the API (the site itself is always allowed)
+	WebDir           string   // folder with the website (served at /)
+	UploadDir        string   // where photos are stored (local disk; swap for S3 in production)
+	OTPPepper        string   // secret mixed into OTP hashes
+	SMSProvider      string   // console | msg91
+	MSG91AuthKey     string
+	MSG91Template    string
+	CookieSecure     bool // Secure flag on cookies (true behind HTTPS)
+	TrustProxy       bool // read the client IP from X-Forwarded-For (only behind a load balancer)
 	// DevShowAdminOTP also shows admin login codes on screen in DEV_MODE. Off by default so a shared
 	// test link can't be used to log in as the admin; admins read their code from the server log.
 	DevShowAdminOTP bool
@@ -101,6 +103,7 @@ func Load() (Config, error) {
 		DevMode:               env("DEV_MODE", "false") == "true",
 		PhoneSignupClosed:     strings.EqualFold(strings.TrimSpace(env("PHONE_SIGNUP", "true")), "false"),
 		ShopHome:              env("SHOP_HOME", "false") == "true",
+		OrderDeliveryFee:      envInt("ORDER_DELIVERY_FEE", 20),
 		WebDir:                env("WEB_DIR", "../web"),
 		UploadDir:             env("UPLOAD_DIR", "./uploads"),
 		OTPPepper:             env("OTP_PEPPER", ""),

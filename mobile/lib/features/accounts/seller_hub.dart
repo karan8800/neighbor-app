@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
-import '../../core/format.dart';
-import '../../core/json.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import '../account/account_sheet.dart';
@@ -14,6 +12,7 @@ import '../bazaar/bazaar_models.dart';
 import '../bazaar/bazaar_widgets.dart';
 import '../bazaar/my_shop.dart';
 import 'accounts.dart';
+import 'hub_orders.dart';
 
 /// The business side of the app for a shop (like a restaurant partner app): orders, products
 /// and the shop. It replaces the whole customer app while this session is on the shop side,
@@ -37,7 +36,29 @@ class _SellerHubState extends State<SellerHub> {
   @override
   void initState() {
     super.initState();
+    hubOpenOrder.addListener(_openPending);
     unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    hubOpenOrder.removeListener(_openPending);
+    super.dispose();
+  }
+
+  /// Opens the order a tapped notification asked for, once the shop is known.
+  void _openPending() {
+    final id = hubOpenOrder.value;
+    if (id == null || !mounted || _shop == null) return;
+    hubOpenOrder.value = null;
+    setState(() => _tab = 0);
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => HubOrderScreen(id: id, client: widget.client),
+        ),
+      ),
+    );
   }
 
   Future<void> _load() async {
@@ -50,6 +71,7 @@ class _SellerHubState extends State<SellerHub> {
         _loading = false;
         _error = '';
       });
+      if (hubOpenOrder.value != null) _openPending();
     } on ApiException catch (e) {
       if (!mounted || my != _seq) return;
       setState(() {
@@ -287,7 +309,7 @@ class _SellerHubState extends State<SellerHub> {
     return IndexedStack(
       index: _tab,
       children: [
-        const HubOrdersTab(),
+        HubOrdersTab(client: widget.client),
         MyShopScreen(client: widget.client, inHub: true),
         HubShopTab(shop: s, onEdit: _editShop, onRefresh: _load),
       ],
@@ -309,211 +331,7 @@ ShopDraft shopDraftOf(ShopInfo s) => ShopDraft(
   isOpen: s.isOpen,
 );
 
-// ---------------------------------------------------------------- orders
-
-/// The order steps a seller works through.
-const orderStages = <({String id, String label})>[
-  (id: 'new', label: 'New'),
-  (id: 'preparing', label: 'Preparing'),
-  (id: 'ready', label: 'Ready'),
-  (id: 'done', label: 'Done'),
-];
-
-/// One customer order for the shop (orders arrive in the next phase).
-class HubOrder {
-  const HubOrder({
-    required this.id,
-    required this.status,
-    this.total = 0,
-    this.at = 0,
-  });
-  final String id, status;
-  final int total;
-
-  /// When it was placed (ms since epoch).
-  final int at;
-
-  /// Which step it is on: new, preparing, ready or done.
-  String get stage => orderStage(status);
-
-  static HubOrder? parse(Object? v) {
-    final m = asMap(v);
-    final id = asId(m['id']);
-    if (id == null) return null;
-    return HubOrder(
-      id: id,
-      status: asStr(m['status'], 30),
-      total: asInt(m['total'], 0, 0),
-      at: asInt(m['at'], 0, 0),
-    );
-  }
-}
-
-String orderStage(String status) => switch (status) {
-  'accepted' || 'preparing' || 'packing' => 'preparing',
-  'ready' || 'picked' || 'out_for_delivery' => 'ready',
-  'done' ||
-  'delivered' ||
-  'completed' ||
-  'cancelled' ||
-  'rejected' ||
-  'declined' => 'done',
-  _ => 'new',
-};
-
-/// Orders by step (every step present, newest first in each).
-Map<String, List<HubOrder>> groupOrders(Iterable<HubOrder> orders) {
-  final out = {for (final s in orderStages) s.id: <HubOrder>[]};
-  for (final o in orders) {
-    out[o.stage]!.add(o);
-  }
-  for (final l in out.values) {
-    l.sort((a, b) => b.at.compareTo(a.at));
-  }
-  return out;
-}
-
-/// Today's orders, today's sales (cancelled ones don't count) and orders still to finish.
-({int orders, int sales, int pending}) ordersSummary(
-  Iterable<HubOrder> orders,
-  DateTime now,
-) {
-  var count = 0, sales = 0, pending = 0;
-  for (final o in orders) {
-    final t = DateTime.fromMillisecondsSinceEpoch(o.at);
-    final today =
-        t.year == now.year && t.month == now.month && t.day == now.day;
-    final dropped = const {
-      'cancelled',
-      'rejected',
-      'declined',
-    }.contains(o.status);
-    if (today) {
-      count++;
-      if (!dropped) sales += o.total;
-    }
-    if (o.stage != 'done') pending++;
-  }
-  return (orders: count, sales: sales, pending: pending);
-}
-
-class HubOrdersTab extends StatefulWidget {
-  const HubOrdersTab({super.key, this.orders = const []});
-  final List<HubOrder> orders;
-  @override
-  State<HubOrdersTab> createState() => _HubOrdersTabState();
-}
-
-class _HubOrdersTabState extends State<HubOrdersTab> {
-  String _stage = 'new';
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    final groups = groupOrders(widget.orders);
-    final sum = ordersSummary(widget.orders, DateTime.now());
-    final list = groups[_stage]!;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: _Stat(label: "Today's orders", value: '${sum.orders}'),
-            ),
-            gap8,
-            Expanded(
-              child: _Stat(label: "Today's sales", value: inr(sum.sales)),
-            ),
-            gap8,
-            Expanded(
-              child: _Stat(label: 'Pending', value: '${sum.pending}'),
-            ),
-          ],
-        ),
-        gap16,
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final s in orderStages)
-              ChoiceChip(
-                label: Text('${s.label} ${groups[s.id]!.length}'),
-                selected: _stage == s.id,
-                selectedColor: c.accent.withValues(alpha: .18),
-                onSelected: (_) => setState(() => _stage = s.id),
-              ),
-          ],
-        ),
-        gap16,
-        if (widget.orders.isEmpty)
-          const EmptyState(
-            icon: Icons.receipt_long_outlined,
-            title: 'No orders yet',
-            body:
-                "When customers order from your shop, they'll show up here.",
-          )
-        else if (list.isEmpty)
-          const EmptyState(
-            icon: Icons.inbox_outlined,
-            title: 'Nothing here right now',
-          )
-        else
-          for (final o in list) ...[
-            Card(
-              margin: EdgeInsets.zero,
-              child: ListTile(
-                title: Text('Order ${o.id}'),
-                subtitle: Text(o.at > 0 ? clock(o.at) : ''),
-                trailing: Text(
-                  inr(o.total),
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-              ),
-            ),
-            gap8,
-          ],
-      ],
-    );
-  }
-}
-
-class _Stat extends StatelessWidget {
-  const _Stat({required this.label, required this.value});
-  final String label, value;
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                value,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w900,
-                  fontSize: 22,
-                ),
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              maxLines: 2,
-              style: TextStyle(color: c.muted, fontSize: 12.5),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
+// The Orders tab and the order page live in hub_orders.dart (real orders from GET /me/shop/orders).
 
 // ---------------------------------------------------------------- shop
 

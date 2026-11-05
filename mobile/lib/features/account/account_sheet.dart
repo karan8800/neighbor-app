@@ -14,6 +14,7 @@ import '../../ui/widgets.dart';
 import '../auth/profile_screen.dart';
 import '../notify/push.dart';
 import '../bazaar/bazaar_api.dart';
+import '../bazaar/order_screen.dart';
 import '../accounts/account_switcher.dart';
 import '../accounts/accounts.dart';
 import '../updates/app_update_host.dart';
@@ -126,6 +127,13 @@ class _AccountSheetState extends State<_AccountSheet> {
                 )
               : null,
           onTap: () => _then((o) => unawaited(openHistory(o))),
+        ),
+        gap8,
+        MenuRow(
+          icon: Icons.shopping_bag_outlined,
+          title: 'My orders',
+          subtitle: 'What you ordered from shops near you',
+          onTap: () => _then((o) => unawaited(openMyOrders(o))),
         ),
         gap8,
         MenuRow(

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
+import '../../core/format.dart';
 import '../../core/store.dart';
 import '../../ui/nav.dart';
 import '../../ui/theme.dart';
@@ -13,16 +14,23 @@ import 'bazaar_api.dart';
 import 'bazaar_models.dart';
 import 'bazaar_search.dart';
 import 'bazaar_widgets.dart';
+import 'cart.dart';
+import 'cart_widgets.dart';
+import 'order_models.dart';
+import 'order_screen.dart';
 
 /// The bazaar home (GET /bazaar): search, categories, shops near you and fresh products, then
 /// the neighbor sections. Shown on the Home tab when the server's shopHome flag is on.
 class BazaarHome extends StatefulWidget {
-  const BazaarHome({super.key, this.top = const [], required this.onNeighborRequests, this.client, this.store});
+  const BazaarHome({super.key, this.top = const [], required this.onNeighborRequests, this.client, this.store, this.cart});
 
   /// Boxes that must stay on Home (admin notice, app fee, confirmations).
   final List<Widget> top;
   final VoidCallback onNeighborRequests;
   final BazaarClient? client;
+
+  /// The cart (the app's one by default; tests pass their own).
+  final Cart? cart;
 
   /// Watched for area changes (reloads the bazaar); the app's store by default.
   final AppStore? store;
@@ -40,18 +48,37 @@ class _BazaarHomeState extends State<BazaarHome> {
   int _seq = 0;
   String _place = '';
 
+  /// My orders that are still going (the "Your orders" strip); refetched on every order event.
+  List<Order> _open = const [];
+  int _ordersSeq = 0;
+  StreamSubscription<String>? _ordersSub;
+
   @override
   void initState() {
     super.initState();
     _place = _placeKey();
     _store.addListener(_onStore);
+    _ordersSub = _store.ordersChanged.listen((_) => unawaited(_loadOrders()));
     unawaited(_load());
+    unawaited(_loadOrders());
   }
 
   @override
   void dispose() {
     _store.removeListener(_onStore);
+    unawaited(_ordersSub?.cancel());
     super.dispose();
+  }
+
+  Future<void> _loadOrders() async {
+    final my = ++_ordersSeq;
+    try {
+      final l = await _client.myOrders();
+      if (!mounted || my != _ordersSeq) return;
+      setState(() => _open = l.where((o) => o.open).toList());
+    } on ApiException {
+      // the strip just stays as it was; the bazaar itself shows its own error
+    }
   }
 
   String _placeKey() {
@@ -88,11 +115,11 @@ class _BazaarHomeState extends State<BazaarHome> {
 
   Future<void> _refresh() async {
     unawaited(loadShopHome());
-    await Future.wait([_load(), _store.refresh()]);
+    await Future.wait([_load(), _loadOrders(), _store.refresh()]);
   }
 
   void _search({String q = '', String cat = ''}) => Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => BazaarSearchScreen(query: q, cat: cat, client: widget.client)),
+        MaterialPageRoute<void>(builder: (_) => BazaarSearchScreen(query: q, cat: cat, client: widget.client, cart: widget.cart)),
       );
 
   // customers start a shop from "What would you like to do?" (the shop has its own Seller Hub side)
@@ -103,7 +130,7 @@ class _BazaarHomeState extends State<BazaarHome> {
     final c = context.c;
     final d = _data;
     final err = _error;
-    return RefreshIndicator(
+    final list = RefreshIndicator(
       onRefresh: _refresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -111,6 +138,7 @@ class _BazaarHomeState extends State<BazaarHome> {
         children: [
           _SearchBox(onTap: () => _search()),
           for (final w in widget.top) w,
+          if (_open.isNotEmpty) ...[gap12, _YourOrders(orders: _open, client: widget.client)],
           gap12,
           if (d == null && _loading)
             const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
@@ -128,6 +156,11 @@ class _BazaarHomeState extends State<BazaarHome> {
         ],
       ),
     );
+    // the cart bar sticks to the bottom while the cart has items
+    return Column(children: [
+      Expanded(child: list),
+      CartBar(cart: widget.cart, client: widget.client),
+    ]);
   }
 
   List<Widget> _content(BazaarHomeData d, NColors c) {
@@ -157,15 +190,62 @@ class _BazaarHomeState extends State<BazaarHome> {
       if (d.shops.isNotEmpty) ...[
         Text('Shops near you', style: context.tt.titleMedium),
         gap8,
-        ShopRow(shops: d.shops, client: widget.client),
+        ShopRow(shops: d.shops, client: widget.client, cart: widget.cart),
         gap16,
       ],
       if (d.fresh.isNotEmpty) ...[
         Text('Fresh near you', style: context.tt.titleMedium),
         gap8,
-        ProductGrid(products: d.fresh, client: widget.client),
+        ProductGrid(products: d.fresh, client: widget.client, cart: widget.cart),
       ],
     ];
+  }
+}
+
+/// "Your orders": the orders still on their way, newest first, and "See all".
+class _YourOrders extends StatelessWidget {
+  const _YourOrders({required this.orders, this.client});
+  final List<Order> orders;
+  final BazaarClient? client;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Expanded(child: Text('Your orders', style: context.tt.titleMedium)),
+        TextButton(onPressed: () => openMyOrders(context, client: client), child: const Text('See all')),
+      ]),
+      SizedBox(
+        height: 92,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: orders.length,
+          separatorBuilder: (_, _) => gap8,
+          itemBuilder: (ctx, i) {
+            final o = orders[i];
+            return SizedBox(
+              width: 220,
+              child: Card(
+                margin: EdgeInsets.zero,
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => openOrder(context, o.id, order: o, client: client),
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Text(o.shop.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Text('${o.id} · ${inr(o.total)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontSize: 12.5)),
+                      const SizedBox(height: 4),
+                      Pill(o.statusLabel, color: orderStatusColor(c, o.status)),
+                    ]),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    ]);
   }
 }
 

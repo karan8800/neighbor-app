@@ -8,12 +8,15 @@ import '../../ui/widgets.dart';
 import 'bazaar_api.dart';
 import 'bazaar_models.dart';
 import 'bazaar_widgets.dart';
+import 'cart.dart';
+import 'cart_widgets.dart';
 
-/// One product (GET /products/{id}): photos, price, details, its shop. Buying opens in phase 2.
+/// One product (GET /products/{id}): photos, price, details, its shop and "Add to cart".
 class ProductScreen extends StatefulWidget {
-  const ProductScreen({super.key, required this.id, this.client});
+  const ProductScreen({super.key, required this.id, this.client, this.cart});
   final String id;
   final BazaarClient? client;
+  final Cart? cart;
   @override
   State<ProductScreen> createState() => _ProductScreenState();
 }
@@ -101,14 +104,16 @@ class _ProductScreenState extends State<ProductScreen> {
                       gap16,
                       const FieldLabel('Sold by'),
                       gap8,
-                      _ShopCardRow(shop: p.shop!, onTap: () => openShop(context, p.shop!.id, client: widget.client)),
+                      _ShopCardRow(shop: p.shop!, onTap: () => openShop(context, p.shop!.id, client: widget.client, cart: widget.cart)),
                     ],
                     gap24,
-                    const FilledButton(onPressed: null, style: ButtonStyle(minimumSize: WidgetStatePropertyAll(Size(64, 48))), child: Text('Buying opens soon')),
+                    // "Add to cart", then − 1 + (out of stock stays disabled)
+                    CartStepper(product: p, cart: widget.cart, big: true),
                   ]),
                 ),
               ],
             ),
+      bottomNavigationBar: CartBar(cart: widget.cart, client: widget.client),
     );
   }
 
