@@ -179,6 +179,8 @@ func (a *App) Routes() http.Handler {
 					r.Get("/products/{id}", h(a.productPage))
 					r.Post("/share", h(a.share))
 					// buying from the bazaar
+					r.Get("/search", h(a.search))
+					r.Get("/search/suggest", h(a.suggest))
 					r.Post("/orders/quote", h(a.quoteOrder))
 					r.Post("/orders", h(a.placeBazaarOrder))
 					r.Get("/orders", h(a.myOrders))
@@ -242,6 +244,7 @@ func (a *App) Routes() http.Handler {
 						r.Delete("/pin", h(a.pinClear))
 						r.Post("/pin/lock", h(a.pinLock))
 						r.Get("/overview", h(a.adminOverview))
+						r.Get("/search-report", h(a.searchReport))
 						r.Get("/users/{id}", h(a.adminUser))
 						r.Post("/posts/{id}", h(a.adminPostAction))
 						r.Post("/users/{id}", h(a.adminUserAction))

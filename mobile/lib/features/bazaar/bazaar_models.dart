@@ -273,11 +273,14 @@ class BazaarHomeData {
 
 /// One page of GET /bazaar/search.
 class SearchPage {
-  const SearchPage({this.items = const [], this.shops = const [], this.more = false, this.page = 0, this.wider = false});
+  const SearchPage({this.items = const [], this.shops = const [], this.more = false, this.page = 0, this.wider = false, this.didYouMean = ''});
   final List<ProductCard> items;
   final List<ShopCard> shops;
   final bool more, wider;
   final int page;
+
+  /// A close product name or vocabulary word when page 0 found nothing ("plumbr" → "plumber"); else ''.
+  final String didYouMean;
 
   static SearchPage parse(Map<String, dynamic> m) => SearchPage(
         items: ProductCard.list(m['items']),
@@ -285,6 +288,7 @@ class SearchPage {
         more: asBool(m['more']),
         page: asInt(m['page'], 0, 0, 50),
         wider: asBool(m['wider']),
+        didYouMean: asStr(m['didYouMean'], 80),
       );
 }
 

@@ -704,18 +704,42 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .combo{position:relative}
 .combo input{padding-right:38px}
 .combo .clr{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:28px;height:28px;border-radius:50%;border:0;background:var(--sunk);color:var(--muted);font-size:1rem;line-height:1}
-.combo ul{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:15;margin:0;padding:4px;list-style:none;background:var(--surface);border:1px solid var(--line);border-radius:12px;max-height:290px;overflow:auto;box-shadow:0 10px 28px rgb(0 0 0 / .18)}
-.combo li{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;cursor:pointer}
-.combo li[aria-selected="true"],.combo li:hover{background:var(--sunk)}
-.combo li svg.i{width:18px;height:18px;color:var(--muted)}
-.combo li .t{min-width:0;flex:1}
-.combo li b{display:block;font-weight:700;overflow-wrap:anywhere}
-.combo li small{display:block;color:var(--muted);font-size:.8rem}
-.combo li .d{font-size:.78rem;color:var(--muted);white-space:nowrap}
+.combo ul,.srch-box ul{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:15;margin:0;padding:4px;list-style:none;background:var(--surface);border:1px solid var(--line);border-radius:12px;max-height:290px;overflow:auto;box-shadow:0 10px 28px rgb(0 0 0 / .18)}
+.combo li,.srch-box li{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;cursor:pointer}
+.combo li[aria-selected="true"],.combo li:hover,.srch-box li[aria-selected="true"],.srch-box li:hover{background:var(--sunk)}
+.combo li svg.i,.srch-box li svg.i{width:18px;height:18px;color:var(--muted);flex:none}
+.combo li .t,.srch-box li .t{min-width:0;flex:1}
+.combo li b,.srch-box li b{display:block;font-weight:700;overflow-wrap:anywhere}
+.combo li small,.srch-box li small{display:block;color:var(--muted);font-size:.8rem}
+.combo li .d,.srch-box li .d{font-size:.78rem;color:var(--muted);white-space:nowrap}
 .combo li.sep{border-top:1px solid var(--line);border-radius:0 0 9px 9px;margin-top:4px}
-.combo .head{padding:6px 10px 2px;font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);cursor:default}
+.combo .head,.srch-box .head{padding:6px 10px 2px;font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);cursor:default}
 .combo .head.attrib{text-align:right;text-transform:none;letter-spacing:0;font-weight:500;font-family:Roboto,Arial,sans-serif;font-size:.75rem}
-.combo .head:hover{background:none}
+.combo .head:hover,.srch-box .head:hover{background:none}
+/* search box with suggestions (Home bazaar, Food, Rent, Market) and its results */
+.srch-box{position:relative}
+.srch-box input[type=search]::-webkit-search-cancel-button{display:none} /* one clear button only: ours */
+.srch-box .mk-search input{padding-right:40px}
+.srch-box .clr{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:30px;height:30px;border-radius:50%;border:0;background:var(--sunk);color:var(--muted);font-size:1.1rem;line-height:1;cursor:pointer}
+.srch-box li .kind{font-size:.72rem;color:var(--muted);white-space:nowrap;text-transform:uppercase;letter-spacing:.04em}
+.srch-box li.word b{font-weight:600}.srch-box li.word b em{font-style:normal;color:var(--muted);font-weight:500}
+.srch-wrap{margin:10px 0 4px}
+.srch-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 0 10px;min-width:0}
+.srch-head b{min-width:0;overflow-wrap:anywhere}
+.srch-res h2{margin-top:18px}
+.srch-res .empty .acts{justify-content:center;margin-top:10px;flex-wrap:wrap}
+.srch-rep{padding:14px;margin-top:14px}
+.srch-rep .rep-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.srch-rep .rep-head select{width:auto;padding:7px 10px;font-size:.9rem}
+.srch-rep .tot{font-size:1.05rem;font-weight:700;margin:8px 0 2px}
+.srch-rep h3{font-size:.95rem;margin:16px 0 4px}
+.srch-rep .rows{display:flex;flex-direction:column}
+.srch-rep .r{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);min-width:0}
+.srch-rep .r:last-child{border-bottom:0}
+.srch-rep .r>span{min-width:0;display:flex;flex-direction:column}
+.srch-rep .r b{overflow-wrap:anywhere}
+.srch-rep .r small{color:var(--muted);font-size:.8rem}
+.srch-rep .r .n{flex:none;font-weight:700}
 .dest-chip{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.85rem;color:var(--muted)}
 .dots{display:flex;flex-direction:column;align-items:center;gap:3px;padding-top:30px}
 .ride-pts{display:grid;grid-template-columns:18px minmax(0,1fr);gap:0 10px}
@@ -1645,6 +1669,7 @@ function applyFeed(f) {
   S.expiredRecent = new Set((Array.isArray(f.expiredRecent) ? f.expiredRecent : []).filter(okId));
   applyBlock();
   notifyChanges(prev, m);
+  srMerge(); // keep the open search's farther-away results reachable (see SR)
   if (S.mode !== "live") { S.mode = "live"; closeLoginIfOpen(); renderView(); connectWS(); if (S.isAdmin) loadPin().then(() => { if (adminRequested && S.isAdmin && S.mode === 'live') { adminRequested = false; go('admin'); } }); else if (adminRequested) { adminRequested = false; toast('This account does not have admin access.'); } pushSync(); setTimeout(pushOpenPending, 0); }
   else refresh();
   if (S.view === "bike" && bikeTab === "seg" && !hubOn()) loadRides();
@@ -1791,6 +1816,7 @@ function renderView() {
   if (v === "food") bindDishForm();
   if (v === "sell") bindMarket();
   if (S.view === "home" && $("#bzRoot")) bindBazaar();
+  bindSearchBar(v); // Food, Rent and Market search; other views have no box
   refresh();
   drawCartBar(); // the sticky cart bar lives on the bazaar home only
 }
@@ -2044,6 +2070,8 @@ function foodHTML() {
   const tab = (t, label) => `<button role="tab" data-act="food-tab" data-t="${t}" aria-selected="${foodTab === t}">${label}</button>`;
   return `
   <section class="sec" style="--k:var(--food)"><span class="ic">${ic("food")}</span><div><h1>Food Friend</h1><p>Home food from neighbors: buy what's cooked nearby, sell yours, or ask someone to cook.</p></div></section>
+  ${searchBarHTML("food")}
+  <div id="secBody" style="--k:var(--food)">
   <div class="seg" role="tablist" aria-label="Food">${tab("ready", `🍲 Ready nearby <span class="num" id="dishCnt"></span>`)}${tab("sell", "👩‍🍳 Sell your food")}${tab("ask", "🙋 Ask someone to cook")}</div>
   <div data-pane="ready" ${foodTab === "ready" ? "" : "hidden"}>
     <div id="pendingDishOrders"></div>
@@ -2067,7 +2095,8 @@ function foodHTML() {
     <h2>Orders for your food</h2><div class="list" id="sellerOrders"></div>
     <h2>Your food listings</h2><div class="list" id="myDishes"></div>
   </div>
-  <div data-pane="ask" ${foodTab === "ask" ? "" : "hidden"}>${askPane}</div>`;
+  <div data-pane="ask" ${foodTab === "ask" ? "" : "hidden"}>${askPane}</div>
+  </div>`;
 }
 const dishLeft = p => p.items.reduce((t, i) => t + i.left, 0);
 const dishFrom = p => Math.min(...p.items.map(i => i.price));
@@ -2313,13 +2342,16 @@ function askHTML(k) {
     <label class="field"><span>I NEED IT WITHIN</span><select id="need">${opts(RENT_NEED, "30 min")}</select></label>
     <label class="field"><span>NOTE</span><input id="note" maxlength="140" placeholder="Will return it by 7 pm"></label>`;
   const btnText = { bike:"Request a ride", food:"Ask neighbors", rent:"Request to rent" }[k];
+  // Rent gets a search bar and a wrapper the search can hide; Food's copy of this form sits inside foodHTML's own wrapper
+  const search = k === "rent";
   return `
   <section class="sec" style="--k:${kc(k)}"><span class="ic">${ic(k)}</span><div><h1>${K.label}</h1><p>${K.blurb}</p></div></section>
+  ${search ? `${searchBarHTML("rent")}<div id="secBody" style="--k:${kc(k)}">` : ""}
   <form class="ask card" id="askForm" style="--k:${kc(k)}" novalidate>${fields}
     <button class="btn k full" type="submit" data-needs-write="1" ${S.canWrite ? "" : "disabled"}>${btnText}</button>
     <p class="muted" style="font-size:.85rem;text-align:center">Neighbors within ${RADIUS} km will see your request. If nobody accepts in ${k === "rent" ? "the time you pick" : "30 minutes"}, it's removed and saved in your Order history, so you can post it again.</p></form>
   <h2>My requests</h2><div class="list" id="mine" style="--k:${kc(k)}"></div>
-  <h2>Requests from neighbors</h2><div class="list" id="list" style="--k:${kc(k)}"></div>`;
+  <h2>Requests from neighbors</h2><div class="list" id="list" style="--k:${kc(k)}"></div>${search ? "</div>" : ""}`;
 }
 
 function checkPostAllowed(kind) {
@@ -2927,6 +2959,8 @@ function marketHTML() {
   const sorts = [["new", "Newest"], ["near", "Nearest"], ["low", "Price: low to high"], ["high", "Price: high to low"]];
   return `
   <section class="sec" style="--k:var(--sell)"><span class="ic">${ic("sell")}</span><div><h1>Marketplace</h1><p>Buy and sell secondhand things with neighbors within ${RADIUS} km. Meet nearby, check it, then pay.</p></div></section>
+  ${searchBarHTML("market")}
+  <div id="secBody" style="--k:var(--sell)">
   <div class="seg two" role="tablist" aria-label="Marketplace">${tab("buy", `🛒 Buy <span class="num" id="mkBuyCnt"></span>`)}${tab("sell", `🏷️ Sell <span class="num" id="mkReqCnt"></span>`)}</div>
   <div data-mpane="buy" ${mktTab === "buy" ? "" : "hidden"}>
     <div id="mkMineBuy"></div>
@@ -2940,6 +2974,7 @@ function marketHTML() {
     <h2>Requests from buyers</h2><div class="list" id="mkReqs"></div>
     <div id="mkDealsWrap" hidden><h2>Deals in progress</h2><div class="list" id="mkDeals"></div></div>
     <h2>Your items</h2><div class="list" id="mkMine"></div>
+  </div>
   </div>`;
 }
 function bindMarket() {
@@ -3279,9 +3314,256 @@ function bzSearchPath(o) {
 }
 // ---------- end bazaar helpers ----------
 
+// ---------- search helpers ----------
+// Pure helpers for the one search engine (GET /v1/search, /v1/search/suggest, /v1/admin/search-report).
+// No DOM here: tools/test_search.cjs runs this block on its own.
+const SEARCH_SCOPES = {
+  bazaar: { label: "Home", placeholder: "Search for atta, milk, earphones…", aria: "Search shops and products near you" },
+  food: { label: "Food", placeholder: "Search dishes, cooks, cuisines…", aria: "Search home food and food requests near you" },
+  rent: { label: "Rent", placeholder: "Search chargers, tools, cycles…", aria: "Search things to borrow near you" },
+  market: { label: "Market", placeholder: "Search items and services…", aria: "Search the marketplace near you" }
+};
+const isSearchScope = s => typeof s === "string" && Object.prototype.hasOwnProperty.call(SEARCH_SCOPES, s);
+const searchPlaceholder = s => isSearchScope(s) ? SEARCH_SCOPES[s].placeholder : "Search…";
+const scopeLabel = s => isSearchScope(s) ? SEARCH_SCOPES[s].label : "";
+// which search scope a page view uses ("" when the view has no search: Bike, Chats, …)
+const VIEW_SCOPE = { home: "bazaar", food: "food", rent: "rent", sell: "market" };
+const viewScope = v => typeof v === "string" && Object.prototype.hasOwnProperty.call(VIEW_SCOPE, v) ? VIEW_SCOPE[v] : "";
+// a query as the server accepts it: trimmed, single spaces, at most 80 characters
+const tidyQuery = q => typeof q === "string" ? [...q.replace(/\s+/g, " ").trim()].slice(0, 80).join("") : "";
+// GET /search?scope=food&q=…&page=2&wide=1&lat&lng (sections only; the bazaar keeps /bazaar/search)
+function searchPath(o) {
+  const scope = isSearchScope(o?.scope) && o.scope !== "bazaar" ? o.scope : "", q = tidyQuery(o?.q);
+  if (!scope || !q) return "";
+  const parts = [`scope=${scope}`, "q=" + encodeURIComponent(q)];
+  if (Number.isInteger(o.page) && o.page > 0) parts.push("page=" + o.page);
+  if (o.wide === true) parts.push("wide=1"); // page 0 was widened to 5 km: later pages stay at 5 km
+  if (Number.isFinite(o.lat) && Number.isFinite(o.lng)) parts.push(`lat=${o.lat}&lng=${o.lng}`);
+  return "/search?" + parts.join("&");
+}
+// GET /search/suggest?scope=…&q=… (an empty q asks for recent + popular searches)
+function suggestPath(o) {
+  if (!isSearchScope(o?.scope)) return "";
+  const parts = [`scope=${o.scope}`], q = tidyQuery(o.q);
+  if (q) parts.push("q=" + encodeURIComponent(q));
+  if (Number.isFinite(o.lat) && Number.isFinite(o.lng)) parts.push(`lat=${o.lat}&lng=${o.lng}`);
+  return "/search/suggest?" + parts.join("&");
+}
+const SUGGEST_KINDS = { product: "Product", shop: "Shop", post: "Nearby", word: "", recent: "", popular: "" };
+// the suggestion rows to show: cleaned, no repeats, grouped under a heading, at most 10
+// kinds: product/shop/post (what sellers listed), word (a synonym: "Also try: Milk"), recent (mine), popular (this area)
+function suggestItems(items, q) {
+  const out = [], seen = new Set();
+  for (const it of Array.isArray(items) ? items : []) {
+    const text = tidyQuery(it?.text), kind = typeof it?.kind === "string" && Object.prototype.hasOwnProperty.call(SUGGEST_KINDS, it.kind) ? it.kind : "";
+    if (!text || !kind || seen.has(text.toLowerCase()) || out.length >= 10) continue;
+    seen.add(text.toLowerCase());
+    out.push({ text, kind, label: suggestLabel(text, kind), hint: SUGGEST_KINDS[kind], head: suggestHead(kind, q) });
+  }
+  return out;
+}
+const suggestLabel = (text, kind) => kind === "word" ? `Also try: ${text}` : text;
+// the heading a suggestion sits under; one heading is shown when it changes from the row above
+function suggestHead(kind, q) {
+  if (kind === "recent") return "Recent";
+  if (kind === "popular") return "Popular nearby";
+  if (kind === "word") return "Also try";
+  return tidyQuery(q) ? "Suggestions" : "";
+}
+const nothingFoundText = q => `Nothing found for “${tidyQuery(q)}”.`;
+const didYouMeanText = w => tidyQuery(w) ? `Did you mean “${tidyQuery(w)}”?` : "";
+const widerNote = wider => wider === true ? "No results within 3 km — showing up to 5 km." : "";
+// the server's ranked order of post ids, applied to the posts we have; unknown ids are skipped,
+// posts the order forgot go last (newest first) so nothing found disappears
+function orderResults(order, posts) {
+  const isMap = posts && typeof posts.get === "function" && typeof posts.values === "function";
+  const by = isMap ? posts : new Map((Array.isArray(posts) ? posts : []).filter(p => p && p.id).map(p => [String(p.id), p]));
+  const out = [], used = new Set();
+  for (const id of Array.isArray(order) ? order : []) {
+    const k = String(id), p = by.get(k);
+    if (p && !used.has(k)) { used.add(k); out.push(p); }
+  }
+  const rest = [...by.values()].filter(p => !used.has(String(p.id))).sort((a, b) => (b.at || 0) - (a.at || 0));
+  return out.concat(rest);
+}
+// the owner's report: days selector (7 or 30) and the totals line
+const reportDays = d => Number(d) === 30 ? 30 : 7;
+function searchReportTotals(r) {
+  const total = Math.max(0, Math.round(Number(r?.total) || 0)), zero = Math.min(total, Math.max(0, Math.round(Number(r?.zeroResults) || 0)));
+  if (!total) return "No searches yet";
+  return `${total.toLocaleString("en-IN")} ${total === 1 ? "search" : "searches"} · ${zero.toLocaleString("en-IN")} found nothing`;
+}
+// a report row as shown: query, "Food · Sector 15", count
+function reportRow(x) {
+  const query = tidyQuery(x?.query), count = Math.max(0, Math.round(Number(x?.count) || 0));
+  if (!query) return null;
+  return { query, where: [scopeLabel(x?.scope) || "Other", tidyQuery(x?.area)].filter(Boolean).join(" · "), count };
+}
+// ---------- end search helpers ----------
+
+// Type-ahead suggestions under a search box (Home bazaar, Food, Rent, Market). Keyboard: ArrowUp/Down,
+// Enter picks (or submits the typed text when nothing is highlighted), Escape closes. Items come from
+// GET /v1/search/suggest; with an empty box they are the person's recent and the area's popular searches.
+// `scope` is a function so the Food/Rent/Market box can share one input. `onPick(text)` runs the search for a
+// suggestion; `onSubmit(text)` runs it for what was typed.
+const clrOf = input => input.closest(".srch-box")?.querySelector(".clr") || null; // the × next to a search box
+function attachSuggest(input, { scope, onPick, onSubmit }) {
+  const wrap = input.closest(".srch-box") || input.parentElement, list = document.createElement("ul");
+  const lid = input.id + "-list";
+  list.id = lid; list.setAttribute("role", "listbox"); list.hidden = true; wrap.appendChild(list);
+  input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list"); input.setAttribute("aria-expanded", "false"); input.setAttribute("aria-controls", lid); input.autocomplete = "off";
+  let items = [], active = -1, seq = 0, timer = null;
+  const emptyCache = {}; // recent + popular per scope, kept for a minute so focusing again is instant
+  const close = () => { ++seq; clearTimeout(timer); list.hidden = true; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); active = -1; };
+  const paint = () => {
+    if (!items.length) { list.hidden = true; input.setAttribute("aria-expanded", "false"); return; }
+    let html = "", head = "";
+    html = items.map((it, i) => {
+      const h = it.head && it.head !== head ? `<li class="head" aria-disabled="true">${esc(it.head)}</li>` : "";
+      head = it.head || head;
+      const icon = it.kind === "shop" ? "sell" : it.kind === "post" ? "pin" : "search";
+      const label = it.kind === "word" ? `<em>Also try:</em> ${esc(it.text)}` : esc(it.label);
+      return `${h}<li role="option" id="${lid}-${i}" data-i="${i}" aria-selected="${i === active}" class="${it.kind}">${ic(icon)}<span class="t"><b>${label}</b></span>${it.hint ? `<span class="kind">${esc(it.hint)}</span>` : ""}</li>`;
+    }).join("");
+    list.innerHTML = html; list.hidden = false; input.setAttribute("aria-expanded", "true");
+    if (active >= 0) input.setAttribute("aria-activedescendant", `${lid}-${active}`); else input.removeAttribute("aria-activedescendant");
+  };
+  const load = async (q, my) => {
+    const sc = scope();
+    if (!sc) return;
+    const cached = !q && emptyCache[sc];
+    if (cached && Date.now() - cached.at < 60000) { if (my === seq) { items = cached.items; paint(); } return; }
+    let r;
+    try { r = await http("GET", suggestPath({ scope: sc, q, ...bzPt() })); } catch { return; } // suggestions are a nicety: fail quietly
+    if (my !== seq || !input.isConnected) return;
+    items = suggestItems(r?.items, q); if (!q) emptyCache[sc] = { items, at: Date.now() };
+    active = -1; paint();
+  };
+  const render = () => {
+    const q = tidyQuery(input.value), my = ++seq;
+    clearTimeout(timer); active = -1;
+    if (!q) { items = []; paint(); return load("", my); } // recent + popular right away
+    timer = setTimeout(() => load(q, my), 200);
+  };
+  const choose = i => { const it = items[i]; if (!it) return; close(); input.value = it.text; onPick(it.text); };
+  input.addEventListener("focus", render);
+  input.addEventListener("input", render);
+  input.addEventListener("keydown", e => {
+    if (e.key === "ArrowDown") { e.preventDefault(); if (list.hidden) return render(); active = Math.min(items.length - 1, active + 1); paint(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); active = Math.max(0, active - 1); paint(); }
+    else if (e.key === "Enter") { e.preventDefault(); if (!list.hidden && active >= 0) return choose(active); close(); onSubmit(input.value); }
+    else if (e.key === "Escape") close();
+  });
+  list.addEventListener("pointerdown", e => e.preventDefault()); // keep focus in the input
+  list.addEventListener("click", e => { const li = e.target.closest("li[data-i]"); if (li) choose(+li.dataset.i); });
+  input.addEventListener("blur", () => setTimeout(close, 120));
+  return { close };
+}
+
+// ---------- section search: Food, Rent and Market ----------
+// Results live here, never in the live feed (S.posts): the feed keeps refreshing underneath, and a
+// search is a snapshot ranked by the server (`order`). Posts beyond the 3 km feed (a 5 km "wider"
+// search) are also copied into S.posts by srMerge, so the usual card buttons find them.
+const SR = { scope: "", q: "", searched: "", page: 0, more: false, wider: false, order: [], posts: new Map(), people: new Map(),
+  searching: false, err: "", dym: "", seq: 0, active: false };
+const srOn = () => SR.active && viewScope(S.view) === SR.scope;
+const searchBarHTML = scope => `<div class="srch-wrap"><div class="srch-box"><label class="mk-search">${ic("search")}<input id="srchQ" type="search" maxlength="80" enterkeyhint="search" autocomplete="off" placeholder="${esc(searchPlaceholder(scope))}" aria-label="${esc(SEARCH_SCOPES[scope]?.aria || "Search")}" value="${esc(SR.scope === scope && SR.active ? SR.q : "")}"></label><button type="button" class="clr" data-act="srch-clear" aria-label="Clear search" ${SR.scope === scope && SR.active ? "" : "hidden"}>×</button></div><div id="srchResults" class="srch-res" hidden></div></div>`;
+function bindSearchBar(view) {
+  const scope = viewScope(view), q = $("#srchQ"); if (!scope || !q) return;
+  if (SR.active && SR.scope !== scope) srReset(false); // a search belongs to one section
+  const clr = clrOf(q);
+  q.addEventListener("input", () => { if (clr) clr.hidden = !q.value; if (!tidyQuery(q.value) && SR.active) srReset(); });
+  attachSuggest(q, { scope: () => scope, onPick: t => runSearch(scope, t), onSubmit: t => { runSearch(scope, t); q.blur(); } });
+  if (srOn()) drawSearch();
+}
+// one search: page 0 replaces the results, later pages add to them (wide=1 keeps the 5 km radius)
+async function runSearch(scope, q, page = 0) {
+  q = tidyQuery(q);
+  if (!isSearchScope(scope) || scope === "bazaar") return;
+  if (!q) return srReset();
+  if (!haveLoc()) { openLocSheet(); return; }
+  const my = ++SR.seq, generation = authGeneration;
+  if (page === 0 || SR.scope !== scope || SR.q !== q) { page = 0; Object.assign(SR, { scope, q, page: 0, more: false, wider: false, order: [], posts: new Map(), people: new Map(), dym: "", searched: "" }); }
+  SR.active = true; SR.searching = true; SR.err = "";
+  const i = $("#srchQ"); if (i && i.value !== q) i.value = q;
+  const c = $(".srch-box .clr"); if (c) c.hidden = false;
+  drawSearch();
+  try {
+    const r = await http("GET", searchPath({ scope, q, page, wide: page > 0 && SR.wider, ...bzPt() }));
+    if (my !== SR.seq || generation !== authGeneration) return;
+    for (const [id, d] of Object.entries(r.people || {})) {
+      const p = okId(id) ? cleanPerson(d) : null;
+      if (p) { p.rep = d && typeof d.rep === "object" && d.rep ? d.rep : {}; SR.people.set(id, p); }
+    }
+    const ids = [];
+    for (const d of Array.isArray(r.posts) ? r.posts : []) {
+      const p = cleanPost(d?.id, d); if (!p) continue;
+      p.pay = cleanPay(d.pay); p.offerCount = Math.round(numIn(d.offerCount, 0, 9999, 0));
+      SR.posts.set(p.id, p); ids.push(p.id);
+    }
+    const order = (Array.isArray(r.order) ? r.order : []).map(String).filter(okId);
+    SR.order = page === 0 ? order : SR.order.concat(order.filter(id => !SR.order.includes(id)));
+    for (const id of ids) if (!SR.order.includes(id)) SR.order.push(id);
+    SR.page = page; SR.more = r.more === true; SR.searched = q;
+    if (page === 0) { SR.wider = r.wider === true; SR.dym = typeof r.didYouMean === "string" ? tidyQuery(r.didYouMean) : ""; }
+    srMerge();
+  } catch (e) {
+    if (my !== SR.seq || generation !== authGeneration) return;
+    if (e.code === "no_location") { srReset(); openLocSheet(); return; }
+    SR.err = e.serverMessage || "Search isn't working right now. Check your internet and try again.";
+  }
+  SR.searching = false;
+  drawSearch();
+}
+// search results that the 3 km feed doesn't carry (farther away, or not yet refreshed) join S.posts so
+// Chat / I have it / Message seller work on them; the feed's own copy always wins
+function srMerge() {
+  if (!SR.active) return;
+  for (const [id, p] of SR.posts) if (!S.posts.has(id)) S.posts.set(id, p);
+  for (const [id, p] of SR.people) if (!S.people.has(id)) S.people.set(id, p);
+}
+function srReset(redraw = true) {
+  ++SR.seq;
+  Object.assign(SR, { scope: "", q: "", searched: "", page: 0, more: false, wider: false, order: [], posts: new Map(), people: new Map(), searching: false, err: "", dym: "", active: false });
+  if (!redraw) return;
+  const i = $("#srchQ"); if (i && i.value) i.value = "";
+  const c = $(".srch-box .clr"); if (c) c.hidden = true;
+  drawSearch();
+}
+// the section's own cards: dishes in their grid, marketplace items in theirs, requests as post cards
+function searchCardsHTML(list) {
+  const groups = [];
+  for (const p of list) {
+    const g = p.kind === "dish" ? "dish" : p.kind === "sell" ? "sell" : "post";
+    const last = groups[groups.length - 1];
+    if (last && last.g === g) last.items.push(p); else groups.push({ g, items: [p] });
+  }
+  const saved = savedSet();
+  return groups.map(({ g, items }) => g === "dish" ? `<div class="dish-grid">${items.map(dishCard).join("")}</div>`
+    : g === "sell" ? `<div class="mk-grid">${items.map(p => mkCard(p, saved)).join("")}</div>`
+    : `<div class="list">${items.map(p => postCard(p)).join("")}</div>`).join("");
+}
+function drawSearch() {
+  const el = $("#srchResults"), body = $("#secBody"); if (!el) return;
+  const on = srOn();
+  el.hidden = !on; if (body) body.hidden = on;
+  if (!on) { el.innerHTML = ""; return; }
+  // the freshest copy of each post wins: the feed may have changed it since the search
+  const list = orderResults(SR.order, new Map([...SR.order].map(id => [id, S.posts.get(id) || SR.posts.get(id)]).filter(([, p]) => p)));
+  const head = `<div class="srch-head"><b>${SR.searched ? `Results for “${esc(SR.searched)}”` : "Searching…"}</b><button class="btn sm ghost" data-act="srch-clear">Clear search</button></div>`;
+  let bodyHTML;
+  if (SR.err) bodyHTML = `<div class="empty"><b>Couldn't search</b>${esc(SR.err)}<div class="acts"><button class="btn sm" data-act="srch-retry">Try again</button></div></div>`;
+  else if (!list.length) bodyHTML = SR.searching ? emptyHTML("Searching…", "")
+    : `<div class="empty"><b>${esc(nothingFoundText(SR.searched))}</b>Try another spelling or a simpler word.<div class="acts">${SR.dym ? `<button class="btn sm" data-act="srch-dym" data-q="${esc(SR.dym)}">${esc(didYouMeanText(SR.dym))}</button>` : ""}<button class="btn sm ghost" data-act="srch-clear">Clear search</button></div></div>`;
+  else bodyHTML = `${SR.searching ? `<p class="muted" role="status">Searching…</p>` : ""}${SR.wider ? `<p class="muted bz-note">${widerNote(true)}</p>` : ""}
+    ${searchCardsHTML(list)}
+    ${SR.more ? `<button class="btn full ghost" style="margin-top:12px" data-act="srch-more" ${SR.searching ? "disabled" : ""}>Load more</button>` : ""}`;
+  el.innerHTML = head + bodyHTML;
+}
+
 // Customers see the bazaar as Home only when the server says so (GET /v1/auth/config → shopHome).
 const BZ = { data: null, err: "", errCode: "", loading: false, seq: 0, key: "", at: 0,
-  q: "", cat: "", sort: "relevance", page: 0, items: [], shops: [], more: false, wider: false, searching: false, sErr: "", searched: "", sseq: 0, skey: "", timer: null,
+  q: "", cat: "", sort: "relevance", page: 0, items: [], shops: [], more: false, wider: false, searching: false, sErr: "", searched: "", dym: "", sseq: 0, skey: "", timer: null,
   shop: null, shopCat: "", photos: [], sheet: 0 };
 let homeMode = "bazaar"; // "feed" = the old neighbor requests home, still one tap away
 const bazaarOn = () => AUTH.cfg?.shopHome === true;
@@ -3317,7 +3599,7 @@ function bzShopCard(s) {
 }
 function bazaarHTML() {
   return `<div id="bzRoot">
-  <div class="bz-search"><label class="mk-search">${ic("search")}<input id="bzQ" type="search" maxlength="80" enterkeyhint="search" autocomplete="off" placeholder="Search for atta, milk, earphones…" aria-label="Search shops and products near you" value="${esc(BZ.q)}"></label></div>
+  <div class="bz-search"><div class="srch-box"><label class="mk-search">${ic("search")}<input id="bzQ" type="search" maxlength="80" enterkeyhint="search" autocomplete="off" placeholder="${esc(searchPlaceholder("bazaar"))}" aria-label="${esc(SEARCH_SCOPES.bazaar.aria)}" value="${esc(BZ.q)}"></label><button type="button" class="clr" data-act="bz-back" aria-label="Clear search" ${BZ.q ? "" : "hidden"}>×</button></div></div>
   <div id="notice"></div><div id="pushSlot"></div><div id="earnSlot"></div><div id="confirmSlot"></div>
   <div id="bzOrders"></div>
   <div id="bzRecent"></div>
@@ -3333,16 +3615,15 @@ function bindBazaar() {
   const q = $("#bzQ"); if (!q) return;
   q.addEventListener("input", () => {
     BZ.q = q.value; clearTimeout(BZ.timer);
+    const clr = clrOf(q); if (clr) clr.hidden = !q.value;
     if (!bzSearching()) return bzReset();
     BZ.searching = true; drawBazaar();
     BZ.timer = setTimeout(() => bzSearch(0), 250);
   });
-  q.addEventListener("keydown", e => {
-    if (e.key !== "Enter") return;
-    e.preventDefault(); rememberSearch(q.value);
-    if (bzSearching()) bzSearch(0);
-    q.blur();
-  });
+  // suggestions as you type (products, shops, synonyms); recent + popular searches when the box is empty.
+  // Enter or a tap on a suggestion runs that search right away.
+  const run = t => { BZ.q = t; q.value = t; const clr = clrOf(q); if (clr) clr.hidden = !t; rememberSearch(t); if (bzSearching()) bzSearch(0); else bzReset(); };
+  attachSuggest(q, { scope: () => "bazaar", onPick: run, onSubmit: t => { run(t); q.blur(); } });
   $("#bzRoot").addEventListener("change", e => {
     if (e.target.id !== "bzSort") return;
     BZ.sort = BZ_SORTS.some(([v]) => v === e.target.value) ? e.target.value : "relevance";
@@ -3354,6 +3635,7 @@ function drawBazaar() {
   const res = $("#bzResults"), main = $("#bzMain"), help = $("#bzHelp"), rec = $("#bzRecent"); if (!res) return;
   const on = bzSearching();
   res.hidden = !on; main.hidden = on; help.hidden = on;
+  const clr = $("#bzRoot .srch-box .clr"); if (clr) clr.hidden = !BZ.q;
   const r = on ? [] : recentSearches();
   rec.innerHTML = r.length ? `<div class="chips" role="group" aria-label="Recent searches">${r.map(t => `<button class="chip" data-act="bz-recent" data-q="${esc(t)}">🕘 ${esc(t)}</button>`).join("")}<button class="chip" data-act="bz-recent-clear" aria-label="Clear recent searches">Clear</button></div>` : "";
   if (on) drawBzResults(); else drawBzMain();
@@ -3388,7 +3670,7 @@ function drawBzResults() {
   let body;
   if (BZ.sErr) body = `<div class="empty"><b>Couldn't search</b>${esc(BZ.sErr)}</div>`;
   else if (!BZ.items.length && !BZ.shops.length) body = BZ.searching ? emptyHTML("Searching…", "")
-    : BZ.searched ? `<div class="empty"><b>Nothing found for “${esc(BZ.searched)}”.</b>Try another spelling.</div>`
+    : BZ.searched ? `<div class="empty"><b>${esc(nothingFoundText(BZ.searched))}</b>Try another spelling or a simpler word.${BZ.dym ? `<div class="acts" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="srch-dym" data-q="${esc(BZ.dym)}">${esc(didYouMeanText(BZ.dym))}</button></div>` : ""}</div>`
     : `<div class="empty"><b>Nothing here yet</b>No shop near you has listed this yet.</div>`;
   else body = `${BZ.searching ? `<p class="muted" role="status">Searching…</p>` : ""}${BZ.wider ? `<p class="muted bz-note">No shops within 3 km — showing up to 5 km.</p>` : ""}
     ${BZ.shops.length ? `<h2>Shops</h2><div class="bz-row">${BZ.shops.map(bzShopCard).join("")}</div>` : ""}
@@ -3433,7 +3715,7 @@ async function bzSearch(page = 0) {
     const r = await http("GET", bzSearchPath({ q: BZ.q, cat: BZ.cat, sort: BZ.sort, page, wide: page > 0 && BZ.wider, ...bzPt() }));
     if (my !== BZ.sseq || generation !== authGeneration) return;
     const items = bzArr(r.items);
-    if (page === 0) { BZ.items = items; BZ.shops = bzArr(r.shops); BZ.wider = r.wider === true; }
+    if (page === 0) { BZ.items = items; BZ.shops = bzArr(r.shops); BZ.wider = r.wider === true; BZ.dym = typeof r.didYouMean === "string" ? tidyQuery(r.didYouMean) : ""; }
     else { const seen = new Set(BZ.items.map(x => x.id)); BZ.items = [...BZ.items, ...items.filter(x => !seen.has(x.id))]; }
     BZ.page = page; BZ.more = r.more === true; BZ.searched = BZ.q.trim();
   } catch (e) {
@@ -3445,8 +3727,9 @@ async function bzSearch(page = 0) {
 }
 function bzReset() {
   clearTimeout(BZ.timer); ++BZ.sseq;
-  Object.assign(BZ, { q: "", cat: "", page: 0, items: [], shops: [], more: false, wider: false, searching: false, sErr: "", searched: "" });
+  Object.assign(BZ, { q: "", cat: "", page: 0, items: [], shops: [], more: false, wider: false, searching: false, sErr: "", searched: "", dym: "" });
   const i = $("#bzQ"); if (i && i.value) i.value = "";
+  const c = $("#bzRoot .srch-box .clr"); if (c) c.hidden = true;
   drawBazaar();
 }
 const bzLoadingSheet = (tok, title) => showSheet(`<div class="sh-head" style="--k:var(--sell)"><div class="mid"><h3>${esc(title)}</h3><p>Loading…</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
@@ -5430,6 +5713,7 @@ function refresh() {
     renderShell();
     if (hubOn()) return;
     const v = S.view;
+    if (srOn()) drawSearch(); // search results show the freshest copy of each post
     if (v === "home") refreshHome();
     else if (v === "admin") { if (S.isAdmin) refreshAdmin(); }
     else if (v === "chats") refreshConvs();
@@ -5942,7 +6226,38 @@ function adminDashboard() {
     <h2>Requests by section</h2><div class="admin-list">${counts.map(([kind, row]) => `<article class="card admin-record"><div class="admin-record-head"><b>${esc(KINDS[kind]?.label || kind)}</b><span class="pill">${adminNumber(row.open)} open</span></div><p class="muted">${adminNumber(row.accepted)} confirmed · ${adminNumber(row.done)} completed · ${adminNumber(row.closed)} closed</p></article>`).join('') || '<p class="muted">No requests yet.</p>'}</div>
     ${adminCan('view_finance') ? `<h2>Payments across all orders</h2>${adminStats(o.financial)}` : ''}
     <p class="muted admin-footnote">${adminNumber(o.careerInterest)} people have asked for career updates. Admin changes are recorded in Activity.</p>
+    ${adminCan('view_orders') ? '<div id="admSearchReport"></div>' : ''}
     ${adminLockCard()}`;
+}
+// ---------- the owner's search report (Overview): what people looked for, and what they didn't find ----------
+function searchReportHTML(r, days) {
+  const rows = list => {
+    const items = (Array.isArray(list) ? list : []).map(reportRow).filter(Boolean).slice(0, 20);
+    return items.length ? `<div class="rows">${items.map(x => `<div class="r"><span><b>${esc(x.query)}</b><small>${esc(x.where)}</small></span><span class="n num">${x.count.toLocaleString('en-IN')}</span></div>`).join('')}</div>` : '';
+  };
+  const missing = rows(r?.missing), top = rows(r?.top);
+  return `<div class="rep-head"><b>Search report</b><label class="field" style="flex-direction:row;align-items:center;gap:6px"><span>Last</span><select id="admReportDays" aria-label="Report period"><option value="7" ${days === 7 ? 'selected' : ''}>7 days</option><option value="30" ${days === 30 ? 'selected' : ''}>30 days</option></select></label></div>
+    <p class="tot num">${esc(searchReportTotals(r))}</p>
+    <p class="muted">What people typed in the search boxes on Home, Food, Rent and Market. "Not found" is your list of what to add next.</p>
+    <h3>Looked for but not found</h3>${missing || `<p class="muted">${r?.total ? 'Everything people searched for was found.' : 'Nothing searched yet.'}</p>`}
+    <h3>Top searches</h3>${top || '<p class="muted">Nothing searched yet.</p>'}`;
+}
+async function loadSearchReport(days) {
+  const el = $('#admSearchReport'); if (!el || !adminCan('view_orders')) return;
+  days = reportDays(days ?? adminUI.reportDays); adminUI.reportDays = days;
+  const my = (adminUI.reportSeq = (adminUI.reportSeq || 0) + 1), auth = authGeneration;
+  el.className = 'card admin-record srch-rep'; el.setAttribute('aria-busy', 'true');
+  if (!el.innerHTML) el.innerHTML = '<b>Search report</b><p class="muted">Loading…</p>';
+  try {
+    const r = await http('GET', `/admin/search-report?days=${days}`);
+    if (my !== adminUI.reportSeq || auth !== authGeneration || !el.isConnected) return;
+    el.innerHTML = searchReportHTML(r, days);
+    $('#admReportDays')?.addEventListener('change', e => loadSearchReport(e.target.value));
+  } catch (err) {
+    if (my !== adminUI.reportSeq || auth !== authGeneration || !el.isConnected) return;
+    if (['admin_locked', 'unauthorized', 'signed_out_elsewhere'].includes(err.code)) return adminError(err);
+    el.innerHTML = `<b>Search report</b><p class="muted">${esc(err.serverMessage || "Couldn't load the search report. Check your connection and try again.")}</p>`;
+  } finally { if (my === adminUI.reportSeq) el.removeAttribute('aria-busy'); }
 }
 function adminLockCard() {
   return `<div class="card admin-record"><b>Protected admin session</b><p class="muted">${PIN.dedicated ? 'Your separate admin PIN protects this panel.' : 'Your account PIN protects this panel.'} The panel locks after ${PIN_IDLE_MIN} minutes without use.</p><div class="acts"><button class="btn sm ghost" data-act="${PIN.dedicated ? 'pin-change' : 'pin-set'}">${PIN.dedicated ? 'Change admin PIN' : 'Add separate admin PIN'}</button><button class="btn sm ghost" data-act="pin-lock">Lock now</button></div></div>`;
@@ -5974,7 +6289,7 @@ function bindAdminFilters() {
 }
 async function loadAdminSection(ticket) {
   const panel = $('#admPanel'); if (!panel) return;
-  if (adminUI.tab === 'dashboard') { panel.innerHTML = adminDashboard(); return; }
+  if (adminUI.tab === 'dashboard') { panel.innerHTML = adminDashboard(); loadSearchReport(); return; }
   if (adminUI.tab === 'settings') { panel.innerHTML = adminSettingsHTML(); bindAdminSettings(); return; }
   panel.innerHTML = `<h2 class="admin-section-title">${ADMIN_TABS[adminUI.tab]}</h2>${adminUI.tab === 'staff' ? '<p class="muted">Open a customer profile to grant a limited staff role. Owner access is controlled by the server configuration.</p>' : ''}${adminUI.tab === 'customers' ? `<p class="muted">${adminCan('view_contacts') ? 'Full customer contacts are available to your owner account. Contact access is recorded.' : 'Contact details are masked for your staff role.'}</p>` : ''}${adminToolbar()}<div id="admRows" aria-live="polite"></div><div id="admPager"></div>`;
   bindAdminFilters(); await loadAdminRows(ticket);
@@ -6857,6 +7172,15 @@ document.addEventListener("click", e => {
   }
   if (act === "bz-photo") return lightbox(BZ.photos, Number(a.dataset.i) || 0);
   if (act === "bz-shopcat") { BZ.shopCat = isShopCat(a.dataset.c) ? a.dataset.c : ""; return drawShopProducts(); }
+  // one search engine: "Did you mean" (Home bazaar or a section), clear, load more, retry
+  if (act === "srch-dym") {
+    const t = tidyQuery(a.dataset.q); if (!t) return;
+    if ($("#bzRoot")) { BZ.q = t; const i = $("#bzQ"); if (i) i.value = t; rememberSearch(t); return bzSearch(0); }
+    return runSearch(viewScope(S.view), t);
+  }
+  if (act === "srch-clear") return srReset();
+  if (act === "srch-more") { if (SR.active && !SR.searching) runSearch(SR.scope, SR.q, SR.page + 1); return; }
+  if (act === "srch-retry") { if (SR.active) runSearch(SR.scope, SR.q, 0); return; }
   if (act === "my-shop") return openMyShop(a);
   if (act === "accounts") return accountsSheet(a);
   if (act === "start-biz") return startSheet(a);

@@ -7,6 +7,8 @@ import '../../ui/nav.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import '../rent/deal_card.dart';
+import '../search/search_api.dart';
+import '../search/search_box.dart';
 import 'item_sheet.dart';
 import 'market_cards.dart';
 import 'saved.dart';
@@ -14,9 +16,6 @@ import 'sell_form.dart';
 
 const _sorts = [('new', 'Newest'), ('near', 'Nearest'), ('low', 'Price: low to high'), ('high', 'Price: high to low')];
 const _sortShort = {'new': 'Newest', 'near': 'Nearest', 'low': 'Lowest price', 'high': 'Highest price'};
-
-/// Lower case letters, digits and single spaces (the website's `normQ`).
-String _normQ(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9 ]+'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 
 /// Requests (offers) on my items that are still for sale, newest first (the website's `myRequests`).
 List<({Post p, String h, Offer o})> myRequests(AppStore s) {
@@ -29,16 +28,22 @@ List<({Post p, String h, Offer o})> myRequests(AppStore s) {
   return out;
 }
 
-/// Market tab: inner tabs Buy (what neighbors are selling) and Sell (my items and buyers' requests).
+/// Market tab: a search box, then the inner tabs Buy (what neighbors are selling) and Sell (my items
+/// and buyers' requests).
+///
+/// A search (GET /search?scope=market) shows matching items in the Buy grid's [MarketCard]s in place
+/// of both tabs until the × button; the category chips and sort belong to the live Buy list only.
 class MarketScreen extends StatefulWidget {
-  const MarketScreen({super.key});
+  const MarketScreen({super.key, this.searchClient});
+
+  /// Tests pass a fake; the app uses the real server.
+  final SearchClient? searchClient;
   @override
   State<MarketScreen> createState() => _MarketScreenState();
 }
 
 class _MarketScreenState extends State<MarketScreen> {
   final _nav = AppNav.instance;
-  final _q = TextEditingController();
   final _scroll = ScrollController();
   String _cat = 'all';
   String _sort = 'new';
@@ -61,7 +66,6 @@ class _MarketScreenState extends State<MarketScreen> {
     _nav.removeListener(_onNav);
     savedRev.removeListener(_onSaved);
     showPurchases.removeListener(_onPurchases);
-    _q.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -86,6 +90,10 @@ class _MarketScreenState extends State<MarketScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return SectionSearch(scope: 'market', client: widget.searchClient, builder: _build);
+  }
+
+  Widget _build(BuildContext context, SectionSearchState search) {
     final s = context.store;
     final c = context.c;
     final reqs = myRequests(s);
@@ -108,24 +116,29 @@ class _MarketScreenState extends State<MarketScreen> {
           subtitle: 'Buy and sell secondhand things with neighbors within ${AppConfig.radiusKm.toStringAsFixed(0)} km. Meet nearby, check it, then pay.',
         ),
       ),
-      SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: SegmentedButton<String>(
-            showSelectedIcon: false,
-            style: ButtonStyle(
-              backgroundColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? c.sell.withValues(alpha: .16) : null),
+      SliverToBoxAdapter(child: search.bar(context)),
+      if (search.active)
+        SliverList.list(children: search.results(context, (posts) => _ResultGrid(posts: posts)))
+      else ...[
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: SegmentedButton<String>(
+              showSelectedIcon: false,
+              style: ButtonStyle(
+                backgroundColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? c.sell.withValues(alpha: .16) : null),
+              ),
+              segments: [
+                ButtonSegment(value: 'buy', icon: const Icon(Icons.shopping_cart_outlined), label: Text('Buy${all.isNotEmpty ? ' ${all.length}' : ''}')),
+                ButtonSegment(value: 'sell', icon: const Icon(Icons.sell_outlined), label: Text('Sell${reqs.isNotEmpty ? ' ${reqs.length}' : ''}')),
+              ],
+              selected: {tab},
+              onSelectionChanged: (v) => _setTab(v.first),
             ),
-            segments: [
-              ButtonSegment(value: 'buy', icon: const Icon(Icons.shopping_cart_outlined), label: Text('Buy${all.isNotEmpty ? ' ${all.length}' : ''}')),
-              ButtonSegment(value: 'sell', icon: const Icon(Icons.sell_outlined), label: Text('Sell${reqs.isNotEmpty ? ' ${reqs.length}' : ''}')),
-            ],
-            selected: {tab},
-            onSelectionChanged: (v) => _setTab(v.first),
           ),
         ),
-      ),
-      if (tab == 'buy') ..._buyPane(context, s, all) else ..._sellPane(context, s, reqs),
+        if (tab == 'buy') ..._buyPane(context, s, all) else ..._sellPane(context, s, reqs),
+      ],
       const SliverToBoxAdapter(child: SizedBox(height: 32)),
     ];
     return RefreshIndicator(
@@ -152,14 +165,8 @@ class _MarketScreenState extends State<MarketScreen> {
       for (final mc in marketCats)
         if ((counts[mc.id] ?? 0) > 0) (mc.id, '${mc.emoji} ${mc.label}', counts[mc.id]!),
     ];
-    final words = _normQ(_q.text).split(' ').where((w) => w.isNotEmpty).toList();
-    final list = all.where((p) {
-      final inCat = _cat == 'all' || (_cat == 'saved' ? saved.contains(p.id) : p.cat == _cat);
-      if (!inCat) return false;
-      if (words.isEmpty) return true;
-      final hay = _normQ('${p.title} ${p.details} ${marketCat(p.cat).label} ${p.cond}');
-      return words.every(hay.contains);
-    }).toList();
+    // words are searched on the server (the box at the top); here only the category narrows the list
+    final list = all.where((p) => _cat == 'all' || (_cat == 'saved' ? saved.contains(p.id) : p.cat == _cat)).toList();
     int byFresh(Post a, Post b) => freshAt(b).compareTo(freshAt(a));
     switch (_sort) {
       case 'near':
@@ -185,27 +192,29 @@ class _MarketScreenState extends State<MarketScreen> {
           itemBuilder: (ctx, i) => _Pad(child: DealCard(key: ValueKey('b${buying[i].id}'), post: buying[i], onOpenItem: () => showItemSheet(ctx, buying[i].id))),
         ),
       ],
+      // the category chips scroll sideways next to the sort menu
       SliverToBoxAdapter(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
           child: Row(children: [
             Expanded(
-              child: TextField(
-                controller: _q,
-                maxLength: 60,
-                textInputAction: TextInputAction.search,
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  counterText: '',
-                  hintText: 'Search phone, cycle, sofa…',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  suffixIcon: _q.text.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: 'Clear search',
-                          icon: const Icon(Icons.close_rounded),
-                          onPressed: () => setState(_q.clear),
-                        ),
+              child: SizedBox(
+                height: 44,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  itemCount: chips.length,
+                  separatorBuilder: (_, _) => gap8,
+                  itemBuilder: (ctx, i) {
+                    final (id, label, n) = chips[i];
+                    return FilterChip(
+                      showCheckmark: false,
+                      selected: _cat == id,
+                      selectedColor: c.sell.withValues(alpha: .18),
+                      label: Text('$label  $n'),
+                      onSelected: (_) => setState(() => _cat = id),
+                    );
+                  },
                 ),
               ),
             ),
@@ -216,8 +225,8 @@ class _MarketScreenState extends State<MarketScreen> {
               onSelected: (v) => setState(() => _sort = v),
               itemBuilder: (ctx) => [for (final (v, l) in _sorts) CheckedPopupMenuItem(value: v, checked: v == _sort, child: Text(l))],
               child: Container(
-                height: 50,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
                 decoration: BoxDecoration(color: c.sunk, borderRadius: BorderRadius.circular(14), border: Border.all(color: c.line)),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   const Icon(Icons.sort_rounded, size: 20),
@@ -229,33 +238,12 @@ class _MarketScreenState extends State<MarketScreen> {
           ]),
         ),
       ),
-      SliverToBoxAdapter(
-        child: SizedBox(
-          height: 48,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            itemCount: chips.length,
-            separatorBuilder: (_, _) => gap8,
-            itemBuilder: (ctx, i) {
-              final (id, label, n) = chips[i];
-              return FilterChip(
-                showCheckmark: false,
-                selected: _cat == id,
-                selectedColor: c.sell.withValues(alpha: .18),
-                label: Text('$label  $n'),
-                onSelected: (_) => setState(() => _cat = id),
-              );
-            },
-          ),
-        ),
-      ),
       if (list.isEmpty)
         SliverToBoxAdapter(
           child: EmptyState(
             icon: kindIcon('sell'),
             title: !s.loaded ? 'Connecting…' : (all.isNotEmpty ? 'Nothing matches' : 'Nothing for sale nearby yet'),
-            body: !s.loaded ? null : (all.isNotEmpty ? 'Try another word or category.' : "Be the first! Open Sell and list something you don't use any more."),
+            body: !s.loaded ? null : (all.isNotEmpty ? 'Try another category, or search above.' : "Be the first! Open Sell and list something you don't use any more."),
           ),
         )
       else
@@ -349,6 +337,27 @@ class _MarketScreenState extends State<MarketScreen> {
         ),
     ];
   }
+}
+
+/// Search results in the server's order, two [MarketCard]s per row like the Buy grid.
+class _ResultGrid extends StatelessWidget {
+  const _ResultGrid({required this.posts});
+  final List<Post> posts;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (var i = 0; i < posts.length; i += 2)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: MarketCard(key: ValueKey('s${posts[i].id}'), post: posts[i])),
+                gap12,
+                Expanded(child: i + 1 < posts.length ? MarketCard(key: ValueKey('s${posts[i + 1].id}'), post: posts[i + 1]) : const SizedBox.shrink()),
+              ]),
+            ),
+        ]),
+      );
 }
 
 class _Heading extends StatelessWidget {

@@ -6,17 +6,29 @@ import '../../core/config.dart';
 import '../../core/models.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import '../search/search_api.dart';
+import '../search/search_box.dart';
 import 'deal_card.dart';
 import 'post_rules.dart';
 
 const _rentChips = ['Helmet', 'Phone charger', 'Umbrella', 'Drill machine', 'Extension board', 'Ladder', 'Power bank'];
 
-/// Rent tab: ask to borrow something, my rent requests, and neighbors' requests near me.
+/// Rent tab: a search box, ask to borrow something, my rent requests, and neighbors' requests near me.
+///
+/// A search (GET /search?scope=rent) shows its results with the same [DealCard]s in place of the
+/// lists; the × button brings the lists back. The ask form keeps what was typed meanwhile.
 class RentScreen extends StatelessWidget {
-  const RentScreen({super.key});
+  const RentScreen({super.key, this.searchClient});
+
+  /// Tests pass a fake; the app uses the real server.
+  final SearchClient? searchClient;
 
   @override
   Widget build(BuildContext context) {
+    return SectionSearch(scope: 'rent', client: searchClient, builder: _build);
+  }
+
+  Widget _build(BuildContext context, SectionSearchState search) {
     final s = context.store;
     final info = kindInfo['rent']!;
     final mine = s.myPosts('rent').where((p) => !p.isOrder && p.seg == null).toList();
@@ -30,21 +42,33 @@ class RentScreen extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 32),
         children: [
           SectionHeader(kind: 'rent', title: info.label, subtitle: info.blurb),
-          const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: _AskForm()),
-          const _Heading('My requests'),
-          if (mine.isEmpty)
-            const EmptyState(title: 'You have no requests')
-          else
-            for (final p in mine) _CardPad(child: DealCard(key: ValueKey('m${p.id}'), post: p)),
-          const _Heading('Requests from neighbors'),
-          if (others.isEmpty)
-            EmptyState(
-              icon: kindIcon('rent'),
-              title: loading ? 'Connecting…' : 'No requests right now',
-              body: loading ? null : "When a neighbor asks, it'll show up here.",
-            )
-          else
-            for (final p in others) _CardPad(child: DealCard(key: ValueKey('o${p.id}'), post: p)),
+          search.bar(context),
+          if (search.active)
+            ...search.results(context, (posts) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  for (final p in posts) _CardPad(child: DealCard(key: ValueKey('s${p.id}'), post: p)),
+                ])),
+          // kept alive (not rebuilt) while results show, so the form keeps what was typed
+          Visibility(
+            visible: !search.active,
+            maintainState: true,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: _AskForm()),
+              const _Heading('My requests'),
+              if (mine.isEmpty)
+                const EmptyState(title: 'You have no requests')
+              else
+                for (final p in mine) _CardPad(child: DealCard(key: ValueKey('m${p.id}'), post: p)),
+              const _Heading('Requests from neighbors'),
+              if (others.isEmpty)
+                EmptyState(
+                  icon: kindIcon('rent'),
+                  title: loading ? 'Connecting…' : 'No requests right now',
+                  body: loading ? null : "When a neighbor asks, it'll show up here.",
+                )
+              else
+                for (final p in others) _CardPad(child: DealCard(key: ValueKey('o${p.id}'), post: p)),
+            ]),
+          ),
         ],
       ),
     );

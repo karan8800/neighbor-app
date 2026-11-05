@@ -567,17 +567,20 @@ func normWords(words []string) []string {
 
 // searchKey is what a product is found by in its spelling-forgiving form.
 func searchKey(name, brand, category string) string {
-	return strings.Join(normWords(searchTerms(name+" "+brand+" "+strings.ReplaceAll(category, "-", " "))), " ")
+	return strings.Join(normWords(allTerms(name+" "+brand+" "+strings.ReplaceAll(category, "-", " "))), " ")
 }
 
-// searchTerms turns "Aashirvaad atta 5kg!" into ["aashirvaad", "atta", "5kg"] (max 6 words).
+// searchTerms turns "Aashirvaad atta 5kg!" into ["aashirvaad", "atta", "5kg"] (max 6 words, for queries).
 func searchTerms(q string) []string {
-	words := searchWord.FindAllString(strings.ToLower(q), -1)
+	words := allTerms(q)
 	if len(words) > 6 {
 		words = words[:6]
 	}
 	return words
 }
+
+// allTerms is the uncapped split used when indexing names and titles.
+func allTerms(s string) []string { return searchWord.FindAllString(strings.ToLower(s), -1) }
 
 // prefixQuery matches every word as a prefix: "aash att" finds "Aashirvaad Atta".
 func prefixQuery(words []string) string {
@@ -613,7 +616,7 @@ func (a *App) bazaarProducts(ctx context.Context, lat, lng, radius float64, q, c
 		  AND ($4 = '' OR p.search @@ to_tsquery('simple', $4) OR p.skey @@ to_tsquery('simple', $9)
 		       OR lower(p.name) % $5 OR $5 <% lower(p.name) OR $10 <% p.search_key)
 		ORDER BY (p.in_stock AND (p.stock IS NULL OR p.stock > 0)) DESC, n.is_open DESC, `+order+`
-		OFFSET $7 LIMIT $8`, lat, lng, radius, prefixQuery(words), phrase, cat, offset, limit, prefixQuery(normWords(words)), strings.Join(normWords(words), " "))
+		OFFSET $7 LIMIT $8`, lat, lng, radius, prefixQuery(words), phrase, cat, offset, limit, tsQueryFor(expandTerms(normWords(words))), strings.Join(normWords(words), " "))
 	if err != nil {
 		return nil, err
 	}
@@ -656,7 +659,7 @@ func (a *App) bazaarSearch(w http.ResponseWriter, r *http.Request) error {
 	if !a.rl.allow(fmt.Sprintf("bazaar:%d", me.ID), 30, 120) {
 		return errRate
 	}
-	lat, lng, _, okc := bazaarCenter(r)
+	lat, lng, area, okc := bazaarCenter(r)
 	if !okc {
 		return conflict("no_location", "Set your area to see shops near you.")
 	}
@@ -699,8 +702,16 @@ func (a *App) bazaarSearch(w http.ResponseWriter, r *http.Request) error {
 		}
 		rows.Close()
 	}
-	return ok(w, map[string]any{"items": items, "shops": shops, "more": more, "page": page,
-		"radiusKm": radius / 1000, "wider": radius > bazaarRadius})
+	out := map[string]any{"items": items, "shops": shops, "more": more, "page": page,
+		"radiusKm": radius / 1000, "wider": radius > bazaarRadius}
+	// remember the search (suggestions + the owner's zero-result report) and offer a fix when nothing matched
+	if sq, okq := parseSearch(q); okq && page == 0 {
+		if len(items) == 0 && len(shops) == 0 {
+			out["didYouMean"] = a.didYouMean(ctx, "bazaar", sq)
+		}
+		a.logSearch(ctx, me, "bazaar", sq, len(items), area)
+	}
+	return ok(w, out)
 }
 
 // shopPage: GET /v1/shops/{id} — a live shop and its products (in stock first).

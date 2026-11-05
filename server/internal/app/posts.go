@@ -197,9 +197,10 @@ func (a *App) createPost(w http.ResponseWriter, r *http.Request) error {
 	pub := newPublicID('p')
 	var id int64
 	err := a.db.QueryRowContext(ctx, `
-		INSERT INTO posts (public_id, user_id, kind, loc, area, title, details, price, extra, drop_info, expires_at)
-		VALUES ($1, $2, $3, ST_SetSRID(ST_MakePoint($5, $4), 4326)::geography, $6, $7, $8, $9, $10, $11, now() + $12::interval)
-		RETURNING id`, pub, u.ID, in.Kind, lat, lng, area, title, details, in.Price, jsonb(extra), jsonb(drop), fmt.Sprintf("%d seconds", int(ttl.Seconds()))).Scan(&id)
+		INSERT INTO posts (public_id, user_id, kind, loc, area, title, details, price, extra, drop_info, expires_at, search_key)
+		VALUES ($1, $2, $3, ST_SetSRID(ST_MakePoint($5, $4), 4326)::geography, $6, $7, $8, $9, $10, $11, now() + $12::interval, $13)
+		RETURNING id`, pub, u.ID, in.Kind, lat, lng, area, title, details, in.Price, jsonb(extra), jsonb(drop), fmt.Sprintf("%d seconds", int(ttl.Seconds())),
+		postSearchKey(title, details, extra)).Scan(&id)
 	if err != nil {
 		return err
 	}
