@@ -10,6 +10,9 @@ import '../../core/prefs.dart';
 import '../../core/store.dart';
 import '../../ui/nav.dart';
 import '../../ui/widgets.dart';
+import '../accounts/accounts.dart';
+import '../accounts/hub_orders.dart';
+import '../bazaar/order_screen.dart';
 import '../chats/chat_screen.dart';
 import '../support/support_screen.dart';
 
@@ -152,6 +155,10 @@ class PushService with WidgetsBindingObserver {
       if (ctx != null && ctx.mounted) await openSupport(ctx);
       return;
     }
+    if (type == 'order') {
+      await _openOrder(d);
+      return;
+    }
     final postId = asId(d['post']);
     if (postId == null) return;
     if (s.post(postId) == null) await s.refresh();
@@ -182,6 +189,38 @@ class PushService with WidgetsBindingObserver {
         AppNav.instance.go(p.kind);
     }
   }
+}
+
+/// A bazaar order notification: `{type: order, order: ND-…, side: shop|customer}`.
+/// The shop side opens the Seller Hub on that order; the customer side opens the order page.
+/// When this session is on the other side, it is switched first (PUT /me/mode).
+Future<void> _openOrder(Map<String, String> d) async {
+  final id = d['order'] ?? '';
+  if (!RegExp(r'^ND-\d{1,12}$').hasMatch(id)) return;
+  final s = AppStore.instance;
+  final nav = navigatorKey.currentState;
+  final ctx = navigatorKey.currentContext;
+  if (nav == null || ctx == null || !ctx.mounted) return;
+  if (d['side'] == 'shop') {
+    nav.popUntil((r) => r.isFirst);
+    // the hub opens it as soon as it is on screen and knows the shop (set twice so a repeat of
+    // the same id still rings the hub's listener)
+    hubOpenOrder.value = null;
+    hubOpenOrder.value = id;
+    if (!s.me.isShop && !await switchSide(ctx, 'shop')) hubOpenOrder.value = null;
+    return;
+  }
+  if (s.me.isShop) {
+    nav.popUntil((r) => r.isFirst);
+    if (!await switchSide(ctx, 'customer')) return;
+    // the customer app replaces the hub on the next frame and pops to its root then; push after that
+    await WidgetsBinding.instance.endOfFrame;
+    await WidgetsBinding.instance.endOfFrame;
+  } else {
+    nav.popUntil((r) => r.isFirst);
+  }
+  final c = navigatorKey.currentContext;
+  if (c != null && c.mounted && !AppStore.instance.me.isShop) await openOrder(c, id);
 }
 
 class _FirebaseRegistrationClient implements PushRegistrationClient {

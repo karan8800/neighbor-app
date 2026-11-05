@@ -8,12 +8,15 @@ import '../../ui/widgets.dart';
 import 'bazaar_api.dart';
 import 'bazaar_models.dart';
 import 'bazaar_widgets.dart';
+import 'cart.dart';
+import 'cart_widgets.dart';
 
-/// One shop (GET /shops/{id}): its header and products, filtered by category.
+/// One shop (GET /shops/{id}): its header and products, filtered by category, with the cart bar.
 class ShopScreen extends StatefulWidget {
-  const ShopScreen({super.key, required this.id, this.client});
+  const ShopScreen({super.key, required this.id, this.client, this.cart});
   final String id;
   final BazaarClient? client;
+  final Cart? cart;
   @override
   State<ShopScreen> createState() => _ShopScreenState();
 }
@@ -108,10 +111,12 @@ class _ShopScreenState extends State<ShopScreen> {
             if (list.isEmpty)
               const EmptyState(icon: Icons.inventory_2_outlined, title: 'No products here yet')
             else
-              ProductGrid(products: list, showShop: false, client: widget.client),
+              // the shop page's cards don't carry their shop: pass it for the cart
+              ProductGrid(products: list, showShop: false, client: widget.client, cart: widget.cart, shop: CartShop(id: s.id, name: s.name)),
           ],
         ),
       ),
+      bottomNavigationBar: CartBar(cart: widget.cart, client: widget.client),
     );
   }
 }

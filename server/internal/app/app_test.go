@@ -50,7 +50,7 @@ func setup(t *testing.T) (*httptest.Server, func(name string) *tc) {
 		t.Fatal(err)
 	}
 	cfg := config.Config{DatabaseURL: url, DevMode: true, OTPPepper: "test-pepper-0123456789", SMSProvider: "console",
-		WebDir: t.TempDir(), UploadDir: t.TempDir(), AdminPhones: []string{"+919999900001"}, DevShowAdminOTP: true, GeoURL: testGeoURL}
+		WebDir: t.TempDir(), UploadDir: t.TempDir(), AdminPhones: []string{"+919999900001"}, DevShowAdminOTP: true, GeoURL: testGeoURL, OrderDeliveryFee: 20}
 	a := New(conn, cfg)
 	testApp = a
 	a.otpIPBurst, a.verifyIPBurst = 1000, 1000

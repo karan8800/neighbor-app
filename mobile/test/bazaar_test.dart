@@ -10,6 +10,7 @@ import 'package:neighbor/features/bazaar/bazaar_home.dart';
 import 'package:neighbor/features/bazaar/bazaar_models.dart';
 import 'package:neighbor/features/bazaar/bazaar_search.dart';
 import 'package:neighbor/features/bazaar/my_shop.dart';
+import 'package:neighbor/features/bazaar/order_models.dart';
 import 'package:neighbor/features/bazaar/product_screen.dart';
 import 'package:neighbor/features/bazaar/shop_screen.dart';
 import 'package:neighbor/ui/theme.dart';
@@ -124,6 +125,10 @@ class _Fake extends BazaarClient {
     added.add(d);
     return SellerProduct.parse(_productJson());
   }
+
+  // no orders in these tests (the "Your orders" strip stays hidden)
+  @override
+  Future<List<Order>> myOrders() async => const [];
 }
 
 void main() {
@@ -532,7 +537,7 @@ void main() {
       final fake = _Fake();
       for (final b in [Brightness.light, Brightness.dark]) {
         await render(tester, ProductScreen(key: UniqueKey(), id: 'g_1', client: fake), b: b);
-        expect(find.text('Buying opens soon'), findsOneWidget);
+        expect(find.text('Add to cart'), findsOneWidget);
         expect(find.text('10% off'), findsOneWidget);
         expect(find.text('In stock'), findsOneWidget);
         await tester.scrollUntilVisible(find.text('Whole wheat flour'), 200, scrollable: _vertical);

@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
 
 import '../../core/api.dart';
+import '../../core/json.dart';
 import 'bazaar_models.dart';
+import 'order_models.dart';
 
-/// The bazaar's server calls (shop.go). Screens take a client so tests can pass a fake one.
+/// The bazaar's server calls (shop.go, orders.go). Screens take a client so tests can pass a fake one.
 class BazaarClient {
   const BazaarClient();
   static BazaarClient instance = const BazaarClient();
@@ -12,6 +14,13 @@ class BazaarClient {
 
   /// GET /auth/config → shopHome: show the bazaar as the home page.
   Future<bool> shopHome() async => (await _api.get('/auth/config'))['shopHome'] == true;
+
+  /// GET /auth/config → orderDeliveryFee (₹, e.g. 20): shown on the checkout's "Delivery ₹20"
+  /// chip before the first quote. Null when the server doesn't say.
+  Future<int?> orderDeliveryFee() async {
+    final v = (await _api.get('/auth/config'))['orderDeliveryFee'];
+    return v is num ? asInt(v, 0, 0) : null;
+  }
 
   Future<BazaarHomeData> home() async => BazaarHomeData.parse(await _api.get('/bazaar'));
 
@@ -57,6 +66,60 @@ class BazaarClient {
       SellerProduct.parse(await _api.post('/me/shop/products/${Uri.encodeComponent(id)}/stock', {'inStock': inStock}));
 
   Future<void> removeProduct(String id) async => _api.delete('/me/shop/products/${Uri.encodeComponent(id)}');
+
+  // ---- orders, customer side (orders.go)
+
+  /// POST /orders/quote: live prices and availability for the cart body.
+  Future<Quote> quote(Map<String, dynamic> cart) async {
+    final q = Quote.parse(await _api.post('/orders/quote', cart));
+    if (q == null) throw ApiException('bad_answer', "Couldn't price your cart. Please try again.");
+    return q;
+  }
+
+  /// POST /orders: places the order; the answer is the customer view.
+  Future<Order> placeOrder(Map<String, dynamic> cart) async {
+    final o = Order.parse(await _api.post('/orders', cart));
+    if (o == null) throw ApiException('bad_answer', "Couldn't read the order. Check My orders.");
+    return o;
+  }
+
+  /// GET /orders: my orders, newest first.
+  Future<List<Order>> myOrders() async => Order.list((await _api.get('/orders'))['items']);
+
+  Future<Order> myOrder(String id) async {
+    final o = Order.parse(await _api.get('/orders/${Uri.encodeComponent(id)}'));
+    if (o == null) throw ApiException('not_found', 'This order is not available.', 404);
+    return o;
+  }
+
+  /// POST /orders/{id}/cancel {reason?}.
+  Future<Order> cancelOrder(String id, {String reason = ''}) async {
+    final o = Order.parse(await _api.post('/orders/${Uri.encodeComponent(id)}/cancel', {'reason': reason}));
+    if (o == null) throw ApiException('not_found', 'This order is not available.', 404);
+    return o;
+  }
+
+  // ---- orders, shop side (the Seller Hub)
+
+  /// GET /me/shop/orders?view=new|preparing|ready|done|all.
+  Future<HubOrdersPage> shopOrders({String view = 'new'}) async => HubOrdersPage.parse(await _api.get('/me/shop/orders', {'view': view}));
+
+  Future<Order> shopOrder(String id) async {
+    final o = Order.parse(await _api.get('/me/shop/orders/${Uri.encodeComponent(id)}'));
+    if (o == null) throw ApiException('not_found', 'This order is not available.', 404);
+    return o;
+  }
+
+  /// POST /me/shop/orders/{id} {action, reason?, otp?}; the answer is the seller view.
+  Future<Order> shopOrderAction(String id, String action, {String reason = '', String otp = ''}) async {
+    final o = Order.parse(await _api.post('/me/shop/orders/${Uri.encodeComponent(id)}', {
+      'action': action,
+      if (reason.isNotEmpty) 'reason': reason,
+      if (otp.isNotEmpty) 'otp': otp,
+    }));
+    if (o == null) throw ApiException('not_found', 'This order is not available.', 404);
+    return o;
+  }
 }
 
 /// Whether the home tab shows the bazaar (server flag SHOP_HOME). False until loaded, so the home
