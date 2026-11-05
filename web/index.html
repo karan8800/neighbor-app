@@ -2149,7 +2149,7 @@ function dishSheet(pid) {
   let pending;
   try { pending = orderJournal.read(S.me.id, pid); } catch (e) { return toast(e.serverMessage); }
   if (pending) return pendingOrderSheet(pid, pending);
-  const p = S.posts.get(pid);
+  const p = postById(pid);
   if (!p || p.kind !== "dish") return toast(MESSAGES.gone);
   if (p.by === S.me.id) { setFoodTab("sell"); return toast("This is your listing. Manage it under Sell your food."); }
   const live = p.status === "open" && !expired(p) && dishLeft(p) > 0;
@@ -3048,8 +3048,10 @@ function refreshMarket() {
   const live = mine.filter(p => p.status === "open").sort((a, b) => fresh(b) - fresh(a));
   $("#mkMine").innerHTML = live.length ? live.map(myItemCard).join("") : emptyHTML("Nothing for sale", "Tap Sell something to list your first item.");
 }
+// a post by id: the live feed first, then search results (which can be up to 5 km away, beyond the feed)
+const postById = id => S.posts.get(id) || (typeof SR !== "undefined" && SR.posts.get(id)) || null;
 function mkSheet(pid) {
-  const p = S.posts.get(pid); if (!p || p.kind !== "sell") return toast(MESSAGES.gone);
+  const p = postById(pid); if (!p || p.kind !== "sell") return toast(MESSAGES.gone);
   const mine = p.by === S.me.id, my = p.offers[S.me.id], live = p.status === "open" && !expired(p), cat = MKT_CAT[p.cat], dist = distTo(p), w = S.canWrite ? "" : "disabled";
   const sv = savedSet().has(p.id), me = esc(S.me.id), id = esc(p.id);
   const gal = p.photos.length ? `<div class="mk-gal" id="mkGal">${p.photos.map((ph, i) => `<button type="button" data-act="mk-photo" data-pid="${id}" data-i="${i}" aria-label="Open photo ${i + 1}"><img src="/v1/uploads/${esc(ph)}" alt="${esc(p.title)}, photo ${i + 1}" ${i ? 'loading="lazy"' : ""}></button>`).join("")}</div>${p.photos.length > 1 ? `<div class="gal-dots" id="mkDots">${p.photos.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}</div>` : ""}` : "";
@@ -4454,7 +4456,7 @@ function hubOrdersHTML() {
     : anyOrders || HUB.otab === "done" ? emptyHTML("Nothing here right now", HUB.otab === "done" ? "Finished orders show up here." : "Orders move here as you work on them.")
     : emptyHTML("No orders yet", "When customers order from your shop, they'll show up here.");
   return `<div class="hub-stats">${stat("Today's orders", Math.round(numIn(t.orders, 0, 1e6, 0)))}${stat("Today's sales", inr(numIn(t.sales, 0, 1e9, 0)))}${stat("Pending", Math.round(numIn(t.pending, 0, 1e6, 0)))}</div>
-    <div class="seg hub-seg" role="tablist" aria-label="Orders">${ORDER_TABS.map(([k, l]) => `<button role="tab" data-act="hub-otab" data-t="${k}" aria-selected="${HUB.otab === k}">${l}${k !== "done" && n(k) ? ` <span class="num">${n(k)}</span>` : ""}</button>`).join("")}</div>
+    <div class="seg hub-seg" role="tablist" aria-label="Orders">${ORDER_TABS.map(([k, l]) => `<button role="tab" data-act="hub-otab" data-t="${k}" aria-selected="${HUB.otab === k}">${l}${n(k) ? ` <span class="num">${n(k)}</span>` : ""}</button>`).join("")}</div>
     <div class="list">${body}</div>`;
 }
 const fulfilPill = o => `<span class="pill">${o.fulfilment === "delivery" ? `🛵 Delivery${fmtDist(o.distanceM) ? " · " + esc(fmtDist(o.distanceM)) : ""}` : "🏪 Pickup"}</span>`;

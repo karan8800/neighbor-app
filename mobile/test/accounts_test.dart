@@ -388,7 +388,7 @@ void main() {
         expect(find.text("Today's sales"), findsOneWidget);
         expect(find.text('Pending'), findsOneWidget);
         expect(find.text('₹0'), findsOneWidget);
-        for (final s in ['New 0', 'Preparing 0', 'Ready 0', 'Done']) {
+        for (final s in ['New 0', 'Preparing 0', 'Ready 0', 'Done 0']) {
           expect(find.text(s), findsOneWidget);
         }
         expect(find.text('No orders yet'), findsOneWidget);

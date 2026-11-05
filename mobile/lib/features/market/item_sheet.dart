@@ -54,8 +54,10 @@ class SaveHeart extends StatelessWidget {
 }
 
 /// The item's detail sheet (the website's `mkSheet`): photos, price, condition, details, bill, seller and actions.
-Future<void> showItemSheet(BuildContext context, String postId) async {
-  final p = AppStore.instance.post(postId);
+/// [fallback] is the post as the caller holds it (for example a search result up to 5 km away that the
+/// 3 km feed doesn't carry), used when the store has no copy.
+Future<void> showItemSheet(BuildContext context, String postId, {Post? fallback}) async {
+  final p = AppStore.instance.post(postId) ?? fallback;
   if (p == null || p.kind != 'sell') {
     showToast(context, errorWords['gone']!);
     return;

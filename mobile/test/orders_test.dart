@@ -231,7 +231,7 @@ class _Fake extends BazaarClient {
     return HubOrdersPage.parse({
       'view': view,
       'items': [if (inView) _order(seller: true)],
-      'counts': {'new': status == 'placed' ? 1 : 0, 'preparing': status == 'accepted' ? 1 : 0, 'ready': status == 'ready' || status == 'out' ? 1 : 0, 'pending': open ? 1 : 0},
+      'counts': {'new': status == 'placed' ? 1 : 0, 'preparing': status == 'accepted' ? 1 : 0, 'ready': status == 'ready' || status == 'out' ? 1 : 0, 'pending': open ? 1 : 0, 'done': open ? 0 : 1},
       'today': {'orders': 3, 'sales': 560, 'pending': open ? 1 : 0},
     });
   }
@@ -803,7 +803,7 @@ void main() {
         expect(find.text('₹560'), findsOneWidget);
         expect(find.text('New 1'), findsOneWidget);
         expect(find.text('Preparing 0'), findsOneWidget);
-        expect(find.text('Done'), findsOneWidget);
+        expect(find.text('Done 0'), findsOneWidget);
         expect(find.text('ND-100001 · 1 min ago'), findsOneWidget);
         expect(find.text('Asha · Sector 15'), findsOneWidget);
         expect(find.text('2× Aashirvaad Atta, 1× Amul Milk'), findsOneWidget);

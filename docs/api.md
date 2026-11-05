@@ -288,9 +288,9 @@ Shop side (403 `switch_to_shop` elsewhere):
 
 | Method | Path | Body | Result |
 |---|---|---|---|
-| GET | `/me/shop/orders?view=` | `view`: `new` (default, `placed`), `preparing` (`accepted`), `ready` (`ready`+`out`), `done` (closed), `all` | `{view, items:[seller view], counts:{new, preparing, ready, pending}, today:{orders, sales, pending}}` (India day; sales exclude cancelled/rejected). 409 `no_shop` without a shop. |
+| GET | `/me/shop/orders?view=` | `view`: `new` (default, `placed`), `preparing` (`accepted`), `ready` (`ready`+`out`), `done` (closed), `all` | `{view, items:[seller view], counts:{new, preparing, ready, pending, done}, today:{orders, sales, pending}}` (India day; `done` = finished today; sales exclude cancelled/rejected). 409 `no_shop` without a shop. |
 | GET | `/me/shop/orders/{ND-…}` | — | Seller view. 404 for another shop's order. |
-| POST | `/me/shop/orders/{ND-…}` | `{action, reason?, otp?}` | `accept`, `ready`, `out` (delivery only), `delivered` (delivery orders need the customer's `otp`: 409 `otp_wrong`), `reject` (`reason` 3–200 chars; stock restored), `paid` (cash/UPI received). Only the actions in the order's `actions` list are allowed; others 409 `wrong_step`. 30 burst / 60 per min. |
+| POST | `/me/shop/orders/{ND-…}` | `{action, reason?, otp?}` | `accept`, `ready`, `out` (delivery only), `delivered` (delivery orders need the customer's `otp`: 409 `otp_wrong`), `reject` (`reason` 3–200 chars; stock restored), `paid` (cash/UPI received). Only the actions in the order's `actions` list are allowed; a finished order answers 409 `closed` "This order is already finished." (except `paid`), anything else 409 `wrong_step`. 30 burst / 60 per min. |
 
 Seller view = order + `customer{name (first name only), area}`, `address`, `landmark`, `dropLat`, `dropLng`, `distanceM`
 (delivery), and `actions` (the buttons to show now). Never the customer's phone or OTP.

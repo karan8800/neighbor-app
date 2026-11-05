@@ -443,7 +443,7 @@ class _OfferRow extends StatelessWidget {
     final left = p.dishLeft;
     final sub = dish ? 'Home food · $left ${plural(left, 'plate', 'plates')} left · cooked ${ago(p.cookedAt, s.nowMs)}' : '${mc.label} · ${p.cond}';
     // like the website: the row opens the listing itself (order sheet / item sheet)
-    void open() => dish ? showDishSheet(context, p) : showItemSheet(context, p.id);
+    void open() => dish ? showDishSheet(context, p) : showItemSheet(context, p.id, fallback: p);
     final small = TextStyle(color: c.muted, fontSize: 13);
     return _RowShell(
       pic: Material(
