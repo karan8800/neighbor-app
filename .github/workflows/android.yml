@@ -76,6 +76,19 @@ jobs:
           channel: stable
           cache: true
 
+      # Gradle and pub downloads are the slowest part of a cold build (several minutes each run).
+      # Keyed by the lockfiles, so a dependency change refreshes the cache and nothing stale is reused.
+      - name: Cache Gradle and pub packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.pub-cache
+          key: android-deps-${{ runner.os }}-${{ hashFiles('mobile/pubspec.lock', 'mobile/android/**/*.gradle*', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            android-deps-${{ runner.os }}-
+
       - name: Prepare private signing key and established signing lineage
         if: env.NEIGHBOR_BUILD_MODE == 'production'
         env:
