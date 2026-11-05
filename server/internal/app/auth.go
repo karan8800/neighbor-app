@@ -46,6 +46,7 @@ type user struct {
 	Email       string
 	Google      bool
 	Nearby      nearbyState
+	Mode        string // the current session's side of the app (customer, shop, …)
 }
 
 func (u *user) isAdmin() bool { return u != nil && u.Role == "admin" }
@@ -53,6 +54,7 @@ func (u *user) isAdmin() bool { return u != nil && u.Role == "admin" }
 type session struct {
 	TokenHash     string
 	AdminUnlocked bool
+	Mode          string // customer | shop | kitchen | captain: which side of the app this session is on
 }
 
 func currentUser(r *http.Request) *user { u, _ := r.Context().Value(keyUser).(*user); return u }
@@ -293,11 +295,13 @@ func (a *App) loadSession(next http.Handler) http.Handler {
 		err := a.queryRow(r.Context(), `
 			SELECT u.id, u.public_id, COALESCE(u.phone, ''), u.name, u.area, ST_Y(u.loc::geometry), ST_X(u.loc::geometry), u.upi, u.role, u.paused, u.pin_hash <> '', s.admin_unlocked_until,
 			       COALESCE(u.email, ''), u.google_sub IS NOT NULL, s.revoked_at, u.admin_scope, u.admin_pin_hash <> '',
-			       s.nearby_mode, s.nearby_revision, s.nearby_area, ST_Y(s.nearby_loc::geometry), ST_X(s.nearby_loc::geometry), s.nearby_observed_at, s.nearby_updated_at
+			       s.nearby_mode, s.nearby_revision, s.nearby_area, ST_Y(s.nearby_loc::geometry), ST_X(s.nearby_loc::geometry), s.nearby_observed_at, s.nearby_updated_at,
+			       s.mode
 			FROM sessions s JOIN users u ON u.id = s.user_id
 			WHERE s.token_hash = $1 AND s.expires_at > now()`, th).
 			Scan(&u.ID, &u.PublicID, &u.Phone, &u.Name, &u.Area, &u.Lat, &u.Lng, &u.UPI, &u.Role, &u.Paused, &u.PinSet, &unlocked, &u.Email, &u.Google, &revoked, &u.AdminScope, &u.AdminPinSet,
-				&u.Nearby.Mode, &u.Nearby.Revision, &u.Nearby.Area, &u.Nearby.Lat, &u.Nearby.Lng, &u.Nearby.ObservedAt, &u.Nearby.UpdatedAt)
+				&u.Nearby.Mode, &u.Nearby.Revision, &u.Nearby.Area, &u.Nearby.Lat, &u.Nearby.Lng, &u.Nearby.ObservedAt, &u.Nearby.UpdatedAt,
+				&u.Mode)
 		if err != nil {
 			if !errors.Is(err, sql.ErrNoRows) {
 				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": map[string]string{"code": "unavailable", "message": "Please try again in a moment."}})
@@ -310,7 +314,7 @@ func (a *App) loadSession(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), keyRevoked, true)))
 			return
 		}
-		s := &session{TokenHash: th, AdminUnlocked: unlocked.Valid && unlocked.Time.After(time.Now())}
+		s := &session{TokenHash: th, AdminUnlocked: unlocked.Valid && unlocked.Time.After(time.Now()), Mode: u.Mode}
 		u.Nearby.Context = sha("nearby:" + th)
 		ctx := context.WithValue(context.WithValue(r.Context(), keyUser, u), keySession, s)
 		next.ServeHTTP(w, r.WithContext(ctx))
@@ -639,6 +643,7 @@ func meJSON(u *user) map[string]any {
 		m["lat"], m["lng"] = u.Lat.Float64, u.Lng.Float64
 	}
 	m["nearby"] = nearbyJSON(u)
+	m["mode"] = firstOf(u.Mode, "customer")
 	return m
 }
 

@@ -14,7 +14,8 @@ import '../../ui/widgets.dart';
 import '../auth/profile_screen.dart';
 import '../notify/push.dart';
 import '../bazaar/bazaar_api.dart';
-import '../bazaar/my_shop.dart';
+import '../accounts/account_switcher.dart';
+import '../accounts/accounts.dart';
 import '../updates/app_update_host.dart';
 import 'about_screen.dart';
 import 'account_bits.dart';
@@ -50,17 +51,18 @@ class _AccountSheetState extends State<_AccountSheet> {
   void initState() {
     super.initState();
     if (_googleClientId == null) unawaited(_loadAuthConfig());
-    unawaited(_loadShop());
+    unawaited(_loadAccounts());
   }
 
-  /// Whether I already have a shop: the menu says "My shop" instead of "Sell on NeighborDoor".
-  Future<void> _loadShop() async {
+  /// What "Start a business" can offer (GET /me/accounts); the row is hidden while unknown or empty.
+  AccountsData? _accounts;
+
+  Future<void> _loadAccounts() async {
     try {
-      final shop = await BazaarClient.instance.myShop();
-      hasShopFlag.value = shop != null;
-      if (mounted) setState(() {});
+      final d = await AccountsClient.instance.accounts();
+      if (mounted) setState(() => _accounts = d);
     } on ApiException {
-      // keep the last answer; the shop screen loads it again anyway
+      // no "Start a business" row this time; "Switch account" still works
     }
   }
 
@@ -127,13 +129,20 @@ class _AccountSheetState extends State<_AccountSheet> {
         ),
         gap8,
         MenuRow(
-          icon: Icons.storefront_outlined,
-          title: hasShopFlag.value == true ? 'My shop' : 'Sell on NeighborDoor',
-          subtitle: hasShopFlag.value == true
-              ? 'Your products, prices and stock'
-              : 'Open your shop. Customers within 3 km can find it.',
-          onTap: () => _push(const MyShopScreen()),
+          icon: Icons.swap_horiz_rounded,
+          title: 'Switch account',
+          subtitle: 'Your customer account and your business',
+          onTap: () => _then((o) => unawaited(showSwitchAccount(o))),
         ),
+        if (_accounts?.canStart ?? false) ...[
+          gap8,
+          MenuRow(
+            icon: Icons.storefront_outlined,
+            title: 'Start a business',
+            subtitle: 'Sell products or food, or become a rider',
+            onTap: () => _then((o) => unawaited(showStartBusiness(o))),
+          ),
+        ],
         gap8,
         MenuRow(
           icon: Icons.account_balance_wallet_outlined,
@@ -230,7 +239,7 @@ class _AccountSheetState extends State<_AccountSheet> {
           title: 'Log out',
           subtitle: 'Switch to another account',
           color: c.danger,
-          onTap: () => _then((o) => unawaited(_logout(o))),
+          onTap: () => _then((o) => unawaited(confirmLogout(o))),
         ),
       ],
     );
@@ -299,7 +308,8 @@ class _NotifyRow extends StatelessWidget {
   }
 }
 
-Future<void> _logout(BuildContext context) async {
+/// "Log out?" and then logs out (the account menu and the Seller Hub menu).
+Future<void> confirmLogout(BuildContext context) async {
   final ok = await confirm(
     context,
     title: 'Log out?',

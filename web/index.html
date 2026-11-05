@@ -883,6 +883,51 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .sw-l{display:flex;align-items:center;gap:10px;font-weight:600;font-size:.95rem;cursor:pointer}
 .bz-mine .sw-l{display:inline-flex;font-size:.88rem}
 @media (prefers-reduced-motion:reduce){.sw,.sw::after{transition:none}}
+/* accounts: switcher, "Start a business", Seller Hub */
+.acc-list button[aria-current="true"]{border-color:var(--accent)}
+.acc-list .bz-logo{width:40px;height:40px;font-size:1.1rem}
+.acc-av{background:color-mix(in srgb,var(--accent) 16%,var(--surface));color:var(--accent)}
+.acc-tick{width:26px;height:26px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-size:.9rem;flex:none}
+.biz-list{display:flex;flex-direction:column;gap:10px}
+.biz{display:flex;align-items:center;gap:12px;width:100%;padding:14px;text-align:left;color:var(--ink);border-left:4px solid var(--k)}
+.biz:disabled{cursor:default;opacity:.62}
+.biz .mid{flex:1;min-width:0}
+.biz b{display:block;font-size:1.02rem}
+.biz small{display:block;color:var(--muted);font-size:.86rem;margin-top:2px}
+.biz-ic{width:44px;height:44px;border-radius:12px;background:color-mix(in srgb,var(--k) 15%,var(--surface));display:grid;place-items:center;font-size:1.4rem;flex:none}
+.biz-go{font-size:1.6rem;color:var(--k);font-weight:700;flex:none}
+.biz .pill{white-space:nowrap;flex:none}
+.hub-on .app > .top{display:none}
+.hub-on .nav .in{grid-template-columns:repeat(3,1fr)}
+.hub{padding-bottom:8px}
+.hub-top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);display:flex;align-items:center;gap:10px;padding-block:12px 10px}
+.hub-top .bz-logo{width:40px;height:40px;font-size:1.1rem}
+.hub-top .mid{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.hub-top .mid b{max-width:100%;font-family:var(--display);font-size:1.08rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hub-pill{font-size:.7rem;padding:1px 8px;background:color-mix(in srgb,var(--sell) 16%,var(--surface));color:var(--sell);font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+.hub-open{display:flex;flex-direction:column;align-items:center;gap:3px;flex:none;cursor:pointer}
+.hub-open small{font-size:.7rem;font-weight:700;color:var(--muted);white-space:nowrap}
+#hubBody{display:flex;flex-direction:column;gap:12px}
+#hubBody .sys{display:block;margin:30px auto}
+.hub-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.hub-stat{padding:10px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.hub-stat small{font-size:.74rem;color:var(--muted);font-weight:600;line-height:1.2}
+.hub-stat b{font-size:1.25rem;font-family:var(--display);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hub-seg{grid-template-columns:repeat(4,minmax(0,1fr));margin:2px 0 0}
+.hub-seg button{font-size:.84rem;padding:9px 2px}
+.hub-seg .num{color:var(--sell)}
+.hub-order{display:flex;align-items:center;gap:12px;padding:12px 14px}
+.hub-order .mid{flex:1;min-width:0;display:flex;flex-direction:column}
+.hub-shop{padding:14px;display:flex;flex-direction:column;gap:12px}
+.hub-shop-top{display:flex;align-items:center;gap:12px}
+.hub-shop-top .mid{min-width:0}
+.hub-shop-top h2{font-size:1.2rem;overflow-wrap:anywhere}
+.hub-about{font-size:.92rem;overflow-wrap:anywhere}
+.hub-dl{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0;font-size:.92rem}
+.hub-dl dt{color:var(--muted);font-weight:600}
+.hub-dl dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.hub-dl dd small{display:block}
+.hub .notice{margin-top:0;border-left-color:var(--sell)}
 </style>
 </head>
 <body>
@@ -1303,7 +1348,7 @@ const clock = ms => { try { return new Date(ms).toLocaleTimeString("en-IN", { ho
 const savedMe = cleanPerson(LS.get("me", {})) || {};
 let adminRequested = location.hash === '#admin';
 const S = {
-  me: { id:null, nick: savedMe.nick || "", area: savedMe.area || "", lat: savedMe.lat ?? null, lng: savedMe.lng ?? null, upi: savedMe.upi || "", duesPaid: savedMe.duesPaid || 0 },
+  me: { id:null, nick: savedMe.nick || "", area: savedMe.area || "", lat: savedMe.lat ?? null, lng: savedMe.lng ?? null, upi: savedMe.upi || "", duesPaid: savedMe.duesPaid || 0, mode: "customer" },
   savedProfile: { area: savedMe.area || "", lat: savedMe.lat ?? null, lng: savedMe.lng ?? null }, nearby: null,
   posts: new Map(), people: new Map(),
   view: (/^#(home|bike|food|rent|sell|chats|about|careers)$/.exec(location.hash) || [])[1] || "home", // admin opens after the owner check
@@ -1429,6 +1474,7 @@ async function http(method, path, body, raw) {
   try { data = await res.json(); } catch {}
   if (res.ok) return data || {};
   const code = data?.error?.code || (res.status === 401 ? "unauthorized" : res.status === 423 ? "admin_locked" : res.status >= 500 ? "unavailable" : "unknown");
+  if (wrongSideTarget(res.status, code) !== null) setTimeout(recheckSide, 0); // another tab switched this login to the other side
   const e = fail(code); e.status = res.status; e.serverMessage = str(data?.error?.message, 200); throw e;
 }
 const changed = p => p.then(r => { scheduleFeed(); if (S.view === "admin") scheduleAdmin(); return r; });
@@ -1469,10 +1515,15 @@ function restartForSharedSession() {
 let feedTimer = null, feedBusy = false, feedAgain = false;
 async function loadFeed() {
   if (accountRestarting) return;
+  if (hubOn()) return hubLoad(); // the Seller Hub never loads the customer feed
   if (feedBusy) { feedAgain = true; return; }
-  const generation = authGeneration;
+  const generation = authGeneration, epoch = sideEpoch;
   feedBusy = true;
-  try { const feed = await http("GET", "/feed"); if (generation === authGeneration) applyFeed(feed); }
+  try {
+    const feed = await http("GET", "/feed");
+    // a feed asked for before this session switched sides is stale: ask again
+    if (generation === authGeneration) { if (epoch === sideEpoch) applyFeed(feed); else feedAgain = true; }
+  }
   catch (e) {
     if (generation !== authGeneration) return;
     if (e.code === "signed_out_elsewhere") showLogin(SIGNED_OUT_MSG);
@@ -1488,6 +1539,7 @@ function applyFeed(f) {
   if (accountRestarting) return;
   if (feedSessionChanged(f.me)) { restartForSharedSession(); return; }
   if (!acceptMe(f.me)) { scheduleFeed(); return; }
+  setSide(f.me.mode); // shop → Seller Hub; customer (or anything else) → the customer app
   S.conn = "ok";
   if (Number.isFinite(f.serverTime) && f.serverTime > 0) S.skew = Math.max(-864e5, Math.min(864e5, f.serverTime - Date.now()));
   const me = f.me || {};
@@ -1521,7 +1573,8 @@ function applyFeed(f) {
   notifyChanges(prev, m);
   if (S.mode !== "live") { S.mode = "live"; closeLoginIfOpen(); renderView(); connectWS(); if (S.isAdmin) loadPin().then(() => { if (adminRequested && S.isAdmin && S.mode === 'live') { adminRequested = false; go('admin'); } }); else if (adminRequested) { adminRequested = false; toast('This account does not have admin access.'); } pushSync(); setTimeout(pushOpenPending, 0); }
   else refresh();
-  if (S.view === "bike" && bikeTab === "seg") loadRides();
+  if (S.view === "bike" && bikeTab === "seg" && !hubOn()) loadRides();
+  if (hubOn()) { void nearbyController.sync(); return; }
   if (!canDismiss() && !$(".scrim")) openLocSheet(true);
   else if (sharePending && canDismiss()) setTimeout(openSharedPending, 0);
   else if (supportPending && canDismiss()) setTimeout(openSupportPending, 0);
@@ -1540,7 +1593,7 @@ function connectWS() {
     if (ev && ev.type === "signed_out") { wsStop = true; return showLogin(SIGNED_OUT_MSG); }
     if (ev && ev.type === "message") msgListeners.forEach(fn => { try { fn(ev); } catch {} });
     if (ev && ev.type === "support") { if (SUP.open) loadSupport(); return; }
-    if (ev && ev.type === "ride") { toast("🛵 A neighbor just shared a trip going your way. Open Bike → Segmented ride."); if (S.view === "bike") loadRides(); }
+    if (ev && ev.type === "ride" && !hubOn()) { toast("🛵 A neighbor just shared a trip going your way. Open Bike → Segmented ride."); if (S.view === "bike") loadRides(); }
     scheduleFeed();
     if (S.view === "admin") scheduleAdmin();
   };
@@ -1612,9 +1665,12 @@ function renderShell() {
   $("#locBtn").innerHTML = `${ic("pin")}<span>${esc(S.me.area || "Set your area")}</span>`;
   const mb = $("#meBtn"); mb.hidden = !S.me.id || S.mode !== "live"; mb.classList.toggle("due", feeDue() > 0); mb.textContent = (S.me.nick || "?").trim().charAt(0).toUpperCase() || "?";
   const ab = $("#admBtn"); ab.hidden = !S.isAdmin; ab.innerHTML = `${ic("shield")}Admin`; if (S.view === "admin") ab.setAttribute("aria-current", "page"); else ab.removeAttribute("aria-current");
+  const hub = hubOn();
+  document.body.classList.toggle("hub-on", hub);
+  if (hub) $("#nav").innerHTML = HUB_TABS.map(([t, l, i]) => `<button data-act="hub-tab" data-t="${t}" ${HUB.tab === t ? 'aria-current="page"' : ""} style="--k:var(--sell)">${ic(i)}${l}</button>`).join("");
   const tabs = [["home","Home","home"],["bike","Bike","bike"],["food","Food","food"],["rent","Rent","rent"],["sell","Market","sell"],["chats","Chats","chat"]];
   const unread = unreadCount();
-  $("#nav").innerHTML = tabs.map(([v, l, i]) =>
+  if (!hub) $("#nav").innerHTML = tabs.map(([v, l, i]) =>
     `<button data-go="${v}" ${S.view === v ? 'aria-current="page"' : ""} style="--k:${KINDS[v] ? kc(v) : "var(--accent)"}">${ic(i)}${l}${v === "chats" && unread ? `<span class="badge num">${unread > 9 ? "9+" : unread}</span>` : ""}</button>`).join("");
   let b = "";
   if (S.conn === "lost") b = `<div class="banner warn"><b>Connection lost.</b> New requests and messages aren't arriving. <button class="btn sm" data-act="reconnect">Reconnect</button></div>`;
@@ -1637,6 +1693,12 @@ function go(v) {
 
 function renderView() {
   const v = S.view, el = $("#view");
+  if (hubOn()) { // business side: only the Seller Hub
+    $(".app")?.classList.remove("admin-wide");
+    el.innerHTML = hubHTML(); bindHub(); hubPaint(true); renderShell();
+    if (!HUB.loaded) hubLoad();
+    return;
+  }
   if (v === "admin" && !S.isAdmin) S.view = "home";
   $('.app')?.classList.toggle('admin-wide', S.view === 'admin');
   if (S.view === "home") el.innerHTML = bazaarOn() && homeMode === "bazaar" ? bazaarHTML() : homeHTML();
@@ -3328,7 +3390,7 @@ async function bzProductSheet(id) {
       <div class="meta">${p.brand ? `<span class="pill">${esc(p.brand)}</span>` : ""}${p.unit ? `<span class="pill">${esc(p.unit)}</span>` : ""}<span class="pill ${out ? "bad" : "ok"}">${out ? "Out of stock" : "In stock"}</span></div>
       ${p.details ? `<p class="mk-desc">${esc(p.details)}</p>` : ""}
       ${s ? `<button class="mk-seller" data-act="bz-shop" data-id="${esc(s.id)}">${bzLogo(s)}<span><b>${esc(s.name)}</b><small>${esc(shopLine)}</small><small>See everything in this shop →</small></span></button>` : ""}
-      <div class="order-bar">${p.mine === true ? `<button class="btn full ghost" data-act="my-shop">Manage it in My shop</button>` : `<button class="btn full" disabled>Buying opens soon</button>`}</div>
+      <div class="order-bar">${p.mine === true ? `<button class="btn full ghost" data-act="my-shop">Manage it in your seller account</button>` : `<button class="btn full" disabled>Buying opens soon</button>`}</div>
     </div>`);
   const g = $("#bzGal"), dots = $("#bzDots");
   if (g && dots) g.addEventListener("scroll", () => { const i = Math.round(g.scrollLeft / Math.max(1, g.clientWidth)); dots.querySelectorAll("i").forEach((d, j) => d.classList.toggle("on", j === i)); }, { passive: true });
@@ -3347,7 +3409,7 @@ async function bzShopSheet(id) {
     <div class="sh-body" id="bzSheet" data-t="${tok}" style="--k:var(--sell)">
       <div class="meta"><span class="pill ${s.isOpen ? "ok" : "shut"}">${s.isOpen ? "Open now" : "Closed now"}</span>${dist ? `<span class="pill num">${esc(dist)} away</span>` : ""}${s.hours ? `<span class="pill">🕘 ${esc(s.hours)}</span>` : ""}</div>
       ${s.about ? `<p class="mk-desc">${esc(s.about)}</p>` : ""}
-      ${r.mine === true ? `<button class="btn full ghost" data-act="my-shop">Manage My shop</button>` : ""}
+      ${r.mine === true ? `<button class="btn full ghost" data-act="my-shop">Manage it in your seller account</button>` : ""}
       <div class="chips" id="bzShopCats" role="group" aria-label="Category"></div>
       <div id="bzShopGrid"></div>
     </div>`);
@@ -3365,57 +3427,261 @@ function drawShopProducts() {
   grid.innerHTML = list.length ? `<div class="mk-grid">${list.map(p => bzCard({ ...p, shop: null })).join("")}</div>` : emptyHTML("No products yet", "This shop hasn't listed anything yet.");
 }
 
+// ---------- account helpers ----------
+// Pure rules for account switching (customer side vs business side). The server decides; these only shape the screens.
+// Which interface a session's mode opens. Unknown or future modes fall back to the customer app.
+const sideOf = mode => mode === "shop" ? "shop" : "customer";
+// A 403 that says this session is on the other side: which side the server wants ("" = ask /me), or null.
+function wrongSideTarget(status, code) {
+  if (status !== 403) return null;
+  if (code === "switch_to_customer") return "customer";
+  if (code === "switch_to_shop") return "shop";
+  if (code === "switch_account") return "";
+  return null;
+}
+// GET /v1/me/accounts → rows for the "Switch account" sheet (customer first, one row per known side).
+function accountRows(res, current) {
+  const list = res && Array.isArray(res.accounts) ? res.accounts : [];
+  const cur = sideOf(current), out = [];
+  for (const a of list) {
+    if (!a || typeof a !== "object" || (a.mode !== "customer" && a.mode !== "shop") || out.some(x => x.mode === a.mode)) continue;
+    const name = typeof a.name === "string" && a.name.trim() ? a.name.trim().slice(0, 60) : a.mode === "shop" ? "My shop" : "Me";
+    out.push({ mode: a.mode, name, label: a.mode === "shop" ? "Seller · Shop" : "Customer", current: a.mode === cur, ready: a.ready !== false,
+      logo: a.mode === "shop" && typeof a.logo === "string" ? a.logo : "" });
+  }
+  if (!out.some(x => x.mode === "customer")) out.unshift({ mode: "customer", name: "Me", label: "Customer", current: cur === "customer", ready: true, logo: "" });
+  return out.sort((a, b) => (a.mode === "customer" ? 0 : 1) - (b.mode === "customer" ? 0 : 1));
+}
+// Show "Start a business" only when the server offers something to start.
+const canStartBusiness = start => Array.isArray(start) && start.some(s => s && typeof s === "object" && typeof s.mode === "string");
+// The three "What would you like to do?" cards. Only the shop can be opened today; food and rider are coming soon.
+function startCards(start, hasShop) {
+  const offer = m => (Array.isArray(start) ? start : []).find(s => s && s.mode === m) || null;
+  const shop = offer("shop");
+  return [
+    { mode: "shop", title: "Sell products", text: hasShop ? "You already have a shop" : "Open your shop. Customers within 3 km can order from you.",
+      enabled: hasShop === true || shop?.available === true, soon: false, has: hasShop === true },
+    { mode: "kitchen", title: "Sell food", text: "Home cooks and restaurants", enabled: false, soon: true, has: false },
+    { mode: "captain", title: "Become a rider", text: "Deliver orders and give rides. Earn on your time.", enabled: false, soon: true, has: false }
+  ];
+}
+// Seller orders: four tabs; server statuses map onto them. Unknown statuses are left out.
+const ORDER_TABS = [["new", "New"], ["preparing", "Preparing"], ["ready", "Ready"], ["done", "Done"]];
+const ORDER_TAB_OF = { new: "new", placed: "new", pending: "new", accepted: "preparing", preparing: "preparing", packing: "preparing",
+  ready: "ready", out: "ready", picked: "ready", done: "done", delivered: "done", completed: "done", cancelled: "done", rejected: "done" };
+const orderTime = o => Number.isFinite(o?.at) ? o.at : Number.isFinite(o?.createdAt) ? o.createdAt : 0;
+function groupOrders(list) {
+  const g = { new: [], preparing: [], ready: [], done: [] };
+  for (const o of Array.isArray(list) ? list : []) {
+    const t = o && typeof o === "object" && typeof o.status === "string" && Object.prototype.hasOwnProperty.call(ORDER_TAB_OF, o.status) ? ORDER_TAB_OF[o.status] : null;
+    if (t) g[t].push(o);
+  }
+  for (const k of Object.keys(g)) g[k].sort((a, b) => orderTime(b) - orderTime(a));
+  return g;
+}
+// Today's numbers for the Orders summary cards. Cancelled/rejected orders don't count as sales.
+function orderSummary(list, dayStart) {
+  const g = groupOrders(list), today = o => orderTime(o) >= dayStart;
+  const all = [...g.new, ...g.preparing, ...g.ready, ...g.done].filter(today);
+  const sales = all.filter(o => o.status !== "cancelled" && o.status !== "rejected")
+    .reduce((t, o) => t + (Number.isFinite(o.total) && o.total > 0 ? o.total : 0), 0);
+  return { orders: all.length, sales: Math.round(sales), pending: g.new.length + g.preparing.length + g.ready.length };
+}
+// ---------- end account helpers ----------
+
 // ---------- Bazaar: the seller's own shop ----------
 const MY = { shop: undefined, items: [], q: "" }; // shop: undefined = not loaded yet, null = no shop
-const shopMenuHTML = () => MY.shop
-  ? `<button data-act="my-shop" id="acShop"><span>🏪</span><span class="mid">My shop<small>Your products, stock and shop details</small></span></button>`
-  : `<button data-act="my-shop" id="acShop"><span>🏪</span><span class="mid">Sell on NeighborDoor<small>Open your shop. Customers within 3 km can find it.</small></span></button>`;
-async function fetchMyShop() {
-  const r = await safe(() => http("GET", "/me/shop"), "shop");
-  if (r !== undefined) MY.shop = r.shop && typeof r.shop === "object" && okId(r.shop.id) ? r.shop : null;
-  return r;
-}
-function openMyShop(btn) {
-  return busy(btn, async () => {
-    if (await fetchMyShop() === undefined) return;
-    if (MY.shop) myShopSheet(); else shopFormSheet(null);
-  });
-}
 const shopBody = (s, extra = {}) => ({ name: s.name, about: s.about || "", category: s.category, address: s.address, area: s.area || "", hours: s.hours || "",
   logo: okUpload(s.logo) ? s.logo : "", lat: s.lat, lng: s.lng, isOpen: s.isOpen !== false, ...extra });
-async function myShopSheet() {
-  const tok = ++BZ.sheet;
-  bzLoadingSheet(tok, "My shop");
-  const [s, list] = await Promise.all([safe(() => http("GET", "/me/shop"), "shop"), safe(() => http("GET", "/me/shop/products"), "shop")]);
-  if (!bzSheetLive(tok)) return;
-  if (s === undefined || list === undefined) { $("#bzSheet").innerHTML = `<div class="empty"><b>Couldn't load your shop</b>Check your internet and try again.<div class="acts" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="my-shop">Try again</button></div></div>`; return; }
-  MY.shop = s.shop && okId(s.shop.id) ? s.shop : null;
-  if (!MY.shop) return shopFormSheet(null);
-  MY.items = bzArr(list.items).filter(p => okId(p.id)); MY.q = "";
-  const sh = MY.shop, cat = shopCat(sh.category);
-  showSheet(`<div class="sh-head" style="--k:var(--sell)">${bzLogo(sh)}<div class="mid"><h3>${esc(sh.name)}</h3><p>${cat.e} ${esc(cat.label)}${sh.area ? " · " + esc(sh.area) : ""}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
-    <div class="sh-body" id="bzSheet" data-t="${tok}" style="--k:var(--sell)">
-      <div class="card" style="padding:12px;display:flex;flex-direction:column;gap:10px">
-        <label class="sw-l" style="justify-content:space-between"><span><b>Open now</b><small class="muted" style="display:block;font-weight:500">When off, customers see "Closed now"</small></span><input type="checkbox" class="sw" id="msOpen" ${sh.isOpen !== false ? "checked" : ""}></label>
-        <div class="meta" id="msCounts"></div>
-        <div class="acts"><button class="btn sm ghost" data-act="shop-edit">Edit shop</button><button class="btn sm ghost" data-act="bz-shop" data-id="${esc(sh.id)}">See it as a customer</button></div>
-      </div>
-      <button class="mk-new card" data-act="prod-new" style="margin-top:0"><span class="plus">＋</span><span><b>Add product</b><small>Photo, name and price. Takes a minute.</small></span></button>
-      <label class="mk-search">${ic("search")}<input id="msQ" type="search" maxlength="60" placeholder="Search your products" aria-label="Search your products"></label>
-      <div class="list" id="msList"></div>
-    </div>`);
-  drawMyProducts();
-  $("#msQ").addEventListener("input", e => { MY.q = e.target.value; drawMyProducts(); });
-  $("#msOpen").addEventListener("change", async e => {
-    const sw = e.target, on = sw.checked; sw.disabled = true;
-    const r = await safe(() => http("PUT", "/me/shop", shopBody(MY.shop, { isOpen: on })), "shop");
-    if (sw.isConnected) sw.disabled = false;
-    if (r === undefined) { if (sw.isConnected) sw.checked = !on; return; }
-    if (r.shop && okId(r.shop.id)) MY.shop = r.shop;
-    toast(on ? "Your shop is open." : "Your shop shows as closed now.");
-  });
-  $("#bzSheet").addEventListener("change", async e => {
-    const sw = e.target.closest?.("[data-sid]"); if (!sw) return;
+
+// ---------- accounts: customer side and business side ----------
+// One login, two halves. S.me.mode (from GET /v1/me) picks the interface: the customer app or the Seller Hub.
+Object.assign(ICON, {
+  orders: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+  box: '<path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5l9 4.5 9-4.5M12 12v9"/>',
+  store: '<path d="M4 10v10h16V10"/><path d="M3 10l2-6h14l2 6c0 1.7-1.3 3-3 3s-3-1.3-3-3c0 1.7-1.3 3-3 3s-3-1.3-3-3c0 1.7-1.3 3-3 3s-3-1.3-3-3z"/><path d="M10 20v-5h4v5"/>'
+});
+const hubOn = () => S.mode === "live" && sideOf(S.me.mode) === "shop";
+const HUB = { tab: "orders", otab: "new", orders: [], loaded: false, loading: false, err: false, seq: 0, nextTab: "" };
+const HUB_TABS = [["orders", "Orders", "orders"], ["products", "Products", "box"], ["shop", "Shop", "store"]];
+// The session's side changed (this tab, another tab, or the server): show that side's interface.
+function setSide(mode) {
+  const next = sideOf(mode), prev = S.me.mode;
+  S.me.mode = next;
+  if (prev !== next) sideEpoch++;
+  if (prev !== next && S.mode === "live") reroute();
+  return prev !== next;
+}
+function reroute() {
+  if (S.view === "admin") clearAdminState();
+  closeSheet();
+  HUB.seq++; HUB.loaded = false; HUB.loading = false; HUB.err = false;
+  if (hubOn()) { HUB.tab = HUB.nextTab || "orders"; HUB.otab = "new"; MY.q = ""; }
+  else { S.view = "home"; homeMode = "bazaar"; try { history.replaceState(null, "", location.pathname); } catch {} scheduleFeed(); }
+  HUB.nextTab = "";
+  renderView(); window.scrollTo(0, 0);
+}
+// A 403 "switch_to_…" means another tab moved this session; ask the server which side it is on now.
+let sideCheck = null, sideEpoch = 0;
+function recheckSide() {
+  if (sideCheck || S.mode !== "live") return sideCheck;
+  const generation = authGeneration, epoch = sideEpoch;
+  sideCheck = http("GET", "/me").then(me => {
+    if (generation !== authGeneration || epoch !== sideEpoch || !me || !okId(me.id)) return;
+    if (S.me.id && me.id !== S.me.id) return restartForSharedSession();
+    if (setSide(me.mode)) toast(sideOf(me.mode) === "shop" ? "Switched to your shop account." : "Switched to your customer account.");
+  }, () => {}).finally(() => { sideCheck = null; });
+  return sideCheck;
+}
+// PUT /v1/me/mode, then show that side.
+function switchSide(mode, btn, msg) {
+  const run = async () => {
+    const r = await safe(() => http("PUT", "/me/mode", { mode }), "mode");
+    if (r === undefined) return false;
+    if (r && okId(r.id)) { acceptMe(r); setSide(r.mode); }
+    if (msg) toast(msg);
+    return true;
+  };
+  return btn ? busy(btn, run) : run();
+}
+async function loadAccounts(btn) {
+  const get = () => safe(() => http("GET", "/me/accounts"), "accounts");
+  const r = btn ? await busy(btn, get) : await get();
+  return r && typeof r === "object" ? r : undefined;
+}
+const accAvatar = a => a.mode === "shop" ? bzLogo({ name: a.name, logo: a.logo })
+  : `<span class="bz-logo acc-av" aria-hidden="true">${esc(([...str(S.me.nick || a.name, 30)][0] || "?").toUpperCase())}</span>`;
+async function accountsSheet(btn) {
+  const r = await loadAccounts(btn); if (!r) return;
+  const rows = accountRows(r, S.me.mode);
+  showSheet(`<div class="sh-head"><div class="mid"><h3>Switch account</h3><p>One login for all your accounts</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body"><div class="menu acc-list">${rows.map(a => `<button data-act="${a.current ? "close-sheet" : "switch-side"}" data-mode="${a.mode}" data-name="${esc(a.name)}" ${a.current ? 'aria-current="true"' : ""}>${accAvatar(a)}
+      <span class="mid">${esc(a.mode === "customer" ? S.me.nick || a.name : a.name)}<small>${esc(a.label)}</small></span>${a.current ? `<span class="acc-tick" aria-label="Current account">✓</span>` : ""}</button>`).join("")}</div>
+      ${canStartBusiness(r.start) ?`<button class="btn full ghost" data-act="start-biz" style="margin-top:12px">＋ Start a business</button>` : ""}</div>`);
+}
+const BIZ_LOOK = { shop: ["🏪", "var(--sell)"], kitchen: ["🍲", "var(--food)"], captain: ["🛵", "var(--bike)"] };
+async function startSheet(btn) {
+  const r = await loadAccounts(btn); if (!r) return;
+  const shop = accountRows(r, S.me.mode).find(a => a.mode === "shop");
+  const cards = startCards(r.start, !!shop);
+  showSheet(`<div class="sh-head"><div class="mid"><h3>What would you like to do?</h3><p>Start a business on NeighborDoor</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body"><div class="biz-list">${cards.map(c => {
+      const [e, k] = BIZ_LOOK[c.mode];
+      const act = c.has ? `data-act="switch-side" data-mode="shop" data-name="${esc(shop.name)}"` : c.enabled ? `data-act="start-shop"` : "";
+      return `<button class="card biz" style="--k:${k}" ${act} ${c.enabled ? "" : "disabled"}><span class="biz-ic" aria-hidden="true">${e}</span>
+        <span class="mid"><b>${esc(c.title)}</b><small>${esc(c.text)}</small></span>${c.soon ? `<span class="pill">Coming soon</span>` : `<span class="biz-go" aria-hidden="true">›</span>`}</button>`;
+    }).join("")}</div></div>`);
+}
+// Old "my shop" buttons (bazaar pages): open the seller side, or start a shop.
+async function openMyShop(btn) {
+  if (hubOn()) { closeSheet(); HUB.tab = "products"; renderView(); return; }
+  const r = await loadAccounts(btn); if (!r) return;
+  const shop = accountRows(r, S.me.mode).find(a => a.mode === "shop");
+  if (shop) return switchSide("shop", null, `Switched to ${shop.name}`);
+  MY.shop = null; shopFormSheet(null);
+}
+
+// ---------- Seller Hub (the whole screen while this session is on the shop side) ----------
+async function hubLoad() {
+  if (!hubOn() || HUB.loading) return;
+  const my = ++HUB.seq, generation = authGeneration;
+  HUB.loading = true;
+  let me, s, list;
+  try { [me, s, list] = await Promise.all([http("GET", "/me"), http("GET", "/me/shop"), http("GET", "/me/shop/products")]); }
+  catch (e) {
+    if (my !== HUB.seq || generation !== authGeneration) return;
+    HUB.loading = false;
+    if (e.code === "signed_out_elsewhere") return showLogin(SIGNED_OUT_MSG);
+    if (e.code === "unauthorized") return showLogin();
+    if (wrongSideTarget(e.status, e.code) !== null) return; // recheckSide() moves us to the right side
+    HUB.err = true; S.conn = "lost"; renderShell(); if (!HUB.loaded) hubPaint(true);
+    return;
+  }
+  if (my !== HUB.seq || generation !== authGeneration) return;
+  HUB.loading = false;
+  if (feedSessionChanged(me)) return restartForSharedSession();
+  acceptMe(me); S.paused = me.paused === true;
+  if (setSide(me.mode) || !hubOn()) return;
+  MY.shop = s?.shop && typeof s.shop === "object" && okId(s.shop.id) ? s.shop : null;
+  MY.items = bzArr(list?.items).filter(p => okId(p.id));
+  const first = !HUB.loaded; HUB.loaded = true; HUB.err = false; S.conn = "ok";
+  renderShell(); hubPaint(first);
+}
+function hubHTML() {
+  return `<div class="hub" id="hubRoot" style="--k:var(--sell)"><header class="hub-top" id="hubHead"></header><div id="hubBody"></div></div>`;
+}
+function hubHeadHTML() {
+  const sh = MY.shop, on = sh ? sh.isOpen !== false : false;
+  return `${bzLogo(sh || { name: S.me.nick || "S" })}<div class="mid"><b>${esc(sh?.name || "Your shop")}</b><span class="pill hub-pill">Seller</span></div>
+    ${sh ? `<label class="hub-open"><input type="checkbox" class="sw" id="hubOpen" ${on ? "checked" : ""} aria-label="Open now"><small id="hubOpenT">${on ? "Open now" : "Closed"}</small></label>` : ""}
+    <button class="me-btn hub-me" data-act="hub-menu" aria-label="Account menu">${esc(([...str(S.me.nick, 30)][0] || "?").toUpperCase())}</button>`;
+}
+function hubOrdersHTML() {
+  const sum = orderSummary(HUB.orders, startOfToday()), g = groupOrders(HUB.orders), list = g[HUB.otab] || [];
+  const stat = (l, v) => `<div class="card hub-stat"><small>${l}</small><b class="num">${v}</b></div>`;
+  const anyOrders = ORDER_TABS.some(([t]) => g[t].length);
+  return `<div class="hub-stats">${stat("Today's orders", sum.orders)}${stat("Today's sales", inr(sum.sales))}${stat("Pending", sum.pending)}</div>
+    <div class="seg hub-seg" role="tablist" aria-label="Orders">${ORDER_TABS.map(([t, l]) => `<button role="tab" data-act="hub-otab" data-t="${t}" aria-selected="${HUB.otab === t}">${l}${g[t].length ? ` <span class="num">${g[t].length}</span>` : ""}</button>`).join("")}</div>
+    <div class="list">${list.length ? list.map(hubOrderRow).join("")
+      : anyOrders ? emptyHTML("Nothing here right now", "Orders move here as you work on them.")
+      : emptyHTML("No orders yet", "When customers order from your shop, they'll show up here.")}</div>`;
+}
+function hubOrderRow(o) {
+  const total = numIn(o.total, 0, 1e7, 0), items = Math.round(numIn(o.items, 0, 9999, 0));
+  return `<article class="card hub-order"><div class="mid"><b>${esc(orderNo(o.id))}</b><small class="muted">${items ? `${items} ${items === 1 ? "item" : "items"} · ` : ""}${esc(clock(orderTime(o)))}</small></div><b class="num">${inr(total)}</b></article>`;
+}
+function hubProductsHTML() {
+  return `<button class="mk-new card" data-act="prod-new" style="margin-top:0"><span class="plus">＋</span><span><b>Add product</b><small>Photo, name and price. Takes a minute.</small></span></button>
+    <label class="mk-search">${ic("search")}<input id="msQ" type="search" maxlength="60" placeholder="Search your products" aria-label="Search your products" value="${esc(MY.q)}"></label>
+    <div class="meta" id="msCounts"></div>
+    <div class="list" id="msList"></div>`;
+}
+function hubShopHTML() {
+  const sh = MY.shop, cat = shopCat(sh.category), n = MY.items.length, live = MY.items.filter(p => p.status === "active" && p.inStock === true).length;
+  const verified = sh.verification === "verified";
+  return `<div class="card hub-shop">
+      <div class="hub-shop-top">${bzLogo(sh)}<div class="mid"><h2>${esc(sh.name)}</h2><p class="muted">${cat.e} ${esc(cat.label)}</p></div></div>
+      ${sh.about ? `<p class="hub-about">${esc(sh.about)}</p>` : ""}
+      <dl class="hub-dl"><dt>Address</dt><dd>${esc(sh.address || "Not set")}${sh.area ? `<small class="muted">${esc(sh.area)}</small>` : ""}</dd>
+        <dt>Hours</dt><dd>${esc(sh.hours || "Not set")}</dd>
+        <dt>Verification</dt><dd><span class="pill ${verified ? "ok" : ""}">${verified ? "Verified" : "Not verified yet"}</span></dd></dl>
+      <div class="meta"><span class="pill num">${n} ${n === 1 ? "product" : "products"}</span><span class="pill ok num">${live} live</span></div>
+      <button class="btn full ghost" data-act="shop-edit">Edit shop</button>
+    </div>
+    <div class="notice"><span aria-hidden="true">📍</span><p>Customers see your shop when they are within 3 km.</p></div>`;
+}
+function hubPaint(full) {
+  const head = $("#hubHead"), body = $("#hubBody"); if (!head || !body) return;
+  if (!$("#hubOpen")?.disabled) head.innerHTML = hubHeadHTML();
+  if (!HUB.loaded) {
+    body.innerHTML = HUB.err ? `<div class="empty"><b>Couldn't load your shop</b>Check your internet and try again.<div class="acts" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="hub-retry">Try again</button></div></div>`
+      : `<div class="sys">Loading your shop…</div>`;
+    return;
+  }
+  if (!MY.shop) { body.innerHTML = `<div class="empty"><b>Open your shop</b>Add your shop's name and place, then your products.<div class="acts" style="justify-content:center;margin-top:10px"><button class="btn sm k" data-act="shop-edit">Open my shop</button></div></div>`; return; }
+  if (HUB.tab === "products") {
+    if (full || !$("#msList")) {
+      body.innerHTML = hubProductsHTML();
+      $("#msQ").addEventListener("input", e => { MY.q = e.target.value; drawMyProducts(); });
+    }
+    return drawMyProducts();
+  }
+  body.innerHTML = HUB.tab === "shop" ? hubShopHTML() : hubOrdersHTML();
+}
+function bindHub() {
+  $("#hubRoot")?.addEventListener("change", async e => {
+    const t = e.target;
+    if (t.id === "hubOpen") {
+      if (!MY.shop) return;
+      const on = t.checked; t.disabled = true;
+      const r = await safe(() => http("PUT", "/me/shop", shopBody(MY.shop, { isOpen: on })), "shop");
+      if (t.isConnected) t.disabled = false;
+      if (r === undefined) { if (t.isConnected) t.checked = !on; return; }
+      if (r.shop && okId(r.shop.id)) MY.shop = r.shop;
+      hubPaint(false);
+      return toast(on ? "Your shop is open." : "Your shop shows as closed now.");
+    }
+    const sw = t.closest?.("[data-sid]"); if (!sw) return;
     const id = sw.dataset.sid, on = sw.checked; sw.disabled = true;
     const r = await safe(() => http("POST", `/me/shop/products/${encodeURIComponent(id)}/stock`, { inStock: on }), "stock");
     if (r === undefined) { if (sw.isConnected) { sw.checked = !on; sw.disabled = false; } return; }
@@ -3423,6 +3689,15 @@ async function myShopSheet() {
     drawMyProducts();
     toast(!on ? "Marked out of stock." : r.stock === 0 ? "Switched on, but the stock is 0. Edit the product to add stock." : "Back in stock.");
   });
+}
+function hubMenuSheet() {
+  const sh = MY.shop;
+  showSheet(`<div class="sh-head">${bzLogo(sh || { name: S.me.nick })}<div class="mid"><h3>${esc(sh?.name || "Your shop")}</h3><p>Seller account · ${esc(S.me.phone || S.me.email || "")}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body"><div class="menu">
+      <button data-act="switch-side" data-mode="customer"><span>🔁</span><span class="mid">Switch to customer account<small>Shop nearby and get help from neighbors</small></span></button>
+      <button data-act="help"><span>❓</span><span class="mid">Help & contact<small>Questions, problems, write to us</small></span></button>
+      <button data-act="logout"><span>↩️</span><span class="mid">Log out<small>Log out of NeighborDoor on this device</small></span></button>
+    </div></div>`);
 }
 function stockBadge(p) {
   if (p.status && p.status !== "active") return `<span class="pill bad">Hidden</span>`;
@@ -3483,7 +3758,10 @@ function shopFormSheet(draft) {
     </form>`, () => {
       ++sel; if (away) return;
       if (st.logoUrl) { URL.revokeObjectURL(st.logoUrl); st.logoUrl = ""; }
-      if (st.edit || st.done) myShopSheet();
+      if (!st.done) return;
+      // A new shop opened from the customer side: move this session to the shop side (Seller Hub, Products tab).
+      if (!hubOn() && !st.edit) { HUB.nextTab = "products"; switchSide("shop", null, "Your shop is open! Now add your products."); return; }
+      if (hubOn()) { if (!st.edit) HUB.tab = "products"; hubPaint(true); hubLoad(); }
     });
   const readForm = () => { if (!$("#shopForm")) return; st.name = $("#sfName").value; st.category = $("#sfCat").value; st.about = $("#sfAbout").value; st.address = $("#sfAddr").value; st.hours = $("#sfHours").value; st.isOpen = $("#sfOpen").checked; };
   const showLoc = () => { const el = $("#sfLocSt"); if (!el) return;
@@ -3549,7 +3827,7 @@ function shopFormSheet(draft) {
     busy($("#shopForm button[type=submit]"), async () => {
       const r = await safe(() => http("PUT", "/me/shop", body), "shop"); if (r === undefined) return;
       MY.shop = r.shop && okId(r.shop.id) ? r.shop : MY.shop; st.done = true;
-      toast(st.edit ? "Shop saved." : "Your shop is open! Now add your first product.");
+      if (st.edit) toast("Shop saved."); else if (hubOn()) toast("Your shop is open! Now add your products.");
       closeSheet();
     });
   });
@@ -3574,7 +3852,7 @@ function productFormSheet(item) {
       <label class="field"><span>DETAILS (OPTIONAL)</span><textarea id="pfDetails" maxlength="600" rows="3" placeholder="Pack size, flavour, warranty, expiry…">${v(ed?.details)}</textarea></label>
       <label class="sw-l"><input type="checkbox" class="sw" id="pfIn" ${!ed || ed.switch !== false ? "checked" : ""}> In stock</label>
       <button class="btn full k" type="submit">${ed ? "Save changes" : "Add product"}</button>
-    </form>`, () => { st.photos.forEach(ph => { if (!ph.remote && ph.url) URL.revokeObjectURL(ph.url); }); myShopSheet(); });
+    </form>`, () => { st.photos.forEach(ph => { if (!ph.remote && ph.url) URL.revokeObjectURL(ph.url); }); if (hubOn()) hubLoad(); });
   const f = $("#pfForm");
   const drawPhotos = () => { const el = $("#pfPhotos"); if (!el) return;
     el.innerHTML = st.photos.map((ph, i) => `<div class="th ${i === 0 && ph.id ? "cover" : ""}" ${ph.id ? `data-cover="${i}" role="button" tabindex="0" aria-label="Make photo ${i + 1} the cover"` : ""}>${ph.url ? `<img src="${esc(ph.url)}" alt="">` : ""}${ph.id ? "" : "<span>Uploading…</span>"}<button type="button" data-rm-photo="${i}" aria-label="Remove photo ${i + 1}">×</button></div>`).join("");
@@ -4097,7 +4375,8 @@ function accountSheet() {
     <div class="sh-body"><div class="menu">
       <button data-act="history"><span>🧾</span><span class="mid">Order history<small>Bills for every order you made or delivered</small></span>${due ? `<span class="red-t num">₹${due} due</span>` : ""}</button>
       <button data-act="earnings"><span>💰</span><span class="mid">Your earnings<small>What you earned helping neighbors</small></span></button>
-      ${shopMenuHTML()}
+      <button data-act="accounts"><span>🔁</span><span class="mid">Switch account<small>Your customer and business accounts</small></span></button>
+      <button data-act="start-biz" id="acStart" hidden><span>🏪</span><span class="mid">Start a business<small>Sell products, sell food or become a rider</small></span></button>
       <button data-act="help"><span>❓</span><span class="mid">Help & contact<small>Questions, problems, write to us</small></span></button>
       <button data-go="about"><span>🏡</span><span class="mid">About NeighborDoor<small>What we do, how it works, our vision</small></span></button>
       <button data-go="careers"><span>🚀</span><span class="mid">Careers<small>Work with us</small></span></button>
@@ -4108,11 +4387,8 @@ function accountSheet() {
       <button data-act="change-pin"><span>🔢</span><span class="mid">${S.me.pinSet ? "Change PIN" : "Create a PIN"}<small>Asked every time you log in</small></span></button>
       <button data-act="logout"><span>↩️</span><span class="mid">Log out<small>Switch to another account</small></span></button>
     </div></div>`);
-  // "Sell on NeighborDoor" becomes "My shop" once we know the account has a shop
-  http("GET", "/me/shop").then(r => {
-    MY.shop = r.shop && typeof r.shop === "object" && okId(r.shop.id) ? r.shop : null;
-    const b = $("#acShop"); if (b) b.outerHTML = shopMenuHTML();
-  }, () => {});
+  // "Start a business" shows only when the server has something to start (no shop yet, or more sides later)
+  http("GET", "/me/accounts").then(r => { const b = $("#acStart"); if (b) b.hidden = !canStartBusiness(r?.start); }, () => {});
 }
 async function historySheet() {
   showSheet(`<div class="sh-head"><div class="mid"><h3>Order history</h3><p>Every order you made or delivered</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
@@ -4527,6 +4803,7 @@ function itemCard(p) {
 function refresh() {
   try {
     renderShell();
+    if (hubOn()) return;
     const v = S.view;
     if (v === "home") refreshHome();
     else if (v === "admin") { if (S.isAdmin) refreshAdmin(); }
@@ -5333,7 +5610,7 @@ function showSheet(html, onClose) {
   onSheetClose = onClose || null;
 }
 function closeSheet() { const f = onSheetClose; onSheetClose = null; $("#sheetRoot").innerHTML = ""; try { f?.(); } catch (e) { console.error(e); } }
-const canDismiss = () => S.mode === "live" && haveSavedLoc() && !!S.me.nick;
+const canDismiss = () => S.mode === "live" && (hubOn() || (haveSavedLoc() && !!S.me.nick));
 
 // A readable area name ("Sector 15, Faridabad") never a raw "Pin 28.42, 77.33".
 const areaFallback = "My location";
@@ -5617,7 +5894,7 @@ const nearbyController = createNearbyController({
   },
   send: body => nearbyRequests.request("PUT", "/me/nearby", body), refresh: () => nearbyRequests.request("GET", "/me"),
   cancelPending: nearbyRequests.cancel,
-  accept: me => { if (acceptMe(me)) { renderShell(); refresh(); scheduleFeed(); } },
+  accept: me => { if (acceptMe(me)) { setSide(me.mode); renderShell(); refresh(); scheduleFeed(); } },
   changed: state => { nearbyState = state; renderNearbyStatus(); }
 });
 function nearbyStatusText() {
@@ -5814,7 +6091,7 @@ async function pushOpen(d) {
   if (d.recipient && d.recipient !== S.me.id) return;
   if (d.type === "news") { closeSheet(); return go("home"); }
   if (d.type === "support") { supportPending = true; return openSupportPending(); }
-  if (!okId(d.post)) return;
+  if (hubOn() || !okId(d.post)) return;
   if (!S.posts.has(d.post)) await loadFeed();
   const p = S.posts.get(d.post); if (!p) return toast(MESSAGES.gone);
   if (d.type === "chat" && okId(d.with)) return openChat(d.post, d.with);
@@ -5946,6 +6223,17 @@ document.addEventListener("click", e => {
   if (act === "bz-photo") return lightbox(BZ.photos, Number(a.dataset.i) || 0);
   if (act === "bz-shopcat") { BZ.shopCat = isShopCat(a.dataset.c) ? a.dataset.c : ""; return drawShopProducts(); }
   if (act === "my-shop") return openMyShop(a);
+  if (act === "accounts") return accountsSheet(a);
+  if (act === "start-biz") return startSheet(a);
+  if (act === "start-shop") { MY.shop = null; return shopFormSheet(null); }
+  if (act === "switch-side") {
+    const m = a.dataset.mode === "shop" ? "shop" : "customer";
+    return switchSide(m, a, m === "shop" ? `Switched to ${str(a.dataset.name, 60) || "your shop"}` : "Switched to your customer account");
+  }
+  if (act === "hub-menu") return hubMenuSheet();
+  if (act === "hub-retry") { HUB.err = false; hubPaint(true); return hubLoad(); }
+  if (act === "hub-tab") { if (HUB_TABS.some(([t]) => t === a.dataset.t)) { HUB.tab = a.dataset.t; renderShell(); hubPaint(true); window.scrollTo(0, 0); } return; }
+  if (act === "hub-otab") { if (ORDER_TABS.some(([t]) => t === a.dataset.t)) { HUB.otab = a.dataset.t; hubPaint(true); } return; }
   if (act === "shop-edit") return shopFormSheet(null);
   if (act === "prod-new") return productFormSheet(null);
   if (act === "prod-edit") { const it = MY.items.find(x => x.id === a.dataset.id); return it ? productFormSheet(it) : toast("This product was removed."); }
@@ -6390,7 +6678,7 @@ async function boot() {
   window.addEventListener('hashchange', () => {
     if (location.hash === '#admin') { if (S.mode === 'live') go('admin'); else adminRequested = true; }
     const shared = sharedPostFromHash(location.hash);
-    if (shared) { sharePending = shared; if (S.mode === 'live' && canDismiss()) openSharedPending(); }
+    if (shared) { sharePending = shared; if (S.mode === 'live' && canDismiss() && !hubOn()) openSharedPending(); }
     if (supportFromHash(location.hash)) { supportPending = true; openSupportPending(); }
   });
   setInterval(() => { if (S.mode === "live" && !document.hidden) loadFeed(); }, 45000);

@@ -191,6 +191,25 @@ The page `/crm` is served by the website. Its API needs a signed-in staff accoun
 
 Agent writes: 30 burst / 60 per min per agent. Every support change sends `{type: "support"}` over `/v1/ws` to the customer and to every staff member with `support_desk`; the desk refreshes on it. Safety tickets start with `priority: urgent`. The owner's `GET /admin/audit` now lists `crm.*` rows too, and every audit row carries `ip`. Ticket messages and `support_ticket_events` are append-only.
 
+## Accounts and sides (account switching)
+
+One login has a **customer side** and, once registered, **business sides**: a shop now; a kitchen (food seller) and a
+captain (rider) later. Each session is on one side (`sessions.mode`, default `customer`); `GET /me` returns `mode`.
+The clients show only that side's interface, and the server refuses the other side's actions:
+
+- Customer-side only (403 `switch_to_customer` "Switch to your customer account to do this."): creating posts and
+  everything on them (`/posts/{id}/actions`, offer, track, pay, fee, order, cancel-order, repost, respond, cancel-ride,
+  `pay/online`), rides and trips, `/share`, and the bazaar (`/bazaar`, `/bazaar/search`, `/shops/{id}`, `/products/{id}`).
+- Shop-side only (403 `switch_to_shop` "Switch to your shop account to do this."): `/me/shop/products` (list, add,
+  edit, stock, remove).
+- Both sides: `/me` and profile, `/me/shop` (GET, and PUT to open or edit), `/me/accounts`, `/me/mode`, chats
+  (`/posts/{id}/messages`), support, uploads, push, geo, `/ws`, `/feed`, history.
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| GET | `/me/accounts` | — | `{mode, accounts:[{mode:"customer", name, ready}, {mode:"shop", name, id, ready, status, logo}], start:[{mode, available, soon?}]}`; `start` lists what the "Start a business" screen can offer (`shop` until one exists; `kitchen` and `captain` are `soon`). |
+| PUT | `/me/mode` | `{mode}` | Moves this session to `customer` or `shop` and returns `/me`. 409 `not_registered` "Open your shop first." (or "This is coming soon." for `kitchen`/`captain`); 400 for anything else. Only this session changes; other devices stay on their side. 10 burst / 20 per min. |
+
 ## Bazaar: shops and products (phase 1, no buying yet)
 
 Any signed-in user can open **one shop** and list products. Customers see live shops (status `active`, owner not paused)

@@ -94,6 +94,7 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     await Prefs.instance.load();
     Api.instance.onAuthLost = _authLost;
+    Api.instance.onWrongSide = (_) => unawaited(reloadMe());
     String? token;
     try {
       token = await _secure.read(key: _tokenKey);
@@ -199,6 +200,46 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
     scheduleRefresh(Duration.zero);
     return true;
+  }
+
+  /// A fresh /me (after switching sides, or after a "wrong side" answer). The app root shows the
+  /// customer app or the Seller Hub from [Me.mode]. Ignored after logout or for another login.
+  bool applyMe(Me next) {
+    if (phase == AppPhase.loggedOut ||
+        _endingSession ||
+        next.id == null ||
+        (me.id != null && next.id != me.id)) {
+      return false;
+    }
+    // keep a newer nearby area than this answer carries (same rule as the feed)
+    final older =
+        next.nearby.context == me.nearby.context &&
+        next.nearby.revision < me.nearby.revision;
+    me = older ? next.withNearby(me.nearby) : next;
+    notifyListeners();
+    scheduleRefresh(Duration.zero);
+    return true;
+  }
+
+  bool _meBusy = false;
+
+  /// Reloads /me (the server said this session is on the other side) and re-routes the app.
+  Future<void> reloadMe([
+    Future<Map<String, dynamic>> Function()? fetch,
+  ]) async {
+    if (_meBusy) return;
+    if (fetch == null && Api.instance.token == null) return;
+    _meBusy = true;
+    final session = _session;
+    try {
+      final r = await (fetch ?? () => Api.instance.get('/me'))();
+      if (session != _session) return;
+      applyMe(Me.parse(r));
+    } on ApiException {
+      // the next feed carries the side too
+    } finally {
+      _meBusy = false;
+    }
   }
 
   /// Changes on every login and logout, so a feed (or socket) that was on its way for the old
