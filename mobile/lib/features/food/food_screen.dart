@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../../core/models.dart';
 import '../../core/store.dart';
 import '../../ui/nav.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import '../search/search_api.dart';
+import '../search/search_box.dart';
 import 'food_ask.dart';
+import 'food_card.dart';
 import 'food_ready.dart';
 import 'food_sell.dart';
 
@@ -32,9 +36,17 @@ String autoFoodTab(AppStore s) {
               : 'ready';
 }
 
-/// The Food tab: home food ready nearby, selling your own food, and asking a neighbor to cook.
+/// The Food tab: a search box, home food ready nearby, selling your own food, and asking a neighbor
+/// to cook.
+///
+/// A search (GET /search?scope=food) finds neighbors' "cook for me" requests and ready home-food
+/// listings; the results use the same cards as the panes ([FoodPostCard], [DishCard]) and replace
+/// the panes until the × button. The panes stay alive meanwhile, so a half-written form is kept.
 class FoodScreen extends StatefulWidget {
-  const FoodScreen({super.key});
+  const FoodScreen({super.key, this.searchClient});
+
+  /// Tests pass a fake; the app uses the real server.
+  final SearchClient? searchClient;
   @override
   State<FoodScreen> createState() => _FoodScreenState();
 }
@@ -72,6 +84,10 @@ class _FoodScreenState extends State<FoodScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return SectionSearch(scope: 'food', client: widget.searchClient, builder: _build);
+  }
+
+  Widget _build(BuildContext context, SectionSearchState search) {
     final s = context.store;
     final c = context.c;
     final tab = _tab(s);
@@ -91,33 +107,82 @@ class _FoodScreenState extends State<FoodScreen> {
             title: 'Food Friend',
             subtitle: "Home food from neighbors: buy what's cooked nearby, sell yours, or ask someone to cook.",
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: SegmentedButton<String>(
-              showSelectedIcon: false,
-              style: ButtonStyle(
-                visualDensity: VisualDensity.standard,
-                padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6, vertical: 10)),
-                backgroundColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? c.food.withValues(alpha: .16) : null),
+          search.bar(context),
+          if (search.active) ...search.results(context, (posts) => FoodSearchResults(posts: posts)),
+          // the tabs stay alive (not rebuilt) while results show, so forms keep what was typed
+          Visibility(
+            visible: !search.active,
+            maintainState: true,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  style: ButtonStyle(
+                    visualDensity: VisualDensity.standard,
+                    padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6, vertical: 10)),
+                    backgroundColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? c.food.withValues(alpha: .16) : null),
+                  ),
+                  segments: [
+                    ButtonSegment(value: 'ready', label: label(avail > 0 ? 'Ready nearby ($avail)' : 'Ready nearby')),
+                    ButtonSegment(value: 'sell', label: label('Sell your food')),
+                    ButtonSegment(value: 'ask', label: label('Ask someone to cook')),
+                  ],
+                  selected: {tab},
+                  onSelectionChanged: (v) {
+                    // a field focused in the pane being hidden would keep the keyboard open
+                    FocusManager.instance.primaryFocus?.unfocus();
+                    nav.setSub('food', v.first);
+                  },
+                ),
               ),
-              segments: [
-                ButtonSegment(value: 'ready', label: label(avail > 0 ? 'Ready nearby ($avail)' : 'Ready nearby')),
-                ButtonSegment(value: 'sell', label: label('Sell your food')),
-                ButtonSegment(value: 'ask', label: label('Ask someone to cook')),
-              ],
-              selected: {tab},
-              onSelectionChanged: (v) {
-                // a field focused in the pane being hidden would keep the keyboard open
-                FocusManager.instance.primaryFocus?.unfocus();
-                nav.setSub('food', v.first);
-              },
-            ),
+              pane('ready', const FoodReadyPane()),
+              pane('sell', const FoodSellPane()),
+              pane('ask', const FoodAskPane()),
+            ]),
           ),
-          pane('ready', const FoodReadyPane()),
-          pane('sell', const FoodSellPane()),
-          pane('ask', const FoodAskPane()),
         ]),
       ),
     );
+  }
+}
+
+/// Food search results in the server's order: a "cook for me" request is a full-width
+/// [FoodPostCard]; ready home-food listings next to each other go in the two-column [DishCard]
+/// grid the Ready tab uses.
+class FoodSearchResults extends StatelessWidget {
+  const FoodSearchResults({super.key, required this.posts});
+  final List<Post> posts;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <Widget>[];
+    var dishes = <Post>[];
+    void flush() {
+      if (dishes.isEmpty) return;
+      final group = dishes;
+      dishes = [];
+      rows.add(Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: LayoutBuilder(builder: (context, box) {
+          final cols = box.maxWidth >= 560 ? 3 : 2;
+          final w = (box.maxWidth - 12 * (cols - 1)) / cols;
+          return Wrap(spacing: 12, runSpacing: 12, children: [
+            for (final p in group) SizedBox(width: w, child: DishCard(key: ValueKey('s${p.id}'), post: p)),
+          ]);
+        }),
+      ));
+    }
+
+    for (final p in posts) {
+      if (p.kind == 'dish') {
+        dishes.add(p);
+      } else {
+        flush();
+        rows.add(FoodPostCard(key: ValueKey('s${p.id}'), post: p));
+      }
+    }
+    flush();
+    return Ticker(builder: (context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows));
   }
 }

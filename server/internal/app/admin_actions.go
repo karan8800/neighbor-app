@@ -101,7 +101,8 @@ func (a *App) adminPostAction(w http.ResponseWriter, r *http.Request) error {
 			// Ride and ordered-food titles describe server-calculated journey/items.
 			title = p.Title
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE posts SET title = $2, details = $3, admin_edited = TRUE, updated_at = now() WHERE id = $1`, p.ID, title, details)
+		_, err = tx.ExecContext(ctx, `UPDATE posts SET title = $2, details = $3, search_key = $4, admin_edited = TRUE, updated_at = now() WHERE id = $1`, p.ID, title, details,
+			postSearchKey(title, details, nil))
 	case "delete":
 		return conflict("archive_required", "Permanent deletion is disabled to protect order and payment history. Archive a finished request instead.")
 	default:

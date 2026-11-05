@@ -241,6 +241,24 @@ the name matches by trigram similarity (typos), or a Hinglish-normalised key mat
 `paneer`/`panir`, `phone`/`fone`: long vowels shortened, ph→f, w→v, doubled letters once). Only letters and digits
 reach the query. Indexes: GIN full text, GIN trigram on name and the key, GiST on shop locations.
 
+## Search (one engine for Home, Food, Rent and Market)
+
+Every query is cleaned to letters and digits, normalised to a spelling-forgiving Hinglish form (`aata`/`atta`/`ata`,
+`doodh`/`dudh`, `charjer`/`charger`), and expanded with **synonyms** from a Hindi↔English vocabulary
+(`server/internal/app/synonyms.go`: `doodh` ↔ `milk`, `pyaaz` ↔ `onion`, `nal wala` ↔ `plumber`, …). A match is a
+word-prefix hit on the name/title/details (full text), a close spelling of the title/name (trigram), or a hit on the
+normalised key. Nearest first within 3 km, widened to 5 km when 3 km has nothing. Every search is logged
+(`search_log`: scope, query, result count, coarse area, user) for suggestions and the owner's report; the log never
+stores coordinates, and a person's as-you-type prefixes of the last 15 seconds ("cha", "char") are replaced by the
+query they ended with, so the report counts what people meant, not keystrokes. Bike has no search.
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/bazaar/search?q=…` | As before (products in live shops), now with synonyms; when nothing matches on page 0 the answer adds `didYouMean` (a close product name or vocabulary word, or `""`). |
+| GET | `/search?scope=food\|rent\|market&q=&page=&wide=1&lat&lng` | `{posts, people, order, more, page, radiusKm, wider, didYouMean?}`. `posts`/`people` have the same shape as `/feed` (so the existing cards render them); `posts` arrive best match first and `order` repeats that ranking as public post ids (`p…`). Scope `food` searches open food requests and ready home-food dishes, `rent` rent requests, `market` marketplace items/services. The viewer's own posts, paused owners, expired, hidden and segmented rides are excluded. 30 per page, pages 0–50; `wide=1` keeps 5 km on later pages. 409 `no_location` without a point; 400 for other scopes. 30 burst / 120 per min. |
+| GET | `/search/suggest?scope=bazaar\|food\|rent\|market&q=` | `{items:[{text, kind}]}` (≤10). With `q`: names/titles near the customer that match (`kind` `product`, `shop` or `post`) plus synonym words (`word`). Without `q`: the person's own recent searches (`recent`, ≤5) then the area's popular searches of the last 30 days (`popular`). 60 burst / 240 per min. |
+| GET | `/admin/search-report?days=7` | Owner/Operations/Support (`view_orders`, admin unlocked). `{days, total, zeroResults, missing:[{query, scope, area, count}], top:[…]}`: what people searched and did not find (the "what to add next" list) and the top searches, grouped by normalised query and area. |
+
 ## Bazaar orders (buying from a shop)
 
 One order = one shop. The cart lives on the client; the server re-prices and re-checks everything when the order is

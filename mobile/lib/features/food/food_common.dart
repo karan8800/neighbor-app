@@ -93,11 +93,14 @@ class FoodCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return Container(
-      margin: margin,
-      padding: padding,
-      decoration: BoxDecoration(color: color ?? c.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: c.line)),
-      child: child,
+    // a Material (not a decorated Container): the list tiles and buttons inside paint their ink on it
+    return Padding(
+      padding: margin,
+      child: Material(
+        color: color ?? c.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: c.line)),
+        child: Padding(padding: padding, child: child),
+      ),
     );
   }
 }

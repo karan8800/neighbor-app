@@ -13,6 +13,7 @@ import 'package:neighbor/features/bazaar/my_shop.dart';
 import 'package:neighbor/features/bazaar/order_models.dart';
 import 'package:neighbor/features/bazaar/product_screen.dart';
 import 'package:neighbor/features/bazaar/shop_screen.dart';
+import 'package:neighbor/features/search/search_api.dart';
 import 'package:neighbor/ui/theme.dart';
 import 'package:neighbor/ui/widgets.dart';
 
@@ -46,6 +47,13 @@ Map<String, dynamic> _productJson({String id = 'g_1', String name = 'Aashirvaad 
       'updatedAt': 1761900000000,
       'shop': _shopJson(),
     };
+
+/// The search engine answers nothing here (search_test.dart covers suggestions).
+class _NoSuggestions extends SearchClient {
+  const _NoSuggestions();
+  @override
+  Future<List<Suggestion>> suggest(String scope, String q) async => const [];
+}
 
 class _Fake extends BazaarClient {
   _Fake({this.homeData});
@@ -384,7 +392,7 @@ void main() {
     testWidgets('search: debounced, stale answers ignored, empty text', (tester) async {
       RecentSearches.clear();
       final fake = _Fake();
-      await render(tester, BazaarSearchScreen(client: fake));
+      await render(tester, BazaarSearchScreen(client: fake, searchClient: const _NoSuggestions()));
       await tester.enterText(find.byType(TextField), 'mil');
       await tester.pump(const Duration(milliseconds: 100));
       expect(fake.searches, isEmpty); // still typing
@@ -424,7 +432,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       fake.pending['xyzz']!.complete(const SearchPage());
       await tester.pump();
-      expect(find.text('Nothing found for “xyzz”. Try another spelling.'), findsOneWidget);
+      expect(find.text('Nothing found for “xyzz”.'), findsOneWidget);
 
       // submitting remembers the search
       await tester.testTextInput.receiveAction(TextInputAction.search);
@@ -439,7 +447,7 @@ void main() {
 
     testWidgets('search sort and category are sent', (tester) async {
       final fake = _Fake();
-      await render(tester, BazaarSearchScreen(client: fake, cat: 'grocery'));
+      await render(tester, BazaarSearchScreen(client: fake, cat: 'grocery', searchClient: const _NoSuggestions()));
       expect(fake.searches, [('', 'grocery', 'relevance', 0)]);
       fake.pending['']!.complete(SearchPage.parse({'items': [_productJson()]}));
       await tester.pump();

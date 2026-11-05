@@ -231,8 +231,9 @@ class DishCard extends StatelessWidget {
                     Text(items, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)),
                     const SizedBox(height: 6),
                     Row(children: [
-                      Expanded(child: Text('from ${inr(p.dishFrom)}', style: TextStyle(fontWeight: FontWeight.w800, color: c.food))),
-                      Text(sold ? 'Sold out' : '$left ${plural(left, 'plate', 'plates')} left', style: small),
+                      Expanded(child: Text('from ${inr(p.dishFrom)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, color: c.food))),
+                      // flexible, so a narrow card (two columns on a 360 dp phone) never overflows
+                      Flexible(child: Text(sold ? 'Sold out' : '$left ${plural(left, 'plate', 'plates')} left', maxLines: 1, overflow: TextOverflow.ellipsis, style: small)),
                     ]),
                     if (p.pickup || p.delivery) ...[
                       const SizedBox(height: 6),

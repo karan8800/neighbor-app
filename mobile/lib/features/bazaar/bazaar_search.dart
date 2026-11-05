@@ -6,23 +6,45 @@ import '../../core/api.dart';
 import '../../core/prefs.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import '../search/search_api.dart';
+import '../search/search_box.dart';
 import 'bazaar_api.dart';
 import 'bazaar_models.dart';
 import 'bazaar_widgets.dart';
 import 'cart.dart';
 import 'cart_widgets.dart';
 
-const searchHint = 'Search for atta, milk, earphones…';
+const searchHint = bazaarSearchHint;
 const widerNote = 'No shops within 3 km — showing up to 5 km.';
 
 /// Search products in shops nearby (GET /bazaar/search): typed words, a category and a sort.
+///
+/// While typing, GET /search/suggest?scope=bazaar offers product and shop names and synonyms
+/// ("Also try: Milk"); with an empty box it lists the person's recent and the area's popular searches.
+/// When nothing matches, the server's `didYouMean` is offered as a button.
 class BazaarSearchScreen extends StatefulWidget {
-  const BazaarSearchScreen({super.key, this.query = '', this.cat = '', this.client, this.prefs, this.cart, this.debounce = const Duration(milliseconds: 250)});
+  const BazaarSearchScreen({
+    super.key,
+    this.query = '',
+    this.cat = '',
+    this.client,
+    this.searchClient,
+    this.prefs,
+    this.cart,
+    this.debounce = const Duration(milliseconds: 250),
+    this.suggestDebounce = const Duration(milliseconds: 200),
+  });
   final String query, cat;
   final BazaarClient? client;
+  final SearchClient? searchClient;
   final Prefs? prefs;
   final Cart? cart;
+
+  /// Pause after the last key before the products are searched.
   final Duration debounce;
+
+  /// Pause after the last key before suggestions are fetched.
+  final Duration suggestDebounce;
   @override
   State<BazaarSearchScreen> createState() => _BazaarSearchScreenState();
 }
@@ -30,6 +52,8 @@ class BazaarSearchScreen extends StatefulWidget {
 class _BazaarSearchScreenState extends State<BazaarSearchScreen> {
   BazaarClient get _client => widget.client ?? BazaarClient.instance;
   late final TextEditingController _q = TextEditingController(text: widget.query);
+  final FocusNode _focus = FocusNode();
+  late final Suggester _suggester = Suggester(scope: 'bazaar', client: widget.searchClient, debounce: widget.suggestDebounce);
   late String _cat = isBazaarCat(widget.cat) ? widget.cat : '';
   String _sort = 'relevance';
   Timer? _debounce;
@@ -45,21 +69,42 @@ class _BazaarSearchScreenState extends State<BazaarSearchScreen> {
   @override
   void initState() {
     super.initState();
+    _focus.addListener(_onFocus);
+    _suggester.addListener(_onSuggestions);
     if (_active) unawaited(_run());
   }
 
   @override
   void dispose() {
     _debounce?.cancel();
+    _suggester.removeListener(_onSuggestions);
+    _focus.removeListener(_onFocus);
+    _focus.dispose();
+    _suggester.dispose();
     _q.dispose();
     super.dispose();
   }
 
   bool get _active => _q.text.trim().isNotEmpty || _cat.isNotEmpty;
 
-  void _onChanged(String _) {
+  /// Suggestions show under the box while typing, and recent/popular whenever the box is empty.
+  bool get _showSuggestions => !_active || (_focus.hasFocus && _q.text.trim().isNotEmpty);
+
+  void _onFocus() {
+    // opening the box shows recent/popular (empty) or suggestions for what's already typed
+    if (_focus.hasFocus) unawaited(_suggester.fetch(_q.text));
+    if (mounted) setState(() {});
+  }
+
+  /// The phone's own recent list is shown only while the server has nothing to suggest.
+  void _onSuggestions() {
+    if (mounted) setState(() {});
+  }
+
+  void _onChanged(String v) {
     _debounce?.cancel();
     _debounce = Timer(widget.debounce, () => unawaited(_run()));
+    _suggester.update(v);
     setState(() {});
   }
 
@@ -127,11 +172,23 @@ class _BazaarSearchScreenState extends State<BazaarSearchScreen> {
     setState(() => _recent = RecentSearches.add(q, widget.prefs));
   }
 
-  void _useRecent(String q) {
-    _q.text = q;
-    _q.selection = TextSelection.collapsed(offset: q.length);
+  /// Searches [q] right away: a recent search, a suggestion or "Did you mean".
+  void _use(String q) {
+    final clean = cleanQuery(q);
+    _q.text = clean;
+    _q.selection = TextSelection.collapsed(offset: clean.length);
+    _focus.unfocus();
+    _suggester.clear();
     _remember();
     unawaited(_run());
+  }
+
+  void _clear() {
+    _q.clear();
+    _suggester.clear();
+    unawaited(_run());
+    // the empty box lists recent/popular again
+    unawaited(_suggester.fetch(''));
   }
 
   @override
@@ -144,8 +201,9 @@ class _BazaarSearchScreenState extends State<BazaarSearchScreen> {
         titleSpacing: 0,
         title: TextField(
           controller: _q,
+          focusNode: _focus,
           autofocus: widget.query.isEmpty && widget.cat.isEmpty,
-          maxLength: 80,
+          maxLength: searchMaxQuery,
           textInputAction: TextInputAction.search,
           decoration: InputDecoration(
             hintText: searchHint,
@@ -160,14 +218,13 @@ class _BazaarSearchScreenState extends State<BazaarSearchScreen> {
                 : IconButton(
                     tooltip: 'Clear',
                     icon: const Icon(Icons.close_rounded),
-                    onPressed: () {
-                      _q.clear();
-                      unawaited(_run());
-                    },
+                    onPressed: _clear,
                   ),
           ),
           onChanged: _onChanged,
           onSubmitted: (_) {
+            _focus.unfocus();
+            _suggester.clear();
             _remember();
             unawaited(_run());
           },
@@ -176,6 +233,7 @@ class _BazaarSearchScreenState extends State<BazaarSearchScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
+          if (_showSuggestions) SuggestionList(suggester: _suggester, onPick: (s) => _use(s.text)),
           CatChips(
             ids: [for (final k in bazaarCats) k.id],
             value: _cat,
@@ -211,7 +269,8 @@ class _BazaarSearchScreenState extends State<BazaarSearchScreen> {
                 ),
               ),
             ]),
-          if (!_active) ..._recentList(c),
+          // the server's recent/popular list is the first choice; this phone's own list is the fallback
+          if (!_active && _suggester.items.isEmpty) ..._recentList(c),
           if (_active && _error.isNotEmpty)
             EmptyState(icon: Icons.wifi_off_rounded, title: _error, actions: [OutlinedButton(onPressed: _run, child: const Text('Try again'))])
           else if (_active && r != null) ...[
@@ -224,7 +283,11 @@ class _BazaarSearchScreenState extends State<BazaarSearchScreen> {
             if (_items.isEmpty && r.shops.isEmpty && !_loading)
               EmptyState(
                 icon: Icons.search_off_rounded,
-                title: q.isEmpty ? 'Nothing here yet.' : 'Nothing found for “$q”. Try another spelling.',
+                title: q.isEmpty ? 'Nothing here yet.' : nothingFoundText(q),
+                actions: [
+                  if (q.isNotEmpty && r.didYouMean.isNotEmpty)
+                    OutlinedButton(onPressed: () => _use(r.didYouMean), child: Text(didYouMeanText(r.didYouMean))),
+                ],
               )
             else if (_items.isNotEmpty) ...[
               ProductGrid(products: _items, client: widget.client, cart: widget.cart, onOpen: (_) => _remember()),
@@ -269,7 +332,7 @@ class _BazaarSearchScreenState extends State<BazaarSearchScreen> {
           contentPadding: EdgeInsets.zero,
           leading: Icon(Icons.history_rounded, color: c.muted),
           title: Text(s, maxLines: 1, overflow: TextOverflow.ellipsis),
-          onTap: () => _useRecent(s),
+          onTap: () => _use(s),
         ),
     ];
   }

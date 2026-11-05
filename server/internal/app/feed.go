@@ -183,6 +183,7 @@ type ratingJSON struct {
 }
 
 type postJSON struct {
+	internalID  int64                 // database id, never serialised; search uses it to restore its ranking
 	ID          string                `json:"id"`
 	Kind        string                `json:"kind"`
 	By          string                `json:"by"`
@@ -553,7 +554,7 @@ func (a *App) buildPosts(ctx context.Context, viewer *user, ids []int64, adminVi
 	for _, p := range posts {
 		mine, isHelper := p.UserID == viewer.ID, p.HelperID.Valid && p.HelperID.Int64 == viewer.ID
 		party := mine || isHelper || adminView
-		j := postJSON{ID: p.PublicID, Kind: p.Kind, By: p.OwnerPub, Lat: round5(p.Lat), Lng: round5(p.Lng), At: ms(p.CreatedAt),
+		j := postJSON{internalID: p.ID, ID: p.PublicID, Kind: p.Kind, By: p.OwnerPub, Lat: round5(p.Lat), Lng: round5(p.Lng), At: ms(p.CreatedAt),
 			Status: p.Status, Area: p.Area, Title: p.Title, Details: p.Details, Price: p.Price, AdminEdited: p.AdminEdited,
 			Offers: map[string]offerJSON{}, Threads: map[string]threadJSON{}, Track: []trackJSON{}, ExpiresAt: ms(p.ExpiresAt),
 			Drop: json.RawMessage("null"), postExtra: p.Extra}
