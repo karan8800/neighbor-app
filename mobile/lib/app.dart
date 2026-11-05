@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'core/store.dart';
+import 'features/accounts/seller_hub.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/profile_screen.dart';
 import 'features/updates/app_update_host.dart';
@@ -63,7 +64,7 @@ class _RootState extends State<_Root> {
         if (s.loaded && !s.me.hasLocation) {
           return const ProfileScreen(first: true);
         }
-        return const Shell();
+        return const AppSides();
     }
   }
 }
@@ -97,5 +98,41 @@ class _Splash extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// One login, two halves: the customer app (the six tabs) or, on the shop side, only the Seller
+/// Hub. Switching sides closes every page and sheet of the side that was open.
+class AppSides extends StatefulWidget {
+  const AppSides({super.key, this.customer, this.shop});
+
+  /// Stand-ins for tests; the real app uses [Shell] and [SellerHub].
+  final Widget? customer, shop;
+
+  @override
+  State<AppSides> createState() => _AppSidesState();
+}
+
+class _AppSidesState extends State<AppSides> {
+  bool? _shop;
+
+  @override
+  Widget build(BuildContext context) {
+    final shop = context.store.me.isShop;
+    if (_shop != null && _shop != shop) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        navigatorKey.currentState?.popUntil((r) => r.isFirst);
+      });
+    }
+    _shop = shop;
+    return shop
+        ? KeyedSubtree(
+            key: const ValueKey('side-shop'),
+            child: widget.shop ?? const SellerHub(),
+          )
+        : KeyedSubtree(
+            key: const ValueKey('side-customer'),
+            child: widget.customer ?? const Shell(),
+          );
   }
 }

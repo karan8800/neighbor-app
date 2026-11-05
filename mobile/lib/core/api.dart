@@ -20,9 +20,19 @@ class ApiException implements Exception {
       code == 'unauthorized' || code == 'signed_out_elsewhere';
   bool get isNetwork => code == 'unavailable';
 
+  /// The server refused because this session is on the other side of the app
+  /// (customer vs business). The app reloads /me and shows the right side.
+  bool get isWrongSide => isWrongSideCode(code);
+
   @override
   String toString() => 'ApiException($code, $status): $message';
 }
+
+/// Error codes for "this needs your other account" (server modes.go).
+bool isWrongSideCode(String code) =>
+    code == 'switch_to_customer' ||
+    code == 'switch_to_shop' ||
+    code == 'switch_account';
 
 /// Friendly words for error codes the server sends without a message.
 const Map<String, String> errorWords = {
@@ -65,6 +75,10 @@ class Api {
 
   /// Called when the server says the login is no longer valid (logged out, or opened elsewhere).
   void Function(ApiException e)? onAuthLost;
+
+  /// Called when the server says this session is on the wrong side (customer vs business),
+  /// so the app can reload /me and show the right interface.
+  void Function(ApiException e)? onWrongSide;
 
   static const Duration _timeout = Duration(seconds: 30);
 
@@ -194,6 +208,7 @@ class Api {
         if (e.isAuthLost && session == _token && !path.startsWith('/auth/')) {
           onAuthLost?.call(e);
         }
+        if (e.isWrongSide && session == _token) onWrongSide?.call(e);
         rethrow;
       }
     }

@@ -19,8 +19,12 @@ const shopReachNote = 'Customers within 3 km can find your shop.';
 
 /// The seller's own shop: summary, counts and the product list (or "open your shop" before that).
 class MyShopScreen extends StatefulWidget {
-  const MyShopScreen({super.key, this.client});
+  const MyShopScreen({super.key, this.client, this.inHub = false});
   final BazaarClient? client;
+
+  /// Shown as the Seller Hub's Products tab: no app bar and no shop card (the hub has a Shop tab),
+  /// and no "View shop" (that is the customer page).
+  final bool inHub;
   @override
   State<MyShopScreen> createState() => _MyShopScreenState();
 }
@@ -100,9 +104,7 @@ class _MyShopScreenState extends State<MyShopScreen> {
   Widget build(BuildContext context) {
     final c = context.c;
     final shop = _shop;
-    return Scaffold(
-      appBar: AppBar(title: Text(shop == null ? 'Sell on NeighborDoor' : 'My shop')),
-      body: _loading
+    final body = _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _load,
@@ -123,7 +125,11 @@ class _MyShopScreenState extends State<MyShopScreen> {
                     ..._shopView(shop, c),
                 ],
               ),
-            ),
+            );
+    if (widget.inHub) return body;
+    return Scaffold(
+      appBar: AppBar(title: Text(shop == null ? 'Sell on NeighborDoor' : 'My shop')),
+      body: body,
     );
   }
 
@@ -133,6 +139,7 @@ class _MyShopScreenState extends State<MyShopScreen> {
         ? _items
         : _items.where((p) => '${p.card.name} ${p.card.brand} ${bazaarCat(p.card.category).label}'.toLowerCase().contains(q)).toList();
     return [
+      if (!widget.inHub) ...[
       Card(
         margin: EdgeInsets.zero,
         child: Padding(
@@ -167,6 +174,7 @@ class _MyShopScreenState extends State<MyShopScreen> {
       gap8,
       const Hint(shopReachNote, icon: Icons.place_outlined),
       gap16,
+      ],
       FilledButton.icon(
         style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
         onPressed: () => _editProduct(),

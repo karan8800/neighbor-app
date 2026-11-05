@@ -7,12 +7,12 @@ import '../../core/store.dart';
 import '../../ui/nav.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import '../accounts/account_switcher.dart';
 import '../maps/nearby_sheet.dart';
 import 'bazaar_api.dart';
 import 'bazaar_models.dart';
 import 'bazaar_search.dart';
 import 'bazaar_widgets.dart';
-import 'my_shop.dart';
 
 /// The bazaar home (GET /bazaar): search, categories, shops near you and fresh products, then
 /// the neighbor sections. Shown on the Home tab when the server's shopHome flag is on.
@@ -95,7 +95,8 @@ class _BazaarHomeState extends State<BazaarHome> {
         MaterialPageRoute<void>(builder: (_) => BazaarSearchScreen(query: q, cat: cat, client: widget.client)),
       );
 
-  void _openMyShop() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MyShopScreen(client: widget.client)));
+  // customers start a shop from "What would you like to do?" (the shop has its own Seller Hub side)
+  void _openMyShop() => unawaited(showStartBusiness(context, bazaar: widget.client));
 
   @override
   Widget build(BuildContext context) {

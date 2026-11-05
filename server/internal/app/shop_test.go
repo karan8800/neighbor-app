@@ -16,8 +16,10 @@ func names(items []any) []string {
 
 func openShop(t *testing.T, c *tc, name string, lat, lng float64) map[string]any {
 	t.Helper()
-	return c.must("PUT", "/v1/me/shop", map[string]any{"name": name, "category": "grocery", "address": "Shop 4, 27th Main",
+	shop := c.must("PUT", "/v1/me/shop", map[string]any{"name": name, "category": "grocery", "address": "Shop 4, 27th Main",
 		"area": "HSR Layout", "hours": "8 am – 10 pm", "lat": lat, "lng": lng})["shop"].(map[string]any)
+	c.must("PUT", "/v1/me/mode", map[string]any{"mode": "shop"}) // sellers manage products from the shop side
+	return shop
 }
 
 func addProduct(t *testing.T, c *tc, body map[string]any) map[string]any {
@@ -40,8 +42,8 @@ func TestSellerShopAndProducts(t *testing.T) {
 	if out := seller.must("GET", "/v1/me/shop", nil); out["shop"] != nil {
 		t.Fatalf("no shop yet: %v", out)
 	}
-	if code, out := seller.do("POST", "/v1/me/shop/products", map[string]any{"name": "Atta", "category": "grocery", "price": 50, "photos": []string{seller.uploadPNG()}}); code != 409 || errCode(out) != "no_shop" {
-		t.Fatalf("product before a shop: %d %v", code, out)
+	if code, out := seller.do("POST", "/v1/me/shop/products", map[string]any{"name": "Atta", "category": "grocery", "price": 50, "photos": []string{seller.uploadPNG()}}); code != 403 || errCode(out) != "switch_to_shop" {
+		t.Fatalf("product before a shop (no shop side yet): %d %v", code, out)
 	}
 	for _, bad := range []map[string]any{
 		{"name": "X", "category": "grocery", "address": "a", "lat": 12.9, "lng": 77.6},
@@ -89,6 +91,7 @@ func TestSellerShopAndProducts(t *testing.T) {
 	}
 	id := p["id"].(string)
 	// only the owner can change it
+	openShop(t, other, "Vikram Stores", 12.9121, 77.6446) // another seller, on their own shop side
 	if code, _ := other.do("PUT", "/v1/me/shop/products/"+id, map[string]any{"name": "Hacked", "category": "grocery", "price": 1, "photos": []string{theirs}}); code != 404 {
 		t.Fatalf("someone else edited the product: %d", code)
 	}

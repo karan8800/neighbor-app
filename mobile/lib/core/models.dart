@@ -583,6 +583,7 @@ class Me {
     this.pinSet = false,
     this.isAdmin = false,
     this.paused = false,
+    this.mode = 'customer',
   }) : savedArea = area,
        savedLat = lat,
        savedLng = lng;
@@ -591,6 +592,31 @@ class Me {
   double? savedLat, savedLng;
   final NearbyArea nearby;
   bool google, pinSet, isAdmin, paused;
+
+  /// Which side of the app this login is on right now: 'customer' or 'shop' (later 'kitchen',
+  /// 'captain'). Each side shows only its own interface.
+  final String mode;
+
+  /// True on the shop side: the app shows the Seller Hub instead of the customer app.
+  bool get isShop => mode == 'shop';
+
+  /// The same person with a different nearby area (used to keep a newer area than the answer).
+  Me withNearby(NearbyArea n) => Me(
+    id: id,
+    nick: nick,
+    area: savedArea,
+    lat: savedLat,
+    lng: savedLng,
+    nearby: n,
+    upi: upi,
+    phone: phone,
+    email: email,
+    google: google,
+    pinSet: pinSet,
+    isAdmin: isAdmin,
+    paused: paused,
+    mode: mode,
+  );
 
   bool get hasSavedLocation => savedLat != null && savedLng != null;
   bool get _useNearby => hasSavedLocation && nearby.usableAt(DateTime.now());
@@ -617,9 +643,16 @@ class Me {
       pinSet: asBool(d['pinSet']),
       isAdmin: asBool(d['isAdmin']),
       paused: asBool(d['paused']),
+      mode: accountMode(d['mode']),
     );
   }
 }
+
+/// The sides one login can be on. Anything else (an older server, a typo) is the customer side.
+const accountModes = {'customer', 'shop', 'kitchen', 'captain'};
+
+String accountMode(Object? v) =>
+    v is String && accountModes.contains(v) ? v : 'customer';
 
 class SiteConfig {
   const SiteConfig({
