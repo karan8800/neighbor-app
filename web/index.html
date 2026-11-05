@@ -923,6 +923,27 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .biz .pill{white-space:nowrap;flex:none}
 .hub-on .app > .top{display:none}
 .hub-on .nav .in{grid-template-columns:repeat(3,1fr)}
+/* captain side: one tab (Jobs) until delivery jobs arrive */
+.cap-on .nav .in{grid-template-columns:1fr}
+#capBody{display:flex;flex-direction:column;gap:12px}
+#capBody .sys{display:block;margin:30px auto}
+.cap-av{background:color-mix(in srgb,var(--bike) 16%,var(--surface));color:var(--bike)}
+.pill.cap-pill{background:color-mix(in srgb,var(--bike) 16%,var(--surface));color:var(--bike)}
+.cap-card{padding:18px 16px;display:flex;flex-direction:column;gap:8px;border-left:4px solid var(--bike)}
+.cap-card .muted{font-size:.85rem}
+.cap-sw{font-size:1.05rem;gap:14px;align-items:center}
+.cap-sw .sw{width:56px;min-width:56px;height:32px}
+.cap-sw .sw::after{width:26px;height:26px}
+.cap-sw .sw:checked::after{transform:translateX(24px)}
+.cap-sw .sw:checked{background:var(--bike)}
+.cap-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cap-stats .hub-stat b{margin-top:auto}
+.cap .banner{margin:0}
+.sh-head .biz-ic{width:40px;height:40px;font-size:1.2rem}
+.adm-cap .chips{margin:6px 0 2px}
+.adm-cap .r{align-items:flex-start;flex-wrap:wrap}
+.adm-cap .r .meta{margin-top:4px}
+.adm-cap .r .acts{flex:none}
 .hub{padding-bottom:8px}
 .hub-top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);display:flex;align-items:center;gap:10px;padding-block:12px 10px}
 .hub-top .bz-logo{width:40px;height:40px;font-size:1.1rem}
@@ -1614,6 +1635,7 @@ let feedTimer = null, feedBusy = false, feedAgain = false;
 async function loadFeed() {
   if (accountRestarting) return;
   if (hubOn()) return hubLoad(); // the Seller Hub never loads the customer feed
+  if (capOn()) return capLoad(); // nor does the Captain screen
   if (feedBusy) { feedAgain = true; return; }
   const generation = authGeneration, epoch = sideEpoch;
   feedBusy = true;
@@ -1672,8 +1694,8 @@ function applyFeed(f) {
   srMerge(); // keep the open search's farther-away results reachable (see SR)
   if (S.mode !== "live") { S.mode = "live"; closeLoginIfOpen(); renderView(); connectWS(); if (S.isAdmin) loadPin().then(() => { if (adminRequested && S.isAdmin && S.mode === 'live') { adminRequested = false; go('admin'); } }); else if (adminRequested) { adminRequested = false; toast('This account does not have admin access.'); } pushSync(); setTimeout(pushOpenPending, 0); }
   else refresh();
-  if (S.view === "bike" && bikeTab === "seg" && !hubOn()) loadRides();
-  if (hubOn()) { void nearbyController.sync(); return; }
+  if (S.view === "bike" && bikeTab === "seg" && !bizOn()) loadRides();
+  if (bizOn()) { void nearbyController.sync(); return; }
   if (!canDismiss() && !$(".scrim")) openLocSheet(true);
   else if (sharePending && canDismiss()) setTimeout(openSharedPending, 0);
   else if (supportPending && canDismiss()) setTimeout(openSupportPending, 0);
@@ -1693,7 +1715,7 @@ function connectWS() {
     if (ev && ev.type === "message") msgListeners.forEach(fn => { try { fn(ev); } catch {} });
     if (ev && ev.type === "support") { if (SUP.open) loadSupport(); return; }
     if (ev && ev.type === "order") { onOrderEvent(ev.post); return; } // a bazaar order changed (customer app or Seller Hub)
-    if (ev && ev.type === "ride" && !hubOn()) { toast("🛵 A neighbor just shared a trip going your way. Open Bike → Segmented ride."); if (S.view === "bike") loadRides(); }
+    if (ev && ev.type === "ride" && !bizOn()) { toast("🛵 A neighbor just shared a trip going your way. Open Bike → Segmented ride."); if (S.view === "bike") loadRides(); }
     scheduleFeed();
     if (S.view === "admin") scheduleAdmin();
   };
@@ -1765,12 +1787,14 @@ function renderShell() {
   $("#locBtn").innerHTML = `${ic("pin")}<span>${esc(S.me.area || "Set your area")}</span>`;
   const mb = $("#meBtn"); mb.hidden = !S.me.id || S.mode !== "live"; mb.classList.toggle("due", feeDue() > 0); mb.textContent = (S.me.nick || "?").trim().charAt(0).toUpperCase() || "?";
   const ab = $("#admBtn"); ab.hidden = !S.isAdmin; ab.innerHTML = `${ic("shield")}Admin`; if (S.view === "admin") ab.setAttribute("aria-current", "page"); else ab.removeAttribute("aria-current");
-  const hub = hubOn();
-  document.body.classList.toggle("hub-on", hub);
+  const hub = hubOn(), cap = capOn();
+  document.body.classList.toggle("hub-on", hub || cap); // both business sides hide the customer top bar
+  document.body.classList.toggle("cap-on", cap);
   if (hub) $("#nav").innerHTML = HUB_TABS.map(([t, l, i]) => `<button data-act="hub-tab" data-t="${t}" ${HUB.tab === t ? 'aria-current="page"' : ""} style="--k:var(--sell)">${ic(i)}${l}</button>`).join("");
+  else if (cap) $("#nav").innerHTML = `<button data-act="cap-tab" aria-current="page" style="--k:var(--bike)">${ic("bike")}Jobs</button>`; // one tab until jobs arrive (PR 2)
   const tabs = [["home","Home","home"],["bike","Bike","bike"],["food","Food","food"],["rent","Rent","rent"],["sell","Market","sell"],["chats","Chats","chat"]];
   const unread = unreadCount();
-  if (!hub) $("#nav").innerHTML = tabs.map(([v, l, i]) =>
+  if (!hub && !cap) $("#nav").innerHTML = tabs.map(([v, l, i]) =>
     `<button data-go="${v}" ${S.view === v ? 'aria-current="page"' : ""} style="--k:${KINDS[v] ? kc(v) : "var(--accent)"}">${ic(i)}${l}${v === "chats" && unread ? `<span class="badge num">${unread > 9 ? "9+" : unread}</span>` : ""}</button>`).join("");
   let b = "";
   if (S.conn === "lost") b = `<div class="banner warn"><b>Connection lost.</b> New requests and messages aren't arriving. <button class="btn sm" data-act="reconnect">Reconnect</button></div>`;
@@ -1798,6 +1822,13 @@ function renderView() {
     drawCartBar(); $("#cartAsk").innerHTML = "";
     el.innerHTML = hubHTML(); bindHub(); hubPaint(true); renderShell();
     if (!HUB.loaded) hubLoad();
+    return;
+  }
+  if (capOn()) { // captain side: only the Captain screen
+    $(".app")?.classList.remove("admin-wide");
+    drawCartBar(); $("#cartAsk").innerHTML = "";
+    el.innerHTML = capHTML(); bindCap(); capPaint(); renderShell();
+    if (!CAP.loaded) capLoad();
     return;
   }
   if (v === "admin" && !S.isAdmin) S.view = "home";
@@ -3973,7 +4004,7 @@ function cartNew(id, qty) {
 // The sticky "3 items · ₹273 · View cart" bar above the nav, only on the bazaar home while the cart has items.
 function drawCartBar() {
   const el = $("#cartBar"); if (!el) return;
-  const n = cartCount(cart), show = n > 0 && S.mode === "live" && !hubOn() && !!$("#bzRoot");
+  const n = cartCount(cart), show = n > 0 && S.mode === "live" && !bizOn() && !!$("#bzRoot");
   document.body.classList.toggle("cart-on", show);
   el.innerHTML = show ? `<button class="cart-bar" data-act="cart" aria-label="View cart: ${n} items, ${inr(cartTotal(cart))}"><span class="mid"><b class="num">${n} ${n === 1 ? "item" : "items"} · ${inr(cartTotal(cart))}</b><small>${esc(cart.shop.name)}</small></span><span class="go">View cart ›</span></button>` : "";
 }
@@ -4134,7 +4165,7 @@ function placeOrder(btn) {
 // ---------- my orders (customer side): list and one order with its status stepper ----------
 const ORD = { list: null, at: 0, loading: false, seq: 0, sheet: 0, pending: "" };
 async function loadMyOrders() {
-  if (S.mode !== "live" || hubOn() || ORD.loading) return;
+  if (S.mode !== "live" || bizOn() || ORD.loading) return;
   const my = ++ORD.seq, generation = authGeneration;
   ORD.loading = true;
   try {
@@ -4241,47 +4272,93 @@ function onOrderEvent(id) {
     if ($("#hoSheet")?.dataset.id === id && !$("#hoSheet input")) hubOrderSheet(id);
     return;
   }
+  if (capOn()) return; // the captain's jobs arrive with PR 2
   ORD.at = 0; loadMyOrders();
   if ($("#ordSheet")?.dataset.id === id && !$("#ordSheet input")) orderSheet(id);
 }
 
 // ---------- account helpers ----------
 // Pure rules for account switching (customer side vs business side). The server decides; these only shape the screens.
-// Which interface a session's mode opens. Unknown or future modes fall back to the customer app.
-const sideOf = mode => mode === "shop" ? "shop" : "customer";
+// Which interface a session's mode opens: the Seller Hub, the Captain screen, or (unknown/future modes) the customer app.
+const SIDES = { customer: "Customer", shop: "Seller · Shop", captain: "Captain" };
+const sideOf = mode => mode === "shop" || mode === "captain" ? mode : "customer";
 // A 403 that says this session is on the other side: which side the server wants ("" = ask /me), or null.
 function wrongSideTarget(status, code) {
   if (status !== 403) return null;
   if (code === "switch_to_customer") return "customer";
   if (code === "switch_to_shop") return "shop";
+  if (code === "switch_to_captain") return "captain";
   if (code === "switch_account") return "";
   return null;
 }
 // GET /v1/me/accounts → rows for the "Switch account" sheet (customer first, one row per known side).
+// A suspended captain still has a row (so the person sees why) but the server refuses the switch.
 function accountRows(res, current) {
   const list = res && Array.isArray(res.accounts) ? res.accounts : [];
   const cur = sideOf(current), out = [];
   for (const a of list) {
-    if (!a || typeof a !== "object" || (a.mode !== "customer" && a.mode !== "shop") || out.some(x => x.mode === a.mode)) continue;
-    const name = typeof a.name === "string" && a.name.trim() ? a.name.trim().slice(0, 60) : a.mode === "shop" ? "My shop" : "Me";
-    out.push({ mode: a.mode, name, label: a.mode === "shop" ? "Seller · Shop" : "Customer", current: a.mode === cur, ready: a.ready !== false,
-      logo: a.mode === "shop" && typeof a.logo === "string" ? a.logo : "" });
+    if (!a || typeof a !== "object" || !SIDES[a.mode] || out.some(x => x.mode === a.mode)) continue;
+    const name = typeof a.name === "string" && a.name.trim() ? a.name.trim().slice(0, 60) : a.mode === "shop" ? "My shop" : a.mode === "captain" ? "Captain" : "Me";
+    out.push({ mode: a.mode, name, label: SIDES[a.mode], current: a.mode === cur, ready: a.ready !== false,
+      logo: a.mode === "shop" && typeof a.logo === "string" ? a.logo : "",
+      suspended: a.mode === "captain" && a.status === "suspended", online: a.mode === "captain" && a.online === true });
   }
-  if (!out.some(x => x.mode === "customer")) out.unshift({ mode: "customer", name: "Me", label: "Customer", current: cur === "customer", ready: true, logo: "" });
+  if (!out.some(x => x.mode === "customer")) out.unshift({ mode: "customer", name: "Me", label: "Customer", current: cur === "customer", ready: true, logo: "", suspended: false, online: false });
   return out.sort((a, b) => (a.mode === "customer" ? 0 : 1) - (b.mode === "customer" ? 0 : 1));
 }
 // Show "Start a business" only when the server offers something to start.
 const canStartBusiness = start => Array.isArray(start) && start.some(s => s && typeof s === "object" && typeof s.mode === "string");
-// The three "What would you like to do?" cards. Only the shop can be opened today; food and rider are coming soon.
+// ---- captains (delivery partners): pure text rules shared by the Start list, the Captain screen and the admin card ----
+const CAPTAIN_VEHICLES = [["bike", "Bike"], ["scooter", "Scooter"], ["cycle", "Cycle"], ["walk", "On foot"]];
+const captainVehicleLabel = v => (CAPTAIN_VEHICLES.find(([k]) => k === v) || ["", ""])[1];
+const CAPTAIN_STATUS = new Map([["pending", "Pending"], ["approved", "Approved"], ["suspended", "Suspended"]]); // a Map: no "constructor" lookups
+const captainStatusText = c => CAPTAIN_STATUS.get(c && typeof c === "object" ? c.status : "") || "";
+const captainOnlineText = online => online === true ? "You're online · getting deliveries near you" : "You're offline";
+// The "Deliver & Earn" card: apply (nobody applied yet), pending (waiting for approval) or hidden (already a captain, or an old server).
+function captainCardState(start) {
+  const s = (Array.isArray(start) ? start : []).find(x => x && typeof x === "object" && x.mode === "captain");
+  if (!s) return "hidden";
+  if (s.pending === true) return "pending";
+  return s.available === true ? "apply" : "hidden";
+}
+// "applied 2 h ago": same wording as the rest of the app; takes `now` so tests are stable.
+function captainAgeText(ms, now = Date.now()) {
+  const t = Number(ms); if (!Number.isFinite(t) || t <= 0) return "";
+  const m = Math.max(0, Math.floor((now - t) / 60000));
+  if (m < 1) return "just now"; if (m < 60) return `${m} min ago`;
+  const h = Math.floor(m / 60); if (h < 24) return `${h} h ago`;
+  const d = Math.floor(h / 24); return d === 1 ? "1 day ago" : `${d} days ago`;
+}
+// One admin row: "Ravi · HSR Layout · Bike · applied 2 h ago" (the caller escapes it for HTML).
+function captainAdminRowText(c, now = Date.now()) {
+  if (!c || typeof c !== "object") return "";
+  const name = typeof c.nick === "string" && c.nick.trim() ? c.nick.trim().slice(0, 30) : "New user";
+  const area = typeof c.area === "string" ? c.area.trim().slice(0, 60) : "";
+  const age = captainAgeText(c.appliedAt, now);
+  return [name, area, captainVehicleLabel(c.vehicle), age ? "applied " + age : ""].filter(Boolean).join(" · ");
+}
+// The apply sheet's body: a vehicle choice (radio-style chips), an optional note and the Apply button. Static text only.
+function captainApplyHTML(vehicle = "bike") {
+  const chosen = captainVehicleLabel(vehicle) ? vehicle : "bike";
+  return `<p>Deliver orders from nearby shops and earn per drop.</p>
+    <div class="field"><span>HOW WILL YOU DELIVER?</span><div class="chips wrap" role="radiogroup" aria-label="How will you deliver?" id="capVeh">${CAPTAIN_VEHICLES.map(([k, l]) =>
+      `<button type="button" class="chip" role="radio" data-act="cap-veh" data-v="${k}" aria-checked="${k === chosen}" aria-pressed="${k === chosen}">${l}</button>`).join("")}</div></div>
+    <label class="field"><span>NOTE (OPTIONAL)</span><input id="capNote" maxlength="200" placeholder="Evenings only, HSR Layout…" autocomplete="off"></label>
+    <p class="muted">We check every application. You'll get a notification when it's approved.</p>
+    <button type="button" class="btn full k" data-act="cap-apply-send">Apply</button>`;
+}
+// The "What would you like to do?" cards. The shop can be opened, a captain can apply; food is coming soon.
 function startCards(start, hasShop) {
   const offer = m => (Array.isArray(start) ? start : []).find(s => s && s.mode === m) || null;
-  const shop = offer("shop");
-  return [
+  const shop = offer("shop"), cap = captainCardState(start);
+  const cards = [
     { mode: "shop", title: "Sell products", text: hasShop ? "You already have a shop" : "Open your shop. Customers within 3 km can order from you.",
-      enabled: hasShop === true || shop?.available === true, soon: false, has: hasShop === true },
-    { mode: "kitchen", title: "Sell food", text: "Home cooks and restaurants", enabled: false, soon: true, has: false },
-    { mode: "captain", title: "Become a rider", text: "Deliver orders and give rides. Earn on your time.", enabled: false, soon: true, has: false }
+      enabled: hasShop === true || shop?.available === true, soon: false, has: hasShop === true, pending: false },
+    { mode: "kitchen", title: "Sell food", text: "Home cooks and restaurants", enabled: false, soon: true, has: false, pending: false }
   ];
+  if (cap !== "hidden") cards.push({ mode: "captain", title: "Deliver & Earn", text: cap === "pending" ? "Application pending" : "Deliver orders from nearby shops and earn per drop.",
+    enabled: cap === "apply", soon: false, has: false, pending: cap === "pending" });
+  return cards;
 }
 // Seller orders: four tabs, each one a server view (GET /v1/me/shop/orders?view=). The server groups and counts.
 const ORDER_TABS = [["new", "New"], ["preparing", "Preparing"], ["ready", "Ready"], ["done", "Done"]];
@@ -4301,6 +4378,8 @@ Object.assign(ICON, {
   store: '<path d="M4 10v10h16V10"/><path d="M3 10l2-6h14l2 6c0 1.7-1.3 3-3 3s-3-1.3-3-3c0 1.7-1.3 3-3 3s-3-1.3-3-3c0 1.7-1.3 3-3 3s-3-1.3-3-3z"/><path d="M10 20v-5h4v5"/>'
 });
 const hubOn = () => S.mode === "live" && sideOf(S.me.mode) === "shop";
+const capOn = () => S.mode === "live" && sideOf(S.me.mode) === "captain";
+const bizOn = () => hubOn() || capOn(); // any business side: no customer feed, cart, orders or location prompts
 const HUB = { tab: "orders", otab: "new", orders: [], oview: "", counts: {}, today: null, oloading: false, oerr: "", oseq: 0, osheet: 0, oOpen: null,
   loaded: false, loading: false, err: false, seq: 0, nextTab: "", nextOrder: "" };
 const HUB_TABS = [["orders", "Orders", "orders"], ["products", "Products", "box"], ["shop", "Shop", "store"]];
@@ -4316,8 +4395,9 @@ function reroute() {
   if (S.view === "admin") clearAdminState();
   closeSheet();
   HUB.seq++; HUB.oseq++; HUB.loaded = false; HUB.loading = false; HUB.err = false; HUB.oview = ""; HUB.orders = [];
+  capReset(); // the captain's location pings stop whenever this session leaves the captain side
   if (hubOn()) { HUB.tab = HUB.nextTab || "orders"; HUB.otab = "new"; MY.q = ""; }
-  else { S.view = "home"; homeMode = "bazaar"; ORD.list = null; try { history.replaceState(null, "", location.pathname); } catch {} scheduleFeed(); }
+  else if (!capOn()) { S.view = "home"; homeMode = "bazaar"; ORD.list = null; try { history.replaceState(null, "", location.pathname); } catch {} scheduleFeed(); }
   HUB.nextTab = "";
   renderView(); window.scrollTo(0, 0);
   // a tapped "order" notification for the side we just moved to
@@ -4331,7 +4411,7 @@ function recheckSide() {
   sideCheck = http("GET", "/me").then(me => {
     if (generation !== authGeneration || epoch !== sideEpoch || !me || !okId(me.id)) return;
     if (S.me.id && me.id !== S.me.id) return restartForSharedSession();
-    if (setSide(me.mode)) toast(sideOf(me.mode) === "shop" ? "Switched to your shop account." : "Switched to your customer account.");
+    if (setSide(me.mode)) toast(`Switched to your ${sideOf(me.mode)} account.`);
   }, () => {}).finally(() => { sideCheck = null; });
   return sideCheck;
 }
@@ -4352,13 +4432,15 @@ async function loadAccounts(btn) {
   return r && typeof r === "object" ? r : undefined;
 }
 const accAvatar = a => a.mode === "shop" ? bzLogo({ name: a.name, logo: a.logo })
+  : a.mode === "captain" ? `<span class="bz-logo acc-av cap-av" aria-hidden="true">🛵</span>`
   : `<span class="bz-logo acc-av" aria-hidden="true">${esc(([...str(S.me.nick || a.name, 30)][0] || "?").toUpperCase())}</span>`;
 async function accountsSheet(btn) {
   const r = await loadAccounts(btn); if (!r) return;
   const rows = accountRows(r, S.me.mode);
+  // a suspended captain row still goes to the server: its answer ("Your captain account is suspended…") is the toast
   showSheet(`<div class="sh-head"><div class="mid"><h3>Switch account</h3><p>One login for all your accounts</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body"><div class="menu acc-list">${rows.map(a => `<button data-act="${a.current ? "close-sheet" : "switch-side"}" data-mode="${a.mode}" data-name="${esc(a.name)}" ${a.current ? 'aria-current="true"' : ""}>${accAvatar(a)}
-      <span class="mid">${esc(a.mode === "customer" ? S.me.nick || a.name : a.name)}<small>${esc(a.label)}</small></span>${a.current ? `<span class="acc-tick" aria-label="Current account">✓</span>` : ""}</button>`).join("")}</div>
+      <span class="mid">${esc(a.mode === "customer" ? S.me.nick || a.name : a.name)}<small>${a.mode === "captain" ? (a.online ? "Online · getting deliveries" : "Delivery partner") : esc(a.label)}</small></span>${a.mode === "captain" ? `<span class="pill ${a.suspended ? "bad" : "cap-pill"}">${a.suspended ? "Suspended" : "Captain"}</span>` : ""}${a.current ? `<span class="acc-tick" aria-label="Current account">✓</span>` : ""}</button>`).join("")}</div>
       ${canStartBusiness(r.start) ?`<button class="btn full ghost" data-act="start-biz" style="margin-top:12px">＋ Start a business</button>` : ""}</div>`);
 }
 const BIZ_LOOK = { shop: ["🏪", "var(--sell)"], kitchen: ["🍲", "var(--food)"], captain: ["🛵", "var(--bike)"] };
@@ -4369,9 +4451,9 @@ async function startSheet(btn) {
   showSheet(`<div class="sh-head"><div class="mid"><h3>What would you like to do?</h3><p>Start a business on NeighborDoor</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body"><div class="biz-list">${cards.map(c => {
       const [e, k] = BIZ_LOOK[c.mode];
-      const act = c.has ? `data-act="switch-side" data-mode="shop" data-name="${esc(shop.name)}"` : c.enabled ? `data-act="start-shop"` : "";
+      const act = c.has ? `data-act="switch-side" data-mode="shop" data-name="${esc(shop.name)}"` : !c.enabled ? "" : c.mode === "captain" ? `data-act="cap-apply"` : `data-act="start-shop"`;
       return `<button class="card biz" style="--k:${k}" ${act} ${c.enabled ? "" : "disabled"}><span class="biz-ic" aria-hidden="true">${e}</span>
-        <span class="mid"><b>${esc(c.title)}</b><small>${esc(c.text)}</small></span>${c.soon ? `<span class="pill">Coming soon</span>` : `<span class="biz-go" aria-hidden="true">›</span>`}</button>`;
+        <span class="mid"><b>${esc(c.title)}</b><small>${esc(c.text)}</small></span>${c.soon ? `<span class="pill">Coming soon</span>` : c.pending ? `<span class="pill">Pending</span>` : `<span class="biz-go" aria-hidden="true">›</span>`}</button>`;
     }).join("")}</div></div>`);
 }
 // Old "my shop" buttons (bazaar pages): open the seller side, or start a shop.
@@ -4605,6 +4687,127 @@ function hubMenuSheet() {
       <button data-act="help"><span>❓</span><span class="mid">Help & contact<small>Questions, problems, write to us</small></span></button>
       <button data-act="logout"><span>↩️</span><span class="mid">Log out<small>Log out of NeighborDoor on this device</small></span></button>
     </div></div>`);
+}
+// ---------- Captain screen (the whole screen while this session is on the captain side) ----------
+// PR 1 of docs/designs/delivery-captains.md: go online with a location, see today's numbers; jobs arrive in PR 2.
+// The location is sent only while online and only to match deliveries near the captain; it is never shown to anyone.
+const CAP = { me: null, loaded: false, loading: false, err: "", seq: 0, timer: null, loc: null, waiting: false };
+const CAP_PING_MS = 60000;
+function capReset() { clearInterval(CAP.timer); CAP.timer = null; CAP.me = null; CAP.loaded = false; CAP.loading = false; CAP.err = ""; CAP.seq++; CAP.loc = null; CAP.waiting = false; }
+async function capLoad() {
+  if (!capOn() || CAP.loading) return;
+  const my = ++CAP.seq, generation = authGeneration;
+  CAP.loading = true;
+  let me, c;
+  try { [me, c] = await Promise.all([http("GET", "/me"), http("GET", "/me/captain")]); }
+  catch (e) {
+    if (my !== CAP.seq || generation !== authGeneration) return;
+    CAP.loading = false;
+    if (e.code === "signed_out_elsewhere") return showLogin(SIGNED_OUT_MSG);
+    if (e.code === "unauthorized") return showLogin();
+    if (wrongSideTarget(e.status, e.code) !== null) return; // recheckSide() moves us to the right side
+    // suspended (or no longer registered): the server refuses the captain side's data; show why, with a way back
+    if (e.code === "suspended" || e.code === "not_registered") { CAP.me = { status: e.code === "suspended" ? "suspended" : "pending", online: false }; CAP.loaded = true; CAP.err = ""; renderShell(); capPaint(); return; }
+    CAP.err = e.serverMessage || "Check your internet and try again."; S.conn = "lost"; renderShell(); capPaint();
+    return;
+  }
+  if (my !== CAP.seq || generation !== authGeneration) return;
+  CAP.loading = false;
+  if (feedSessionChanged(me)) return restartForSharedSession();
+  acceptMe(me); S.paused = me.paused === true;
+  if (setSide(me.mode) || !capOn()) return;
+  CAP.me = c && typeof c === "object" ? c : { status: "approved", online: false };
+  CAP.loaded = true; CAP.err = ""; S.conn = "ok";
+  renderShell(); capPaint();
+  capPingSchedule();
+}
+const capRef = () => str(CAP.me?.number, 12) || "";
+function capHTML() {
+  return `<div class="hub cap" id="capRoot" style="--k:var(--bike)"><header class="hub-top" id="capHead"></header><div id="capBody"></div></div>`;
+}
+function capHeadHTML() {
+  return `<span class="bz-logo acc-av cap-av" aria-hidden="true">${esc(([...str(S.me.nick, 30)][0] || "?").toUpperCase())}</span><div class="mid"><b>${esc(capRef() ? "Captain " + capRef() : "Captain")}</b><span class="pill hub-pill cap-pill">Captain</span></div>
+    <button class="me-btn hub-me" data-act="cap-menu" aria-label="Account menu">${esc(([...str(S.me.nick, 30)][0] || "?").toUpperCase())}</button>`;
+}
+function capBodyHTML() {
+  if (!CAP.loaded) return CAP.err ? `<div class="empty"><b>Couldn't load your captain account</b>${esc(CAP.err)}<div class="acts" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="cap-retry">Try again</button></div></div>` : `<div class="sys">Loading…</div>`;
+  const c = CAP.me || {}, t = c.today && typeof c.today === "object" ? c.today : {}, suspended = c.status === "suspended", pending = c.status === "pending";
+  const online = !suspended && c.online === true;
+  const stat = (l, v) => `<div class="card hub-stat"><small>${l}</small><b class="num">${v}</b></div>`;
+  return `${suspended ? `<div class="banner warn" role="alert"><b>Your captain account is paused.</b> Message Support from Chats if you think that's wrong.</div>` : ""}
+    ${pending ? `<div class="banner warn" role="alert"><b>Your application is still being checked.</b> We'll tell you when it's approved.</div>` : ""}
+    <div class="card cap-card"><label class="sw-l cap-sw"><input type="checkbox" class="sw" id="capOnline" ${online ? "checked" : ""} ${suspended || pending || CAP.waiting ? "disabled" : ""} aria-label="Online"><span id="capOnlineT">${esc(captainOnlineText(online))}</span></label>
+      <small class="muted">${suspended ? "You can't go online while your account is paused." : online ? "Keep the app open. Your location is shared only while you're online." : "Turn this on when you're free to deliver."}</small></div>
+    <div class="hub-stats cap-stats">${stat("Today's drops", Math.round(numIn(t.drops, 0, 1e6, 0)))}${stat("Today's earnings", inr(numIn(t.earned, 0, 1e9, 0)))}</div>
+    ${emptyHTML("No jobs right now", "Stay online. Deliveries near you will show up here.")}`;
+}
+function capPaint() {
+  const head = $("#capHead"), body = $("#capBody"); if (!head || !body) return;
+  head.innerHTML = capHeadHTML(); body.innerHTML = capBodyHTML();
+}
+function bindCap() {
+  $("#capRoot")?.addEventListener("change", e => { if (e.target.id === "capOnline") capToggle(e.target); });
+}
+// Where the captain is: the phone's GPS, else the saved home area (good enough to start; pings refine it).
+function capPosition() {
+  return new Promise(resolve => {
+    const saved = okLat(S.me.lat) && okLng(S.me.lng) ? { lat: S.me.lat, lng: S.me.lng } : CAP.loc;
+    if (!navigator.geolocation) return resolve(saved);
+    navigator.geolocation.getCurrentPosition(p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }), () => resolve(saved), { timeout: 10000, maximumAge: 60000 });
+  });
+}
+// The Online switch: PUT /v1/me/captain/online. The server answers with the captain row (online, number, status).
+async function capToggle(sw) {
+  const on = sw.checked; sw.disabled = true; CAP.waiting = true;
+  const label = $("#capOnlineT"); if (label && on) label.textContent = "Finding your location…";
+  const body = { online: on };
+  if (on) {
+    const at = await capPosition();
+    if (!at) { CAP.waiting = false; if (sw.isConnected) { sw.checked = false; sw.disabled = false; } if (label) label.textContent = captainOnlineText(false); return toast("We need your location to offer deliveries near you. Allow location and try again."); }
+    CAP.loc = at; body.lat = at.lat; body.lng = at.lng;
+  }
+  const r = await safe(() => http("PUT", "/me/captain/online", body), "captain");
+  CAP.waiting = false;
+  if (r === undefined) { if (sw.isConnected) { sw.checked = !on; sw.disabled = false; } if (label) label.textContent = captainOnlineText(!on); if (!on) capPingSchedule(); return; }
+  if (r && typeof r === "object") CAP.me = { ...CAP.me, ...r };
+  capPaint(); capPingSchedule();
+  toast(CAP.me.online ? "You're online. Deliveries near you will show up here." : "You're offline.");
+}
+// While online, refresh the location every minute, only when the page is on screen (PUT /v1/me/captain/loc is rate-limited).
+function capPingSchedule() {
+  clearInterval(CAP.timer); CAP.timer = null;
+  if (!capOn() || CAP.me?.online !== true) return;
+  CAP.timer = setInterval(capPing, CAP_PING_MS);
+}
+async function capPing() {
+  if (!capOn() || CAP.me?.online !== true || document.visibilityState !== "visible" || CAP.waiting) return;
+  const at = await capPosition(); if (!at || !capOn() || CAP.me?.online !== true) return;
+  CAP.loc = at;
+  try { const r = await http("PUT", "/me/captain/loc", { lat: at.lat, lng: at.lng }); if (r && typeof r === "object" && capOn()) { CAP.me = { ...CAP.me, ...r }; if (!CAP.me.online) { capPaint(); capPingSchedule(); } } }
+  catch (e) { if (e.code === "suspended" || e.code === "not_registered") { CAP.loaded = false; capLoad(); } } // other errors: the next ping tries again
+}
+function capMenuSheet() {
+  showSheet(`<div class="sh-head"><span class="bz-logo acc-av cap-av" aria-hidden="true">🛵</span><div class="mid"><h3>${esc(capRef() ? "Captain " + capRef() : "Captain")}</h3><p>Captain account · ${esc(S.me.phone || S.me.email || "")}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body"><div class="menu">
+      <button data-act="accounts"><span>🔁</span><span class="mid">Switch account<small>Your customer and business accounts</small></span></button>
+      <button data-act="help"><span>❓</span><span class="mid">Help & contact<small>Questions, problems, write to us</small></span></button>
+      <button data-act="logout"><span>↩️</span><span class="mid">Log out<small>Log out of NeighborDoor on this device</small></span></button>
+    </div></div>`);
+}
+// "Deliver & Earn" (customer side): POST /v1/me/captain/apply {vehicle, note}. One application per login; the admin approves.
+function capApplySheet() {
+  showSheet(`<div class="sh-head" style="--k:var(--bike)"><span class="biz-ic" style="--k:var(--bike)" aria-hidden="true">🛵</span><div class="mid"><h3>Deliver & Earn</h3><p>Become a NeighborDoor captain</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" id="capApply">${captainApplyHTML("bike")}</div>`);
+}
+function capApplySend(btn) {
+  const vehicle = $('#capVeh [aria-checked="true"]')?.dataset.v || "", note = str($("#capNote")?.value, 200);
+  if (!captainVehicleLabel(vehicle)) return toast("Pick how you'll deliver: bike, scooter, cycle or on foot.");
+  return busy(btn, async () => {
+    const r = await safe(() => http("POST", "/me/captain/apply", { vehicle, note }), "captain");
+    if (r === undefined) return;
+    toast("Applied! We'll tell you when it's approved.");
+    startSheet(null); // the card now says "Application pending"
+  });
 }
 function stockBadge(p) {
   if (p.status && p.status !== "active") return `<span class="pill bad">Hidden</span>`;
@@ -6226,8 +6429,46 @@ function adminDashboard() {
     <h2>Requests by section</h2><div class="admin-list">${counts.map(([kind, row]) => `<article class="card admin-record"><div class="admin-record-head"><b>${esc(KINDS[kind]?.label || kind)}</b><span class="pill">${adminNumber(row.open)} open</span></div><p class="muted">${adminNumber(row.accepted)} confirmed · ${adminNumber(row.done)} completed · ${adminNumber(row.closed)} closed</p></article>`).join('') || '<p class="muted">No requests yet.</p>'}</div>
     ${adminCan('view_finance') ? `<h2>Payments across all orders</h2>${adminStats(o.financial)}` : ''}
     <p class="muted admin-footnote">${adminNumber(o.careerInterest)} people have asked for career updates. Admin changes are recorded in Activity.</p>
+    ${adminCan('view_users') ? '<div id="admCaptains"></div>' : ''}
     ${adminCan('view_orders') ? '<div id="admSearchReport"></div>' : ''}
     ${adminLockCard()}`;
+}
+// ---------- Captains (Overview): applications to approve, who is online, suspend and reinstate ----------
+const CAPTAIN_VIEWS = [['pending', 'Pending'], ['approved', 'Approved'], ['suspended', 'Suspended']];
+function captainsCardHTML(r, view) {
+  const counts = r?.counts && typeof r.counts === 'object' ? r.counts : {}, items = (Array.isArray(r?.items) ? r.items : []).filter(c => c && typeof c === 'object' && okId(c.id)).slice(0, 200);
+  const can = adminCan('manage_users');
+  const chip = ([k, l]) => `<button type="button" class="chip" data-act="adm-capview" data-view="${k}" aria-pressed="${view === k}">${l}${k === 'pending' && adminNumber(counts.pending) ? ` <span class="num">${adminNumber(counts.pending)}</span>` : k === 'approved' && adminNumber(counts.approved) ? ` <span class="num">${adminNumber(counts.approved)}</span>` : ''}</button>`;
+  const next = new Map([['pending', ['approve', 'Approve', 'k']], ['approved', ['suspend', 'Suspend', 'ghost']], ['suspended', ['reinstate', 'Reinstate', 'ghost']]]);
+  const row = c => {
+    const act = next.get(c.status) || null;
+    return `<div class="r"><span><b>${esc(str(c.nick, 30) || 'New user')}${c.number ? ` · <span class="num">${esc(str(c.number, 12))}</span>` : ''}</b><small>${esc(captainAdminRowText(c))}</small>
+      <span class="meta">${c.status === 'approved' ? `<span class="pill ${c.online ? 'ok' : ''}">${c.online ? 'Online' : 'Offline'}</span>` : `<span class="pill ${c.status === 'suspended' ? 'bad' : ''}">${esc(captainStatusText(c))}</span>`}${adminNumber(c.strikes) ? `<span class="pill bad num">${adminNumber(c.strikes)} ${adminNumber(c.strikes) === 1 ? 'strike' : 'strikes'}</span>` : ''}</span>
+      ${c.note ? `<small class="muted">“${esc(str(c.note, 200))}”</small>` : ''}</span>
+      ${can && act ? `<div class="acts"><button type="button" class="btn sm ${act[2]}" data-act="adm-cap" data-a="${act[0]}" data-uid="${esc(c.id)}">${act[1]}</button></div>` : ''}</div>`;
+  };
+  const empty = { pending: 'No applications waiting.', approved: 'No approved captains yet.', suspended: 'No suspended captains.' }[view] || 'Nothing here.';
+  return `<div class="rep-head"><b>Captains</b><span class="muted num">${adminNumber(counts.online)} online now</span></div>
+    <p class="muted">Delivery partners. Approve an application to give the person a captain number; suspend one to stop them getting deliveries.</p>
+    <div class="chips wrap" role="group" aria-label="Captains filter">${CAPTAIN_VIEWS.map(chip).join('')}</div>
+    ${items.length ? `<div class="rows">${items.map(row).join('')}</div>` : `<p class="muted">${empty}</p>`}`;
+}
+async function loadCaptains(view) {
+  const el = $('#admCaptains'); if (!el || !adminCan('view_users')) return;
+  view = CAPTAIN_VIEWS.some(([k]) => k === view) ? view : CAPTAIN_VIEWS.some(([k]) => k === adminUI.capView) ? adminUI.capView : 'pending';
+  adminUI.capView = view;
+  const my = (adminUI.capSeq = (adminUI.capSeq || 0) + 1), auth = authGeneration;
+  el.className = 'card admin-record srch-rep adm-cap'; el.setAttribute('aria-busy', 'true');
+  if (!el.innerHTML) el.innerHTML = '<b>Captains</b><p class="muted">Loading…</p>';
+  try {
+    const r = await http('GET', `/admin/captains?view=${encodeURIComponent(view)}`);
+    if (my !== adminUI.capSeq || auth !== authGeneration || !el.isConnected) return;
+    el.innerHTML = captainsCardHTML(r, view);
+  } catch (err) {
+    if (my !== adminUI.capSeq || auth !== authGeneration || !el.isConnected) return;
+    if (['admin_locked', 'unauthorized', 'signed_out_elsewhere'].includes(err.code)) return adminError(err);
+    el.innerHTML = `<b>Captains</b><p class="muted">${esc(err.serverMessage || "Couldn't load the captains. Check your connection and try again.")}</p><div class="acts"><button type="button" class="btn sm ghost" data-act="adm-capview" data-view="${esc(view)}">Try again</button></div>`;
+  } finally { if (my === adminUI.capSeq) el.removeAttribute('aria-busy'); }
 }
 // ---------- the owner's search report (Overview): what people looked for, and what they didn't find ----------
 function searchReportHTML(r, days) {
@@ -6289,7 +6530,7 @@ function bindAdminFilters() {
 }
 async function loadAdminSection(ticket) {
   const panel = $('#admPanel'); if (!panel) return;
-  if (adminUI.tab === 'dashboard') { panel.innerHTML = adminDashboard(); loadSearchReport(); return; }
+  if (adminUI.tab === 'dashboard') { panel.innerHTML = adminDashboard(); loadCaptains(); loadSearchReport(); return; }
   if (adminUI.tab === 'settings') { panel.innerHTML = adminSettingsHTML(); bindAdminSettings(); return; }
   panel.innerHTML = `<h2 class="admin-section-title">${ADMIN_TABS[adminUI.tab]}</h2>${adminUI.tab === 'staff' ? '<p class="muted">Open a customer profile to grant a limited staff role. Owner access is controlled by the server configuration.</p>' : ''}${adminUI.tab === 'customers' ? `<p class="muted">${adminCan('view_contacts') ? 'Full customer contacts are available to your owner account. Contact access is recorded.' : 'Contact details are masked for your staff role.'}</p>` : ''}${adminToolbar()}<div id="admRows" aria-live="polite"></div><div id="admPager"></div>`;
   bindAdminFilters(); await loadAdminRows(ticket);
@@ -6417,6 +6658,15 @@ async function adminAction(a) {
   if (['adm-block','adm-unblock'].includes(act) && adminCan('manage_users') && okId(uid)) {
     const pause = act === 'adm-block';
     return adminConfirm(pause ? 'Pause customer' : 'Unpause customer', pause ? 'Pause posting and messaging for this customer? Their records will remain available.' : 'Allow this customer to post and message again?', reason => api.adminUser(uid,pause ? 'pause' : 'unpause',{reason}));
+  }
+  if (act === 'adm-capview') return loadCaptains(a.dataset.view);
+  if (act === 'adm-cap' && adminCan('manage_users') && okId(uid)) {
+    const capActions = new Map([['approve', ['Approve captain', 'Approve this application? The person gets a captain number and can go online for deliveries.', 'Captain approved']],
+      ['suspend', ['Suspend captain', 'Suspend this captain? They go offline now and get no deliveries until reinstated.', 'Captain suspended']],
+      ['reinstate', ['Reinstate captain', 'Let this captain go online again? Their strikes reset to 0.', 'Captain reinstated']]]);
+    const [title, description, done] = capActions.get(a.dataset.a) || [];
+    if (!title) return;
+    return adminConfirm(title, description, reason => http('POST', `/admin/captains/${encodeURIComponent(uid)}`, { action: a.dataset.a, reason }), done);
   }
   if (act === 'adm-resetpin' && adminCan('manage_staff') && okId(uid)) return adminConfirm('Reset customer login PIN','All current sessions for this customer will end. Confirm their identity before resetting their login PIN.',reason => api.adminUser(uid,'reset_pin',{reason}));
   if (act === 'adm-dues' && adminCan('manage_finance') && okId(uid)) {
@@ -6550,7 +6800,7 @@ function showSheet(html, onClose) {
   onSheetClose = onClose || null;
 }
 function closeSheet() { const f = onSheetClose; onSheetClose = null; $("#sheetRoot").innerHTML = ""; try { f?.(); } catch (e) { console.error(e); } }
-const canDismiss = () => S.mode === "live" && (hubOn() || (haveSavedLoc() && !!S.me.nick));
+const canDismiss = () => S.mode === "live" && (bizOn() || (haveSavedLoc() && !!S.me.nick));
 
 // A readable area name ("Sector 15, Faridabad") never a raw "Pin 28.42, 77.33".
 const areaFallback = "My location";
@@ -7038,10 +7288,11 @@ async function pushOpen(d) {
       if (hubOn()) { HUB.tab = "orders"; HUB.otab = "new"; renderShell(); hubPaint(true); hubLoadOrders(); return hubOrderSheet(id); }
       HUB.nextTab = "orders"; HUB.nextOrder = id; return switchSide("shop", null, "Switched to your shop account.");
     }
-    if (hubOn()) { ORD.pending = id; return switchSide("customer", null, "Switched to your customer account."); }
+    if (bizOn()) { ORD.pending = id; return switchSide("customer", null, "Switched to your customer account."); }
     return orderSheet(id);
   }
-  if (hubOn() || !okId(d.post)) return;
+  if (d.type === "captain") { closeSheet(); return accountsSheet(null); } // approved / paused / back: pick the account from here
+  if (bizOn() || !okId(d.post)) return;
   if (!S.posts.has(d.post)) await loadFeed();
   const p = S.posts.get(d.post); if (!p) return toast(MESSAGES.gone);
   if (d.type === "chat" && okId(d.with)) return openChat(d.post, d.with);
@@ -7186,10 +7437,16 @@ document.addEventListener("click", e => {
   if (act === "start-biz") return startSheet(a);
   if (act === "start-shop") { MY.shop = null; return shopFormSheet(null); }
   if (act === "switch-side") {
-    const m = a.dataset.mode === "shop" ? "shop" : "customer";
-    return switchSide(m, a, m === "shop" ? `Switched to ${str(a.dataset.name, 60) || "your shop"}` : "Switched to your customer account");
+    const m = sideOf(a.dataset.mode);
+    return switchSide(m, a, m === "shop" ? `Switched to ${str(a.dataset.name, 60) || "your shop"}` : m === "captain" ? "Switched to your captain account" : "Switched to your customer account");
   }
   if (act === "hub-menu") return hubMenuSheet();
+  if (act === "cap-menu") return capMenuSheet();
+  if (act === "cap-tab") { window.scrollTo(0, 0); return; }
+  if (act === "cap-retry") { CAP.err = ""; capPaint(); return capLoad(); }
+  if (act === "cap-apply") return capApplySheet();
+  if (act === "cap-veh") { document.querySelectorAll("#capVeh [data-act=cap-veh]").forEach(b => { const on = b === a; b.setAttribute("aria-checked", on); b.setAttribute("aria-pressed", on); }); return; }
+  if (act === "cap-apply-send") return capApplySend(a);
   if (act === "hub-retry") { HUB.err = false; hubPaint(true); return hubLoad(); }
   if (act === "hub-tab") { if (HUB_TABS.some(([t]) => t === a.dataset.t)) { HUB.tab = a.dataset.t; renderShell(); hubPaint(true); window.scrollTo(0, 0); } return; }
   if (act === "hub-otab") { if (isOrderTab(a.dataset.t) && HUB.otab !== a.dataset.t) { HUB.otab = a.dataset.t; hubPaint(true); hubLoadOrders(); } return; }

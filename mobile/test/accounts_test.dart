@@ -213,7 +213,7 @@ void main() {
       expect(d.shop!.name, 'Sharma Kirana');
       expect(d.shop!.id, 's_1');
       expect(d.canStart, isTrue);
-      expect(sideLabel('captain'), 'Rider');
+      expect(sideLabel('captain'), 'Captain');
       expect(sideLabel('kitchen'), 'Seller · Kitchen');
       // an empty or broken answer still has the customer account
       final empty = AccountsData.parse(null);
@@ -241,7 +241,7 @@ void main() {
         ],
       });
       expect(startState(closed, 'shop'), StartState.soon);
-      expect(startCards.map((c) => c.title), ['Sell products', 'Sell food', 'Become a rider']);
+      expect(startCards.map((c) => c.title), ['Sell products', 'Sell food', 'Deliver & Earn']);
     });
 
   });
@@ -433,7 +433,7 @@ void main() {
       expect(find.text('What would you like to do?'), findsOneWidget);
       expect(find.text('Open your shop. Customers within 3 km can order from you.'), findsOneWidget);
       expect(find.text('Home cooks and restaurants'), findsOneWidget);
-      expect(find.text('Deliver orders and give rides. Earn on your time.'), findsOneWidget);
+      expect(find.text('Deliver orders from nearby shops and earn per drop.'), findsOneWidget);
       expect(find.text('Coming soon'), findsNWidgets(2));
       expect(tester.takeException(), isNull);
 

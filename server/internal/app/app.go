@@ -186,6 +186,7 @@ func (a *App) Routes() http.Handler {
 					r.Get("/orders", h(a.myOrders))
 					r.Get("/orders/{id}", h(a.myOrder))
 					r.Post("/orders/{id}/cancel", h(a.cancelBazaarOrder))
+					r.Post("/me/captain/apply", h(a.applyCaptain)) // becoming a delivery partner starts from the customer side
 				})
 				r.Get("/posts/{id}/messages", h(a.listMessages))
 				r.Post("/posts/{id}/messages", h(a.sendMessage))
@@ -208,6 +209,13 @@ func (a *App) Routes() http.Handler {
 					r.Get("/me/shop/orders", h(a.shopOrders))
 					r.Get("/me/shop/orders/{id}", h(a.shopOrder))
 					r.Post("/me/shop/orders/{id}", h(a.shopOrderAction))
+				})
+				// the captain (delivery partner) side: only while switched to the captain account
+				r.Group(func(r chi.Router) {
+					r.Use(a.businessSide("captain"))
+					r.Get("/me/captain", h(a.getMyCaptain))
+					r.Put("/me/captain/online", h(a.setCaptainOnline))
+					r.Put("/me/captain/loc", h(a.setCaptainOnline))
 				})
 				r.Post("/uploads", h(a.upload))
 				r.Post("/uploads/{id}/link", h(a.fileLink))
@@ -248,6 +256,8 @@ func (a *App) Routes() http.Handler {
 						r.Get("/users/{id}", h(a.adminUser))
 						r.Post("/posts/{id}", h(a.adminPostAction))
 						r.Post("/users/{id}", h(a.adminUserAction))
+						r.Get("/captains", h(a.adminCaptains))
+						r.Post("/captains/{id}", h(a.adminCaptainAction))
 						r.Put("/config", h(a.adminConfig))
 						r.Post("/push", h(a.adminPush))
 					})

@@ -8,6 +8,8 @@ import '../../ui/widgets.dart';
 import '../bazaar/bazaar_api.dart';
 import '../bazaar/bazaar_widgets.dart';
 import '../bazaar/my_shop.dart';
+import '../captain/captain_api.dart';
+import '../captain/captain_apply.dart';
 import 'accounts.dart';
 
 /// "Switch account": the customer account and every business account of this login.
@@ -24,10 +26,15 @@ Future<void> showStartBusiness(
   BuildContext context, {
   AccountsClient? client,
   BazaarClient? bazaar,
+  CaptainClient? captain,
 }) => showAppSheet<void>(
   context,
-  builder: (ctx) =>
-      _StartSheet(outer: context, client: client, bazaar: bazaar),
+  builder: (ctx) => _StartSheet(
+    outer: context,
+    client: client,
+    bazaar: bazaar,
+    captain: captain,
+  ),
 );
 
 /// Loads GET /me/accounts for a sheet; shows a spinner, then the content or the error.
@@ -167,10 +174,27 @@ class _AccountRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
-                    Text(
-                      account.label,
-                      style: TextStyle(color: c.muted, fontSize: 13),
-                    ),
+                    if (account.mode == 'captain')
+                      // the pills say what the captain side is and whether it can be used
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            Pill(account.label, color: c.accent),
+                            if (account.suspended)
+                              Pill('Suspended', color: c.danger)
+                            else if (account.online)
+                              Pill('Online', color: c.ok),
+                          ],
+                        ),
+                      )
+                    else
+                      Text(
+                        account.label,
+                        style: TextStyle(color: c.muted, fontSize: 13),
+                      ),
                   ],
                 ),
               ),
@@ -189,10 +213,16 @@ class _AccountRow extends StatelessWidget {
 }
 
 class _StartSheet extends StatefulWidget {
-  const _StartSheet({required this.outer, this.client, this.bazaar});
+  const _StartSheet({
+    required this.outer,
+    this.client,
+    this.bazaar,
+    this.captain,
+  });
   final BuildContext outer;
   final AccountsClient? client;
   final BazaarClient? bazaar;
+  final CaptainClient? captain;
   @override
   State<_StartSheet> createState() => _StartSheetState();
 }
@@ -201,23 +231,52 @@ class _StartSheetState extends _AccountsSheetState<_StartSheet> {
   @override
   AccountsClient get client => widget.client ?? AccountsClient.instance;
 
-  void _shop(AccountsData d) {
+  /// Closes this sheet and moves the session to a side this login already has.
+  void _switchTo(SideAccount have) {
     Navigator.pop(context);
     final outer = widget.outer;
     if (!outer.mounted) return;
+    unawaited(
+      switchSide(
+        outer,
+        have.mode,
+        client: widget.client,
+        success: 'Switched to ${have.name}',
+      ),
+    );
+  }
+
+  void _shop(AccountsData d) {
     final have = d.shop;
     if (have != null) {
-      unawaited(
-        switchSide(
-          outer,
-          'shop',
-          client: widget.client,
-          success: 'Switched to ${have.name}',
-        ),
-      );
+      _switchTo(have);
       return;
     }
+    Navigator.pop(context);
+    final outer = widget.outer;
+    if (!outer.mounted) return;
     unawaited(_openShop(outer));
+  }
+
+  /// "Deliver & Earn": switch to the captain side (the server refuses a suspended one with its
+  /// own message), or apply. After applying, the card turns into "Application pending".
+  Future<void> _captain(AccountsData d) async {
+    final have = d.captain;
+    if (have != null) {
+      _switchTo(have);
+      return;
+    }
+    final applied = await showCaptainApplySheet(context, client: widget.captain);
+    if (applied && mounted) await load();
+  }
+
+  String _body(AccountsData d, ({String mode, String title, String body, IconData icon}) card) {
+    if (startState(d, card.mode) != StartState.have) return card.body;
+    return switch (card.mode) {
+      'shop' => 'You already have a shop',
+      'captain' => "You're a captain already. Tap to switch.",
+      _ => card.body,
+    };
   }
 
   Future<void> _openShop(BuildContext outer) async {
@@ -242,9 +301,13 @@ class _StartSheetState extends _AccountsSheetState<_StartSheet> {
           _StartCard(
             icon: card.icon,
             title: card.title,
-            body: card.body,
+            body: _body(d, card),
             state: startState(d, card.mode),
-            onTap: card.mode == 'shop' ? () => _shop(d) : null,
+            onTap: switch (card.mode) {
+              'shop' => () => _shop(d),
+              'captain' => () => unawaited(_captain(d)),
+              _ => null,
+            },
           ),
           gap8,
         ],
@@ -269,7 +332,8 @@ class _StartCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final soon = state == StartState.soon;
+    // "Coming soon" and "Application pending" cards can't be tapped
+    final soon = state == StartState.soon || state == StartState.pending;
     final col = soon ? c.muted : c.accent;
     return Opacity(
       opacity: soon ? .6 : 1,
@@ -308,13 +372,11 @@ class _StartCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 2),
-                      Text(
-                        state == StartState.have
-                            ? 'You already have a shop'
-                            : body,
-                        style: TextStyle(color: c.muted, fontSize: 13),
-                      ),
-                      if (soon) ...[
+                      Text(body, style: TextStyle(color: c.muted, fontSize: 13)),
+                      if (state == StartState.pending) ...[
+                        const SizedBox(height: 6),
+                        Pill('Application pending', color: c.warn, icon: Icons.hourglass_top_rounded),
+                      ] else if (soon) ...[
                         const SizedBox(height: 6),
                         const Pill('Coming soon'),
                       ],
