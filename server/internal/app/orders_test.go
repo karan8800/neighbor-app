@@ -129,6 +129,13 @@ func TestOrderPlaceDeliverAndPay(t *testing.T) {
 	if paid["payment"].(map[string]any)["state"] != "paid" {
 		t.Fatalf("paid: %v", paid)
 	}
+	// a finished order says so plainly instead of "wrong step", and the Done tab counts it
+	if code, out := seller.do("POST", "/v1/me/shop/orders/"+ref, map[string]any{"action": "accept"}); code != 409 || errCode(out) != "closed" {
+		t.Fatalf("acting on a finished order: %d %v", code, out)
+	}
+	if counts := seller.must("GET", "/v1/me/shop/orders?view=done", nil)["counts"].(map[string]any); counts["done"] != float64(1) || counts["pending"] != float64(0) {
+		t.Fatalf("done count: %v", counts)
+	}
 	// history is append-only and complete
 	var events int
 	testApp.db.QueryRow(`SELECT count(*) FROM order_events WHERE order_number = $1`, strings.TrimPrefix(ref, "ND-")).Scan(&events)

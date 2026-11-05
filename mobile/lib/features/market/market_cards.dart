@@ -63,7 +63,7 @@ class MarketCard extends StatelessWidget {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => showItemSheet(context, p.id),
+        onTap: () => showItemSheet(context, p.id, fallback: p),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Stack(children: [
             AspectRatio(
@@ -126,7 +126,7 @@ class BuyerRequestCard extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          InkWell(borderRadius: BorderRadius.circular(12), onTap: () => showItemSheet(context, p.id), child: ItemThumb(post: p, size: 56)),
+          InkWell(borderRadius: BorderRadius.circular(12), onTap: () => showItemSheet(context, p.id, fallback: p), child: ItemThumb(post: p, size: 56)),
           gap12,
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -202,7 +202,7 @@ class MyItemCard extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          InkWell(borderRadius: BorderRadius.circular(12), onTap: () => showItemSheet(context, p.id), child: ItemThumb(post: p, size: 72)),
+          InkWell(borderRadius: BorderRadius.circular(12), onTap: () => showItemSheet(context, p.id, fallback: p), child: ItemThumb(post: p, size: 72)),
           gap12,
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -224,7 +224,7 @@ class MyItemCard extends StatelessWidget {
               ]),
               gap8,
               Wrap(spacing: 8, runSpacing: 8, children: [
-                small('View', () => showItemSheet(context, p.id)),
+                small('View', () => showItemSheet(context, p.id, fallback: p)),
                 small('Edit price', w ? () => showPriceSheet(context, p) : null),
                 if (ex || days <= 7)
                   AsyncButton(

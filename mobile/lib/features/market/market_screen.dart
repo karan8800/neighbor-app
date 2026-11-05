@@ -189,7 +189,7 @@ class _MarketScreenState extends State<MarketScreen> {
         const _Heading('Your purchases'),
         SliverList.builder(
           itemCount: buying.length,
-          itemBuilder: (ctx, i) => _Pad(child: DealCard(key: ValueKey('b${buying[i].id}'), post: buying[i], onOpenItem: () => showItemSheet(ctx, buying[i].id))),
+          itemBuilder: (ctx, i) => _Pad(child: DealCard(key: ValueKey('b${buying[i].id}'), post: buying[i], onOpenItem: () => showItemSheet(ctx, buying[i].id, fallback: buying[i]))),
         ),
       ],
       // the category chips scroll sideways next to the sort menu
@@ -324,7 +324,7 @@ class _MarketScreenState extends State<MarketScreen> {
         const _Heading('Deals in progress'),
         SliverList.builder(
           itemCount: deals.length,
-          itemBuilder: (ctx, i) => _Pad(child: DealCard(key: ValueKey('d${deals[i].id}'), post: deals[i], onOpenItem: () => showItemSheet(ctx, deals[i].id))),
+          itemBuilder: (ctx, i) => _Pad(child: DealCard(key: ValueKey('d${deals[i].id}'), post: deals[i], onOpenItem: () => showItemSheet(ctx, deals[i].id, fallback: deals[i]))),
         ),
       ],
       const _Heading('Your items'),

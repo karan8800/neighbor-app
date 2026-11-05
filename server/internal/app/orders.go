@@ -552,7 +552,8 @@ func (a *App) cancelBazaarOrder(w http.ResponseWriter, r *http.Request) error {
 		return conflict("closed", "This order is already finished.")
 	}
 	if !o.customerCanCancel(time.Now()) {
-		return conflict("too_late", "The shop has already started on your order. Ask them in chat if you still need to cancel.")
+		// there is no shop chat on orders yet, so point to the one place that can help
+		return conflict("too_late", "The shop has already started on your order, so it can't be cancelled now. Need help? Message Support from Chats.")
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE orders SET status = 'cancelled', cancelled_by = 'customer', cancel_reason = $2, closed_at = now(), updated_at = now() WHERE id = $1`,
 		o.ID, clean(in.Reason, 200)); err != nil {
@@ -631,20 +632,22 @@ func (a *App) shopOrders(w http.ResponseWriter, r *http.Request) error {
 		items = append(items, o.sellerJSON())
 	}
 	// counts for the tabs and today's summary (India day)
-	var cNew, cPrep, cReady, cPending, todayOrders, todaySales int
+	// "done" counts orders finished today, so the chip stays a small, useful number instead of all-time history
+	var cNew, cPrep, cReady, cPending, cDone, todayOrders, todaySales int
 	if err := a.db.QueryRowContext(ctx, `SELECT
 			count(*) FILTER (WHERE status = 'placed'),
 			count(*) FILTER (WHERE status = 'accepted'),
 			count(*) FILTER (WHERE status IN ('ready', 'out')),
 			count(*) FILTER (WHERE closed_at IS NULL),
+			count(*) FILTER (WHERE (closed_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date),
 			count(*) FILTER (WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date),
 			COALESCE(sum(total) FILTER (WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date
 			                              AND status NOT IN ('cancelled', 'rejected')), 0)
-		FROM orders WHERE shop_id = $1`, s.ID).Scan(&cNew, &cPrep, &cReady, &cPending, &todayOrders, &todaySales); err != nil {
+		FROM orders WHERE shop_id = $1`, s.ID).Scan(&cNew, &cPrep, &cReady, &cPending, &cDone, &todayOrders, &todaySales); err != nil {
 		return err
 	}
 	return ok(w, map[string]any{"view": view, "items": items,
-		"counts": map[string]int{"new": cNew, "preparing": cPrep, "ready": cReady, "pending": cPending},
+		"counts": map[string]int{"new": cNew, "preparing": cPrep, "ready": cReady, "pending": cPending, "done": cDone},
 		"today":  map[string]int{"orders": todayOrders, "sales": todaySales, "pending": cPending}})
 }
 
@@ -694,6 +697,10 @@ func (a *App) shopOrderAction(w http.ResponseWriter, r *http.Request) error {
 	}
 	if owner != me.ID {
 		return errNotFound
+	}
+	// a finished order (delivered, cancelled or rejected) gets a plain answer, not "wrong step"
+	if o.ClosedAt.Valid && in.Action != "paid" {
+		return conflict("closed", "This order is already finished.")
 	}
 	allowed := false
 	for _, act := range o.sellerActions() {

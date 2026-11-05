@@ -110,8 +110,8 @@ class _HubOrdersTabState extends State<HubOrdersTab> {
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final v in hubViews)
               ChoiceChip(
-                // Done has no count: it's the closed history
-                label: Text(v.id == 'done' || p == null ? v.label : '${v.label} ${p.count(v.id)}'),
+                // Done counts today's finished orders (the server's counts.done)
+                label: Text(p == null ? v.label : '${v.label} ${p.count(v.id)}'),
                 selected: _view == v.id,
                 selectedColor: c.accent.withValues(alpha: .18),
                 onSelected: (_) => _pick(v.id),
