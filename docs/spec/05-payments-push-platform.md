@@ -347,7 +347,7 @@ offers/acceptance and online payments notify via their automatic chat messages.
 | `SMS_PROVIDER` | `console` | `console` \| `msg91` | console only with DEV_MODE |
 | `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` | '' | MSG91 OTP | — |
 | `COOKIE_SECURE` | true | Secure flag on `nb_session` | `"true"` |
-| `TRUST_PROXY` | false | client IP from first `X-Forwarded-For` | `"true"` |
+| `TRUST_PROXY` | false | client IP from the rightmost non-proxy `X-Forwarded-For` address | `"true"` |
 | `DEV_SHOW_ADMIN_OTP` | false | also show admin codes in DEV_MODE | — |
 | `GEO_URL` | `https://photon.komoot.io` | Photon geocoder (trailing `/` trimmed) | — |
 | `GOOGLE_CLIENT_ID` | '' | Google sign-in web client id (public) | trimmed; empty hides button |
@@ -411,7 +411,7 @@ worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self';
   Authorization, X-Requested-With`, `Max-Age: 600`, 204.
 - **csrf**: any method other than GET/HEAD/OPTIONS needs an allowed Origin **and** `X-Requested-With: neighbor`,
   else 403 `csrf` "Request blocked." Session cookie is SameSite=Lax, HttpOnly.
-- **clientIP**: with `TRUST_PROXY=true` the first comma-separated `X-Forwarded-For` value, else RemoteAddr host.
+- **clientIP**: with `TRUST_PROXY=true` the rightmost `X-Forwarded-For` address that is not private, loopback, CGNAT or a Cloudflare edge range (Render appends "<client>, <Cloudflare>" after whatever the caller sent), else RemoteAddr host.
 - **ipLimit**: `ip:<ip>` burst 120, 600/min → 429 `rate_limited`.
 - **loadSession**: token from `nb_session` cookie or `Authorization: Bearer` (≤100 chars), looked up by SHA-256
   hash in `sessions` (prepared statement); DB error → 503 `unavailable`. Revoked sessions mark `keyRevoked`.

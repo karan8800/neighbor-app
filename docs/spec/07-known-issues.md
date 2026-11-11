@@ -1,8 +1,10 @@
 # 07 · Known issues and backlog (found while documenting, v29)
 
-These came out of a full read of the code on 21 Oct 2026. **None of them is fixed yet.** Each one should be confirmed
-in the code, fixed with a test, and then deleted from this list. They are ordered by how much they matter.
-A1, A2 and A3 have since been fixed (see the version history in `docs/HANDOFF.md`).
+These came out of a full read of the code on 21 Oct 2026. Each one should be confirmed in the code, fixed with a
+test, and then deleted from this list. They are ordered by how much they matter. Fixed and removed so far: A1, A2, A3,
+A6 (see the version history in `docs/HANDOFF.md`), plus A7 (separate admin PIN columns, migration 0016) and B12
+(durable per-device push deliveries, migration 0014), confirmed in the code on 12 Nov 2026. Everything still listed
+was re-checked against `main` on 12 Nov 2026 and is still open, except where a row says "partly fixed".
 
 ## A. Money and security (fix first)
 
@@ -10,8 +12,6 @@ A1, A2 and A3 have since been fixed (see the version history in `docs/HANDOFF.md
 |---|---|---|
 | A4 | **Duplicate Razorpay linked accounts.** The "already has an account" check in `setPayout` isn't inside a transaction or lock, so two quick PUTs can create two. | `razorpay.go: setPayout` |
 | A5 | **The Razorpay v2 account calls may not match Razorpay's real Route onboarding** (stakeholder/product-configuration steps; `created` treated as ready). They are tested only against the fake. Test in Razorpay **test mode** before going live. | `razorpay.go: setPayout, rzpReady` |
-| A6 | **The client IP can be spoofed.** With `TRUST_PROXY=true`, `clientIP` takes the *leftmost* `X-Forwarded-For` value, which the client controls, so per-IP limits can be dodged. Use the rightmost address that isn't a proxy. | `app.go: clientIP` |
-| A7 | **The admin PIN and the login PIN are the same column (`users.pin_hash`).** Admin "Turn off PIN" or a recovery code wipes the login PIN; `PUT /admin/pin` replaces it. Use separate columns (or drop the admin PIN, since every login already needs a PIN). | `admin.go`, `loginpin.go` |
 | A8 | **The migration lock can stay held.** The advisory lock and unlock run on the pool rather than one connection, so the unlock may hit another connection and leave the lock held for minutes, blocking a second server from starting. | `db.go: Migrate` |
 | A9 | **Requests can be kept alive forever.** Every offer, including edits, adds 15 minutes to the expiry. | `posts.go: putOffer` |
 | A10 | **No 3 km check on actions.** Offers on bike/food/rent requests, sending messages and choosing a helper don't check distance (only marketplace offers do). The feed is the only guard. | `posts.go` |
@@ -34,12 +34,11 @@ A1, A2 and A3 have since been fixed (see the version history in `docs/HANDOFF.md
 | B9 | **Ride legs use up the 5 direct-ride request limit.** | `posts.go: createPost` |
 | B10 | **Trips:** the open-trip limit counts only trips that left within 1 h, but trips stay open 3 h, so a rider can have more than 3. Trips always start at the home area (the clients never send `from`). | `rides.go: createTrip` |
 | B11 | **Saved ride searches never send a push**, only a realtime event, so a closed app misses it. | `rides.go` |
-| B12 | **Push is send-at-most-once.** Claimed outbox rows are deleted before sending, so a failed send is lost; an FCM-registered phone looks "on" even when `FCM_SERVICE_ACCOUNT` is missing. | `push.go` |
 | B13 | **Wrong or misleading texts:** "between 1 and 200 km" (real minimum 0.8 km for journeys, 1 km for trips); "between now and tomorrow" (real limit 20 h); "under 20 MB" (code allows 25 MB); About says every account is a verified phone (Google-only accounts aren't); fee-due banner wording when no admin UPI. | `rides.go`, web |
-| B14 | **Reverse-geocode misses are cached for 7 days**, so that spot stays "Pinned spot"; the geo cache is cleared all at once at 20,000 entries. | `geo.go` |
+| B14 | *(Partly fixed: `/geo/reverse` no longer caches misses; `placeName` in `rides.go` still does, for 7 days.)* **Reverse-geocode misses are cached for 7 days**, so that spot stays "Pinned spot"; the geo cache is cleared all at once at 20,000 entries. | `geo.go` |
 | B15 | **The reserved-name check differs.** The server refuses any nick containing "admin" (for example "Badminton Raj"); the clients check only the whole word. | `auth.go` |
 | B16 | **Paused users can't settle fees in the clients**, though the server allows it (`canWrite` disables the buttons). | web + mobile |
-| B17 | **The mobile "Admin panel" button logs the phone out** (one device at a time), and the website ignores `#admin`. | mobile account sheet, web routing |
+| B17 | *(Partly fixed: the website now opens `#admin`; the mobile button still logs the phone out.)* **The mobile "Admin panel" button logs the phone out** (one device at a time), and the website ignores `#admin`. | mobile account sheet, web routing |
 | B18 | **Other server leftovers:** `history.go` hard-codes 3500 m instead of `RadiusMeters`; `forgotPin` has no per-IP limit; linking Google silently replaces an existing `google_sub`. | various |
 
 ## C. Web and app differ (make them the same)

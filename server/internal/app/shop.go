@@ -659,7 +659,7 @@ func (a *App) bazaarSearch(w http.ResponseWriter, r *http.Request) error {
 	if !a.rl.allow(fmt.Sprintf("bazaar:%d", me.ID), 30, 120) {
 		return errRate
 	}
-	lat, lng, area, okc := bazaarCenter(r)
+	lat, lng, _, okc := bazaarCenter(r)
 	if !okc {
 		return conflict("no_location", "Set your area to see shops near you.")
 	}
@@ -709,7 +709,7 @@ func (a *App) bazaarSearch(w http.ResponseWriter, r *http.Request) error {
 		if len(items) == 0 && len(shops) == 0 {
 			out["didYouMean"] = a.didYouMean(ctx, "bazaar", sq)
 		}
-		a.logSearch(ctx, me, "bazaar", sq, len(items), area)
+		a.logSearch(ctx, me, "bazaar", sq, len(items))
 	}
 	return ok(w, out)
 }

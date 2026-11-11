@@ -14,7 +14,7 @@ code (`server/internal/app/*.go`, migrations, `config.go`, `web/index.html`, `mo
 | CSRF | `app.go: csrf` | Every non-GET/HEAD/OPTIONS under `/v1` needs an allowed `Origin` (empty, same host, or `ALLOWED_ORIGINS`) **and** `X-Requested-With: neighbor`, else 403 `csrf` "Request blocked." |
 | Rate limiter | `limiter.go: allow(key, burst, perMin)` | In-memory token bucket per instance; buckets idle > 30 min are dropped every 5 min. |
 | Global limits | `app.go: ipLimit`, `auth.go: requireUser` | Per IP `ip:<ip>` burst 120, 600/min (all `/v1`). Per user `user:<id>` burst 60, 300/min (logged-in routes). |
-| Client IP | `app.go: clientIP` | First `X-Forwarded-For` entry only when `TRUST_PROXY=true`, else `RemoteAddr`. |
+| Client IP | `app.go: clientIP` | With `TRUST_PROXY=true`, the rightmost `X-Forwarded-For` address that is not a private network or Cloudflare (the leftmost entries are caller-controlled); else `RemoteAddr`. |
 | Random tokens | `validate.go: randToken(n)` | `n` random bytes, base32 (no padding), lower-case. `randToken(32)` = 52 chars. |
 | Public ids | `validate.go: newPublicID` | `u_` + `randToken(10)` (16 chars) for users, `p_…` for posts; regex `^[a-z]_[a-z2-7]{10,32}$`. |
 | Text cleaning | `validate.go: clean(s,max)` | Control chars → space, trimmed, cut to `max` runes. |

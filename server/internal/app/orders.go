@@ -35,6 +35,8 @@ const (
 	orderMaxQty       = 50
 	orderDeliveryKm   = 5.0
 	orderCancelWindow = 2 * time.Minute // after "accepted", the customer gets 2 more minutes to cancel
+	orderOTPTries     = 5               // delivery-code tries per order before the wait...
+	orderOTPPerMin    = 0.2             // ...then one more try every 5 minutes
 )
 
 var orderPayments = set("cash", "upi")
@@ -730,8 +732,14 @@ func (a *App) shopOrderAction(w http.ResponseWriter, r *http.Request) error {
 		_, err = tx.ExecContext(ctx, `UPDATE orders SET status = 'out', out_at = now(), updated_at = now() WHERE id = $1`, o.ID)
 		note.Title, note.Body = "🛵 Your order is on the way", "Keep your code "+o.OTP+" ready for "+o.ref()+"."
 	case "delivered":
-		if o.Fulfilment == "delivery" && strings.TrimSpace(in.OTP) != o.OTP {
-			return conflict("otp_wrong", "Ask the customer for their 4-digit delivery code.")
+		if o.Fulfilment == "delivery" {
+			// Every try counts, right or wrong, so a locked code can't be found by carrying on guessing.
+			if !a.rl.allow("order-otp:"+o.ref(), orderOTPTries, orderOTPPerMin) {
+				return errf(http.StatusTooManyRequests, "otp_locked", "Too many wrong codes. Wait 5 minutes, then ask the customer to read their code again.")
+			}
+			if strings.TrimSpace(in.OTP) != o.OTP {
+				return conflict("otp_wrong", "Ask the customer for their 4-digit delivery code.")
+			}
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE orders SET status = 'delivered', delivered_at = now(), closed_at = now(), updated_at = now() WHERE id = $1`, o.ID)
 		note.Title, note.Body = "🎉 Order delivered", "Thanks for shopping with "+o.ShopName+"!"

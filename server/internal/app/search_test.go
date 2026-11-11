@@ -162,3 +162,59 @@ func TestBazaarSearchSynonymsAndReport(t *testing.T) {
 	}
 	_ = shop
 }
+
+// "Popular" suggestions show what several people in the searcher's own area looked for. The area always
+// comes from the searcher's account (web sends a point with every search, which must not empty it), and one
+// person's searches, however often repeated, never reach other people's suggestion lists.
+func TestSearchPopularNeedsSeveralPeopleInTheArea(t *testing.T) {
+	_, client := setup(t)
+	renter := client("renter")
+	renter.login("+919876564201", 12.9121, 77.6446, "Arjun")
+	renter.must("POST", "/v1/posts", map[string]any{"kind": "rent", "title": "Aluminium ladder", "details": "6 feet", "price": 40, "dur": "3 hours"})
+	renter2 := client("renter2")
+	renter2.login("+919876564202", 12.9121, 77.6446, "Kavya")
+	renter2.must("POST", "/v1/posts", map[string]any{"kind": "rent", "title": "Pregnancy pillow", "details": "clean", "price": 20, "dur": "3 hours"})
+
+	people := make([]*tc, 5)
+	for i := range people {
+		people[i] = client(fmt.Sprintf("p%d", i))
+		people[i].login(fmt.Sprintf("+91987656421%d", i), 12.9129, 77.6446, fmt.Sprintf("Person%d", i))
+	}
+	popular := func(c *tc) []string {
+		var out []string
+		for _, it := range c.must("GET", "/v1/search/suggest?scope=rent&q=", nil)["items"].([]any) {
+			if m := it.(map[string]any); m["kind"] == "popular" {
+				out = append(out, m["text"].(string))
+			}
+		}
+		return out
+	}
+	search := func(c *tc, q string) {
+		// the website always sends its map point along with the query
+		c.must("GET", "/v1/search?scope=rent&lat=12.9129&lng=77.6446&q="+q, nil)
+	}
+
+	// one person searching something private again and again stays private
+	for i := 0; i < 6; i++ {
+		search(people[0], "pregnancy%20pillow")
+	}
+	search(people[0], "ladder")
+	var area string
+	if err := testApp.db.QueryRow(`SELECT area FROM search_log ORDER BY id DESC LIMIT 1`).Scan(&area); err != nil || area != "HSR Layout" {
+		t.Fatalf("search filed under area %q (%v), want the account's area", area, err)
+	}
+	if got := popular(people[4]); len(got) != 0 {
+		t.Fatalf("one person's searches shown to others: %v", got)
+	}
+	// three different people make it popular in their area
+	search(people[1], "ladder")
+	search(people[2], "Ladder")
+	if got := popular(people[4]); len(got) != 1 || !strings.EqualFold(got[0], "ladder") {
+		t.Fatalf("popular in the area: %v", got)
+	}
+	// someone in another area doesn't see it
+	people[3].must("PATCH", "/v1/me", map[string]any{"nick": "Person3", "area": "Indiranagar", "lat": 12.9129, "lng": 77.6446})
+	if got := popular(people[3]); len(got) != 0 {
+		t.Fatalf("popular leaked to another area: %v", got)
+	}
+}

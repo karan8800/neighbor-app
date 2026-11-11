@@ -161,14 +161,22 @@ func trigrams(s string) map[string]bool {
 	return out
 }
 
+// popularMinPeople is how many different people in an area must have searched something before it is
+// offered to others as "Popular": a single person's searches (however often repeated) stay their own.
+const popularMinPeople = 3
+
+// searchArea is the coarse area a search is filed under: always the searcher's own current/saved area name,
+// never a point the client sends, so the log holds no coordinates and nobody can aim at another area's list.
+func searchArea(u *user) string { return clean(effectiveNearby(u).Area, 60) }
+
 // logSearch keeps what was searched and how many results it got (owner report + suggestions).
 // Searching as you type sends "cha", "char", "charg"…; the earlier prefixes typed by the same person
 // in the last few seconds are replaced, so the log keeps only what they meant.
-func (a *App) logSearch(ctx context.Context, viewer *user, scope string, sq searchQuery, results int, area string) {
+func (a *App) logSearch(ctx context.Context, viewer *user, scope string, sq searchQuery, results int) {
 	_, _ = a.db.ExecContext(ctx, `DELETE FROM search_log WHERE user_id = $1 AND scope = $2 AND created_at > now() - interval '15 seconds' AND $3 LIKE lower(query) || '%'`,
 		viewer.ID, scope, strings.ToLower(sq.raw))
 	_, _ = a.db.ExecContext(ctx, `INSERT INTO search_log (scope, query, normalised, results, area, user_id) VALUES ($1, $2, $3, $4, $5, $6)`,
-		scope, clean(sq.raw, searchMaxQuery), sq.norm, results, clean(area, 60), viewer.ID)
+		scope, clean(sq.raw, searchMaxQuery), sq.norm, results, searchArea(viewer), viewer.ID)
 }
 
 // search: GET /v1/search?scope=food|rent|market&q=&page=
@@ -193,7 +201,7 @@ func (a *App) search(w http.ResponseWriter, r *http.Request) error {
 	if !a.rl.allow(fmt.Sprintf("search:%d", me.ID), 30, 120) {
 		return errRate
 	}
-	lat, lng, area, okc := bazaarCenter(r)
+	lat, lng, _, okc := bazaarCenter(r)
 	if !okc {
 		return conflict("no_location", "Set your area to search near you.")
 	}
@@ -235,7 +243,7 @@ func (a *App) search(w http.ResponseWriter, r *http.Request) error {
 		if len(ids) == 0 {
 			out["didYouMean"] = a.didYouMean(ctx, scope, sq)
 		}
-		a.logSearch(ctx, me, scope, sq, len(ids), area)
+		a.logSearch(ctx, me, scope, sq, len(ids))
 	}
 	return ok(w, out)
 }
@@ -251,7 +259,7 @@ func (a *App) suggest(w http.ResponseWriter, r *http.Request) error {
 	if !a.rl.allow(fmt.Sprintf("suggest:%d", me.ID), 60, 240) {
 		return errRate
 	}
-	_, _, area, _ := bazaarCenter(r)
+	area := searchArea(me)
 	items := []map[string]any{}
 	seen := map[string]bool{}
 	add := func(text, kind string) {
@@ -276,8 +284,12 @@ func (a *App) suggest(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		rows.Close()
+		if area == "" {
+			return ok(w, map[string]any{"items": items})
+		}
 		rows, err = a.db.QueryContext(ctx, `SELECT min(query) FROM search_log WHERE scope = $1 AND area = $2 AND results > 0 AND created_at > now() - interval '30 days'
-			GROUP BY normalised ORDER BY count(*) DESC LIMIT 8`, scope, clean(area, 60))
+			GROUP BY normalised HAVING count(DISTINCT user_id) >= $3
+			ORDER BY count(DISTINCT user_id) DESC, count(*) DESC LIMIT 8`, scope, area, popularMinPeople)
 		if err != nil {
 			return err
 		}

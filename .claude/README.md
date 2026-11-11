@@ -63,8 +63,10 @@ for this repo. Keep it short and current: when a decision changes, edit the line
 
 ## Backlog status
 
-`docs/spec/07-known-issues.md` is the backlog. Fixed so far: A1, A2 (already fixed earlier), A3 (PR #4).
-Suggested next: A4–A6, then B1 (reopen deletes payment — now at least recorded in `payment_ledger`).
+`docs/spec/07-known-issues.md` is the backlog. Fixed so far: A1, A2 (already fixed earlier), A3 (PR #4), A6
+(branch `fix/security-support-search`), A7 and B12 (confirmed 2026-11-12). Suggested next: B1 (reopen deletes a
+"paid" payment), A12 (hidden listing photos stay public), order stock restore clamping, then A4/A5 before Razorpay
+Route goes live.
 
 ## Owner-side checks still open
 
