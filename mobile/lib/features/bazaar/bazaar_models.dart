@@ -1,3 +1,4 @@
+import '../../core/format.dart';
 import '../../core/json.dart';
 import '../../core/prefs.dart';
 
@@ -218,7 +219,7 @@ List<ShopCard> shopList(Object? v) => asList(v).map(ShopCard.parse).whereType<Sh
 
 /// The seller's view of one product: the card plus details, the on/off switch, stock and status.
 class SellerProduct {
-  const SellerProduct({required this.card, this.details = '', this.switchOn = true, this.stock, this.status = 'active'});
+  const SellerProduct({required this.card, this.details = '', this.switchOn = true, this.stock, this.status = 'active', this.catalog = false, this.shopPrice});
   final ProductCard card;
   final String details, status;
 
@@ -227,6 +228,10 @@ class SellerProduct {
 
   /// Null = not tracked.
   final int? stock;
+
+  /// A copy of a NeighborDoor catalogue product: the seller only switches its stock; [shopPrice] is the shop's share.
+  final bool catalog;
+  final int? shopPrice;
 
   String get id => card.id;
 
@@ -240,10 +245,19 @@ class SellerProduct {
       switchOn: m['switch'] != false,
       stock: m['stock'] is num ? asInt(m['stock'], 0, 0) : null,
       status: asStr(m['status'], 20),
+      catalog: m['catalog'] == true,
+      shopPrice: m['shopPrice'] is int && (m['shopPrice'] as int) > 0 ? m['shopPrice'] as int : null,
     );
   }
 
   static List<SellerProduct> list(Object? v) => asList(v).map(parse).whereType<SellerProduct>().toList();
+}
+
+/// Where a catalogue product comes from and the shop's share; '' for the seller's own products (same words as web).
+String catalogNote(SellerProduct p) {
+  if (!p.catalog) return '';
+  final share = p.shopPrice;
+  return 'From the NeighborDoor catalogue${share != null ? ' · You get ${inr(share)}' : ''}';
 }
 
 /// The account's own shop (GET /me/shop), or a shop page's header (GET /shops/{id}).

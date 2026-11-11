@@ -11,7 +11,7 @@ function helpers() {
   const end = html.indexOf('// ---------- end bazaar helpers ----------', start);
   assert.ok(start >= 0 && end > start, 'bazaar helpers are a separately testable block');
   const ctx = vm.createContext({});
-  vm.runInContext(html.slice(start, end) + ';this.out={SHOP_CATS,SHOP_TYPES,shopType,shopCodeOf,shopCodeInput,shopCat,isShopCat,fmtDist,discountPct,addRecentSearch,productFormError,shopFormError,bzSearchPath};', ctx);
+  vm.runInContext(html.slice(start, end) + ';this.out={SHOP_CATS,SHOP_TYPES,shopType,shopCodeOf,shopCodeInput,catalogNote,shopCat,isShopCat,fmtDist,discountPct,addRecentSearch,productFormError,shopFormError,bzSearchPath};', ctx);
   return ctx.out;
 }
 const SERVER_CATS = ['grocery', 'fruits-veg', 'dairy-bakery', 'snacks-drinks', 'meat-fish', 'pharmacy', 'personal-care', 'home-kitchen',
@@ -143,4 +143,12 @@ test('a shop code typed by staff is read in any spelling, only for known shop ty
     ['XY-1001', ''], ['1001', ''], ['Ramesh', ''], ['G-12', ''], ['', ''], [null, ''], [42, '']]) {
     assert.equal(shopCodeInput(raw), want, String(raw));
   }
+});
+test('catalogue products tell the seller where they come from and their share; others say nothing', () => {
+  const { catalogNote } = helpers();
+  assert.equal(catalogNote({ catalog: true, shopPrice: 225 }), 'From the NeighborDoor catalogue · You get ₹225');
+  assert.equal(catalogNote({ catalog: true, shopPrice: 125000 }), 'From the NeighborDoor catalogue · You get ₹1,25,000');
+  assert.equal(catalogNote({ catalog: true }), 'From the NeighborDoor catalogue');
+  assert.equal(catalogNote({ catalog: true, shopPrice: -5 }), 'From the NeighborDoor catalogue');
+  for (const p of [{}, { catalog: 'yes', shopPrice: 9 }, null]) assert.equal(catalogNote(p), '');
 });

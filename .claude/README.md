@@ -16,6 +16,13 @@ for this repo. Keep it short and current: when a decision changes, edit the line
 
 ## Decisions (newest first)
 
+- **2026-11-12 — Phase 2 answers (Karan chose all four recommended options).** (1) NeighborDoor staff form the
+  stores ("SP1") by hand; each customer is served by their nearest active store and sees only its stock. (2) The
+  master catalogue sets one fixed customer price per product, plus the shop's share (NeighborDoor keeps the rest).
+  (3) NeighborDoor keeps the accounts: the shop's share goes to the ledger and is settled daily/weekly.
+  (4) Captains (riders, `feat/captains`) are finished before multi-shop store orders go live. Built so far: shop
+  codes (0024), stores (0025), catalogue (0026). Next: the Blinkit-style customer home served by the nearest
+  store, then order split per shop with bag codes, then rider delivery and the shop ledger.
 - **2026-11-12 — Shop codes, no QR (Karan's design).** Every shop picks its type when it opens and gets a
   unique number that never changes: the NeighborDoor code (`C-1001`, `G-1002`), written on a board outside
   the shop. Karan named G, H, C, AP, F, V; the rest follow the biggest quick-commerce categories (list in

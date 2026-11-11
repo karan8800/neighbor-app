@@ -11,7 +11,7 @@ function helpers() {
   const end = html.indexOf('// ---------- end order helpers ----------', start);
   assert.ok(start >= 0 && end > start, 'order helpers are a separately testable block');
   const ctx = vm.createContext({});
-  vm.runInContext(html.slice(start, end) + ';this.out={CART_MAX_LINES,CART_MAX_QTY,okOrderId,emptyCart,cartNormalize,cartSet,cartQty,cartCount,cartTotal,cartBody,'
+  vm.runInContext(html.slice(start, end) + ';this.out={CART_MAX_LINES,CART_MAX_QTY,okOrderId,emptyCart,cartNormalize,cartSet,cartQty,cartCount,cartTotal,cartBody,placeBody,'
     + 'quoteProblem,quoteAllowed,syncCart,fixCart,ORDER_STEPS,orderSteps,orderStep,orderStatusLabel,orderTone,sellerActionLabel,itemsSummary,orderAgo,payLabel,orderTimeline};', ctx);
   return ctx.out;
 }
@@ -222,4 +222,13 @@ test('payment pill and the seller timeline', () => {
   assert.deepEqual(plain(orderTimeline(p)), [{ label: 'Placed', at: 100 }, { label: 'Rejected', at: 150 }]);
   assert.deepEqual(plain(orderTimeline({ fulfilment: 'pickup', status: 'cancelled', createdAt: 10, readyAt: 20, closedAt: 30 })), [{ label: 'Placed', at: 10 }, { label: 'Ready for pickup', at: 20 }, { label: 'Cancelled by the customer', at: 30 }]);
   assert.deepEqual(plain(orderTimeline(null)), []);
+});
+
+test('placing an order sends the subtotal the customer saw, so a price change is refused instead of charged', () => {
+  const { emptyCart, cartSet, placeBody } = helpers();
+  const cart = cartSet(emptyCart(), sharma, atta, 2).cart;
+  assert.equal(placeBody(cart, { fulfilment: 'pickup' }, { ok: true, subtotal: 490 }).expectSubtotal, 490);
+  for (const q of [null, { ok: false, subtotal: 490 }, { ok: true, subtotal: '490' }, { ok: true, subtotal: 0 }, { ok: true, subtotal: 4.5 }])
+    assert.equal('expectSubtotal' in placeBody(cart, { fulfilment: 'pickup' }, q), false);
+  assert.equal(placeBody(cart, { fulfilment: 'pickup' }, { ok: true, subtotal: 490 }).shop, 'shop1');
 });

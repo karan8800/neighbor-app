@@ -243,14 +243,17 @@ type productRow struct {
 	Photos                                         []string
 	Status                                         string
 	UpdatedAt                                      time.Time
+	Catalog                                        bool          // a copy of a NeighborDoor catalogue item
+	ShopPrice                                      sql.NullInt64 // the shop's share (catalogue items)
 }
 
-const productCols = `p.id, p.shop_id, p.public_id, p.name, p.brand, p.details, p.category, p.unit, p.price, p.mrp, p.stock, p.in_stock, p.photos, p.status, p.updated_at`
+const productCols = `p.id, p.shop_id, p.public_id, p.name, p.brand, p.details, p.category, p.unit, p.price, p.mrp, p.stock, p.in_stock, p.photos, p.status, p.updated_at,
+	p.catalog_id IS NOT NULL, p.shop_price`
 
 func scanProduct(sc rowScanner, extra ...any) (*productRow, error) {
 	p := &productRow{}
 	err := sc.Scan(append([]any{&p.ID, &p.ShopID, &p.PublicID, &p.Name, &p.Brand, &p.Details, &p.Category, &p.Unit, &p.Price, &p.MRP,
-		&p.Stock, &p.InStock, pq.Array(&p.Photos), &p.Status, &p.UpdatedAt}, extra...)...)
+		&p.Stock, &p.InStock, pq.Array(&p.Photos), &p.Status, &p.UpdatedAt, &p.Catalog, &p.ShopPrice}, extra...)...)
 	return p, err
 }
 
@@ -272,7 +275,10 @@ func (p *productRow) json() map[string]any {
 // sellerJSON adds what only the seller sees: details, stock count, the on/off switch and status.
 func (p *productRow) sellerJSON() map[string]any {
 	m := p.json()
-	m["details"], m["switch"], m["status"], m["stock"] = p.Details, p.InStock, p.Status, nil
+	m["details"], m["switch"], m["status"], m["stock"], m["catalog"], m["shopPrice"] = p.Details, p.InStock, p.Status, nil, p.Catalog, nil
+	if p.ShopPrice.Valid {
+		m["shopPrice"] = p.ShopPrice.Int64
+	}
 	if p.Stock.Valid {
 		m["stock"] = p.Stock.Int64
 	}
@@ -389,16 +395,19 @@ func (a *App) editProduct(w http.ResponseWriter, r *http.Request) error {
 	if !a.rl.allow(fmt.Sprintf("product:%d", me.ID), 30, 30) {
 		return errRate
 	}
-	in, err := a.cleanProduct(ctx, me.ID, in)
-	if err != nil {
-		return err
-	}
 	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	old, err := a.loadMyProduct(ctx, tx, me.ID, chi.URLParam(r, "id"))
+	if err != nil {
+		return err
+	}
+	if old.Catalog { // before the field checks, so the seller hears why
+		return errCatalogItem
+	}
+	in, err = a.cleanProduct(ctx, me.ID, in)
 	if err != nil {
 		return err
 	}
@@ -472,6 +481,9 @@ func (a *App) removeProduct(w http.ResponseWriter, r *http.Request) error {
 	p, err := a.loadMyProduct(ctx, tx, me.ID, chi.URLParam(r, "id"))
 	if err != nil {
 		return err
+	}
+	if p.Catalog {
+		return errCatalogItem
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE products SET status = 'removed', updated_at = now() WHERE id = $1`, p.ID); err != nil {
 		return err

@@ -97,7 +97,11 @@ class _Fake extends BazaarClient {
   Future<List<SellerProduct>> myProducts() async => [
         SellerProduct.parse({..._productJson(), 'switch': true, 'stock': 5, 'details': '', 'status': 'active'})!,
         SellerProduct.parse({..._productJson(id: 'g_2', name: 'Amul Milk', inStock: false), 'switch': false, 'stock': null, 'details': '', 'status': 'active'})!,
+        if (withCatalog)
+          SellerProduct.parse({..._productJson(id: 'g_3', name: 'Tata Salt'), 'switch': true, 'stock': null, 'details': '', 'status': catalogStatus, 'catalog': true, 'shopPrice': 25})!,
       ];
+  bool withCatalog = false;
+  String catalogStatus = 'active';
 
   @override
   Future<SellerProduct?> setStock(String id, bool inStock) async {
@@ -627,6 +631,38 @@ void main() {
       expect(fake.removed, ['g_1']);
       await tester.pump(const Duration(seconds: 8));
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('my shop: a catalogue product only has its stock switch', (tester) async {
+      final fake = _Fake()..withCatalog = true;
+      await render(tester, MyShopScreen(client: fake));
+      await tester.scrollUntilVisible(find.text('From the NeighborDoor catalogue · You get ₹25'), 200, scrollable: _vertical);
+      expect(find.text('From the NeighborDoor catalogue · You get ₹25'), findsOneWidget);
+      expect(find.text('Edit'), findsNWidgets(2)); // the two products the seller added, not the catalogue one
+      expect(find.text('Remove'), findsNWidgets(2));
+      expect(find.byType(Switch), findsNWidgets(3));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('my shop: a product NeighborDoor hid shows Hidden, like the website', (tester) async {
+      final fake = _Fake()
+        ..withCatalog = true
+        ..catalogStatus = 'hidden';
+      await render(tester, MyShopScreen(client: fake));
+      await tester.scrollUntilVisible(find.text('Hidden'), 200, scrollable: _vertical);
+      expect(find.text('Hidden'), findsOneWidget);
+      expect(File('../web/index.html').readAsStringSync(), contains('<span class="pill bad">Hidden</span>'));
+      expect(tester.takeException(), isNull);
+    });
+
+    test('catalogue note: same words as the website', () {
+      final web = File('../web/index.html').readAsStringSync();
+      expect(web, contains('"From the NeighborDoor catalogue" + share'));
+      expect(web, contains(r'` · You get ₹${p.shopPrice.toLocaleString("en-IN")}`'));
+      expect(catalogNote(SellerProduct.parse({..._productJson(), 'catalog': true, 'shopPrice': 125000})!), 'From the NeighborDoor catalogue · You get ₹1,25,000');
+      expect(catalogNote(SellerProduct.parse({..._productJson(), 'catalog': true, 'shopPrice': -5})!), 'From the NeighborDoor catalogue');
+      expect(catalogNote(SellerProduct.parse({..._productJson(), 'catalog': 'yes', 'shopPrice': 9})!), '');
+      expect(SellerProduct.parse(_productJson())!.catalog, isFalse);
     });
 
     testWidgets('no shop yet: open your shop', (tester) async {

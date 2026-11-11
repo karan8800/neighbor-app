@@ -957,6 +957,7 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .hub-code b{display:block;font-size:2rem;letter-spacing:.06em;color:var(--sell);line-height:1.2}
 .hub-code p{font-size:.82rem;margin-top:4px}
 .pill.shop-code{font-weight:700;letter-spacing:.04em;border:1px solid color-mix(in srgb,var(--sell) 45%,transparent);background:transparent;color:var(--sell)}
+.cat-note{display:block;margin-top:4px;font-size:.78rem;font-weight:600;color:var(--sell)}
 /* admin: NeighborDoor stores ("SP1") */
 .store-code{flex:none;display:inline-grid;place-items:center;min-width:46px;height:34px;padding:0 8px;border-radius:10px;font-weight:800;letter-spacing:.04em;background:var(--ink);color:var(--surface)}
 .store-head{display:flex;align-items:center;gap:10px;min-width:0}.store-head b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -964,8 +965,13 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .store-shop{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .store-shop .pill{flex:none}.store-shop .mid{flex:1;min-width:0;display:flex;flex-direction:column}
 .store-shop .mid b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.store-shop small{color:var(--muted);font-size:.8rem}
-.store-shop .btn{flex:none}
+.store-shop .btn{flex:none}.store-shop{flex-wrap:wrap}.store-shop .mid{flex:1 1 140px}.row-acts{display:flex;gap:6px;margin-left:auto}.row-acts:empty{display:none}
 .store-add{display:flex;align-items:flex-end;gap:8px;margin:12px 0}.store-add .field{flex:1;margin:0}
+.cat-ph{flex:none;width:48px;height:48px;border-radius:10px;overflow:hidden;background:var(--sunk);display:grid;place-items:center;font-size:1.3rem}
+.cat-ph img{width:100%;height:100%;object-fit:cover}.cat-ph.sm{width:40px;height:40px;font-size:1.1rem}
+.cat-row{display:flex;align-items:center;gap:10px}.cat-row .mid{flex:1;min-width:0;display:flex;flex-direction:column}
+.cat-row .mid b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cat-row small{color:var(--muted);font-size:.8rem}.cat-rec p{margin:6px 0 0}
+.store-shop input[type=checkbox]{flex:none;width:22px;height:22px;accent-color:var(--accent)}
 .hub-dl{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0;font-size:.92rem}
 .hub-dl dt{color:var(--muted);font-weight:600}
 .hub-dl dd{margin:0;min-width:0;overflow-wrap:anywhere}
@@ -3284,6 +3290,12 @@ function shopCodeInput(raw) {
   const m = typeof raw === "string" ? /^\s*([A-Za-z]{1,2})\s*-?\s*(\d{4,7})\s*$/.exec(raw) : null;
   return m && shopType(m[1].toUpperCase()) ? `${m[1].toUpperCase()}-${m[2]}` : "";
 }
+// A seller's catalogue product: where it comes from and the shop's share (the seller may only switch its stock).
+function catalogNote(p) {
+  if (p?.catalog !== true) return "";
+  const share = Number.isInteger(p.shopPrice) && p.shopPrice > 0 ? ` · You get ₹${p.shopPrice.toLocaleString("en-IN")}` : "";
+  return "From the NeighborDoor catalogue" + share;
+}
 const BZ_SORTS = [["relevance", "Relevance"], ["price_low", "Price: low to high"], ["price_high", "Price: high to low"], ["nearest", "Nearest"], ["new", "Newest"]];
 // 850 → "850 m", 1234 → "1.2 km"; nothing for a missing or bad distance
 function fmtDist(m) {
@@ -3877,6 +3889,12 @@ function cartBody(cart, o) {
   if (b.fulfilment === "delivery") Object.assign(b, { address: t(o?.address, 200), landmark: t(o?.landmark, 80), lat: Number(o?.lat), lng: Number(o?.lng) });
   return b;
 }
+// POST /v1/orders also sends the subtotal of the last good quote: if prices changed since, the server refuses (cart_changed).
+function placeBody(cart, o, quote) {
+  const b = cartBody(cart, o);
+  if (quote && quote.ok === true && Number.isInteger(quote.subtotal) && quote.subtotal > 0) b.expectSubtotal = quote.subtotal;
+  return b;
+}
 // What's wrong with a quoted line, in words ("" when it can be bought as it is).
 function quoteProblem(problem) {
   if (problem === "out_of_stock") return "Out of stock";
@@ -4149,7 +4167,7 @@ function placeOrder(btn) {
   const shopName = cart.shop.name;
   return busy(btn, async () => {
     let r;
-    try { r = await http("POST", "/orders", cartBody(cart, CK)); }
+    try { r = await http("POST", "/orders", placeBody(cart, CK, CK.quote)); }
     catch (e) {
       if (e.code === "signed_out_elsewhere") return showLogin(SIGNED_OUT_MSG);
       if (e.code === "unauthorized") return showLogin();
@@ -4653,9 +4671,9 @@ function myProdRow(p) {
   return `<article class="card bz-mine">${okUpload(p.photo) ? `<img src="/v1/uploads/${esc(p.photo)}" alt="" loading="lazy">` : `<span class="noimg"></span>`}
     <div class="mid"><b>${esc(p.name)}</b><small class="muted">${esc(sub)}</small>
       <span class="num"><b>${bzMoney(p.price)}</b>${off ? ` <s class="muted">${bzMoney(p.mrp)}</s>` : ""}</span>
-      <div class="meta">${stockBadge(p)}</div>
+      <div class="meta">${stockBadge(p)}</div>${catalogNote(p) ? `<small class="cat-note">${esc(catalogNote(p))}</small>` : ""}
       <div class="acts" data-acts="${id}"><label class="sw-l"><input type="checkbox" class="sw" data-sid="${id}" ${p.switch !== false ? "checked" : ""} aria-label="In stock: ${esc(p.name)}"> In stock</label>
-        <button class="btn sm ghost" data-act="prod-edit" data-id="${id}">Edit</button><button class="btn sm ghost" data-act="prod-rm" data-id="${id}">Remove</button></div></div></article>`;
+        ${p.catalog === true ? "" : `<button class="btn sm ghost" data-act="prod-edit" data-id="${id}">Edit</button><button class="btn sm ghost" data-act="prod-rm" data-id="${id}">Remove</button>`}</div></div></article>`;
 }
 function drawMyProducts() {
   const el = $("#msList"); if (!el) return;
@@ -6147,7 +6165,7 @@ function routeSVG(start, pickup, drop, pickupLabel = "Pickup") {
 // ---------- admin policy helpers ----------
 function adminTabs(access) {
   const allowed = new Set(access?.permissions || []);
-  return [['dashboard', null], ['customers', 'view_users'], ['orders', 'view_orders'], ['stores', 'view_orders'],
+  return [['dashboard', null], ['customers', 'view_users'], ['orders', 'view_orders'], ['stores', 'view_orders'], ['catalog', 'view_orders'],
     ['payments', 'view_finance'], ['staff', 'manage_staff'], ['activity', 'view_audit'], ['settings', 'manage_settings']]
     .filter(([, permission]) => !permission || allowed.has(permission)).map(([tab]) => tab);
 }
@@ -6179,6 +6197,32 @@ function storeFormError(d) {
 }
 function storeCodeOk(code) { return typeof code === 'string' && /^SP[1-9]\d{0,5}$/.test(code); }
 function storeActions(store, canManage) { return canManage ? ['edit', store?.status === 'paused' ? 'activate' : 'pause'] : []; }
+// The NeighborDoor catalogue: one fixed customer price and the shop's share. Same checks and words as the server.
+function catalogFormError(d, okCat) {
+  const name = typeof d?.name === 'string' ? d.name.trim() : '', whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  if ([...name].length < 2) return "Write the product's name.";
+  if (typeof okCat !== 'function' || !okCat(d.category)) return 'Pick a category.';
+  if (!whole(d.price, 1, 500000)) return 'Set a price between ₹1 and ₹5,00,000.';
+  if (!whole(d.shopPrice, 1, d.price)) return "The shop's share must be between ₹1 and the price.";
+  if (d.mrp !== null && d.mrp !== undefined && d.mrp !== 0 && !whole(d.mrp, d.price, 500000)) return "The MRP can't be less than the price.";
+  if (!Array.isArray(d.photos) || d.photos.length < 1 || d.photos.length > 6) return 'Add 1 to 6 photos.';
+  return '';
+}
+function catalogIdOk(id) { return typeof id === 'string' && /^c_[a-z2-7]{16}$/.test(id); }
+function catalogQuery(state) {
+  const q = new URLSearchParams({ limit: '25', offset: String(Math.max(0, Math.floor(Number(state?.offset) || 0))) });
+  const text = typeof state?.q === 'string' ? state.q.trim().slice(0, 80) : '';
+  if (text) q.set('q', text);
+  if (typeof state?.cat === 'string' && /^[a-z-]{2,20}$/.test(state.cat)) q.set('cat', state.cat);
+  if (['active', 'hidden'].includes(state?.status)) q.set('status', state.status);
+  return q.toString();
+}
+function catalogActions(item, canManage) { return canManage ? ['edit', item?.status === 'hidden' ? 'unhide' : 'hide'] : []; }
+function catalogSplit(price, shopPrice) {
+  if (!Number.isInteger(price) || !Number.isInteger(shopPrice) || shopPrice < 1 || shopPrice > price) return '';
+  const r = v => '₹' + v.toLocaleString('en-IN');
+  return `Shop gets ${r(shopPrice)} · NeighborDoor keeps ${r(price - shopPrice)}`;
+}
 function createAdminRequestGate() {
   let generation = 0;
   return { begin: () => ++generation, current: ticket => ticket === generation, clear: () => { generation++; } };
@@ -6186,7 +6230,7 @@ function createAdminRequestGate() {
 // ---------- admin workspace ----------
 const adminUI = { tab: 'dashboard', filters: {}, overview: null, access: null, timer: null,
   gate: createAdminRequestGate(), detailGate: createAdminRequestGate(), detail: null };
-const ADMIN_TABS = { dashboard: 'Overview', customers: 'Customers', orders: 'Orders', stores: 'Stores', payments: 'Payments', staff: 'Staff', activity: 'Activity', settings: 'Settings' };
+const ADMIN_TABS = { dashboard: 'Overview', customers: 'Customers', orders: 'Orders', stores: 'Stores', catalog: 'Catalogue', payments: 'Payments', staff: 'Staff', activity: 'Activity', settings: 'Settings' };
 const adminCan = permission => (adminUI.access?.permissions || []).includes(permission);
 const adminNumber = value => Math.max(0, Math.round(Number(value) || 0));
 const adminMoney = value => '₹' + adminNumber(value).toLocaleString('en-IN');
@@ -6346,10 +6390,12 @@ async function loadAdminSection(ticket) {
   if (adminUI.tab === 'dashboard') { panel.innerHTML = adminDashboard(); loadSearchReport(); return; }
   if (adminUI.tab === 'settings') { panel.innerHTML = adminSettingsHTML(); bindAdminSettings(); return; }
   if (adminUI.tab === 'stores') { panel.innerHTML = adminStoresHTML(); return loadAdminStores(ticket); }
+  if (adminUI.tab === 'catalog') { panel.innerHTML = adminCatalogHTML(); bindAdminFilters(); return loadAdminCatalog(ticket); }
   panel.innerHTML = `<h2 class="admin-section-title">${ADMIN_TABS[adminUI.tab]}</h2>${adminUI.tab === 'staff' ? '<p class="muted">Open a customer profile to grant a limited staff role. Owner access is controlled by the server configuration.</p>' : ''}${adminUI.tab === 'customers' ? `<p class="muted">${adminCan('view_contacts') ? 'Full customer contacts are available to your owner account. Contact access is recorded.' : 'Contact details are masked for your staff role.'}</p>` : ''}${adminToolbar()}<div id="admRows" aria-live="polite"></div><div id="admPager"></div>`;
   bindAdminFilters(); await loadAdminRows(ticket);
 }
 async function loadAdminRows(existingTicket) {
+  if (adminUI.tab === 'catalog') return loadAdminCatalog(existingTicket);
   const el = $('#admRows'); if (!el) return;
   el.setAttribute('aria-busy','true');
   const ticket = existingTicket ?? adminUI.gate.begin(), auth = authGeneration, tab = adminUI.tab, f = { ...adminFilters() };
@@ -6432,7 +6478,7 @@ async function loadAdminStores(existingTicket) {
 function adminStoreShopRow(store, x, inStore, can) {
   const code = shopCodeOf(x); if (!code) return '';
   const t = shopType(x.type), facts = [t ? `${t.e} ${t.label}` : '', `${fmtDist(x.distanceM) || '0 m'} from centre`, `${adminNumber(x.products)} in stock`, x.isOpen ? '' : 'closed now'].filter(Boolean).join(' · ');
-  return `<div class="store-shop"><span class="pill shop-code num">${esc(code)}</span><span class="mid"><b>${esc(x.name)}</b><small>${esc(facts)}</small></span>${can ? `<button class="btn sm ghost" data-act="${inStore ? 'adm-store-rm' : 'adm-store-add'}" data-code="${esc(store.code)}" data-shop="${esc(code)}">${inStore ? 'Remove' : 'Add'}</button>` : ''}</div>`;
+  return `<div class="store-shop"><span class="pill shop-code num">${esc(code)}</span><span class="mid"><b>${esc(x.name)}</b><small>${esc(facts)}</small></span><span class="row-acts">${inStore ? `<button class="btn sm ghost" data-act="adm-shop-cat" data-code="${esc(store.code)}" data-shop="${esc(code)}">Products</button>` : ''}${can ? `<button class="btn sm ghost" data-act="${inStore ? 'adm-store-rm' : 'adm-store-add'}" data-code="${esc(store.code)}" data-shop="${esc(code)}">${inStore ? 'Remove' : 'Add'}</button>` : ''}</span></div>`;
 }
 async function adminStoreSheet(code) {
   if (!storeCodeOk(code)) return;
@@ -6505,6 +6551,189 @@ function adminStoreForm(store) {
   };
   draw();
 }
+// ---------- admin: the NeighborDoor catalogue ----------
+const catPhoto = id => okUpload(id) ? `<img src="/v1/uploads/${esc(id)}" alt="" loading="lazy">` : '<span aria-hidden="true">🛍️</span>';
+const catPrice = it => `₹${adminNumber(it.price).toLocaleString('en-IN')}${Number.isInteger(it.mrp) && it.mrp > it.price ? ` <s class="muted">₹${it.mrp.toLocaleString('en-IN')}</s>` : ''}`;
+function adminCatalogHTML() {
+  const f = adminFilters();
+  return `<h2 class="admin-section-title">Catalogue</h2><p class="muted">List each product once, with one fixed price for customers and the shop's share. Then give it to shops: it appears in their product list, and the shop only switches it in or out of stock.</p>
+    ${adminCan('manage_orders') ? '<div class="acts" style="margin-bottom:4px"><button class="btn sm" data-act="adm-cat-new">New product</button></div>' : ''}
+    <div class="admin-filters"><label class="field admin-search"><span>Search name or brand</span><input id="admSearch" type="search" autocomplete="off" maxlength="80" placeholder="aata, Tata salt…" value="${esc(f.q)}"></label>
+    ${adminSelect('admFilter_cat', 'CATEGORY', [['all', 'All categories'], ...SHOP_CATS.map(c => [c.id, `${c.e} ${esc(c.label)}`])], f.cat || 'all')}
+    ${adminSelect('admFilter_status', 'STATUS', [['all', 'Active and hidden'], ['active', 'Active'], ['hidden', 'Hidden']], f.status)}</div>
+    <div id="admRows" aria-live="polite"></div><div id="admPager"></div>`;
+}
+function adminCatalogRows(items) {
+  const list = (Array.isArray(items) ? items : []).filter(it => catalogIdOk(it?.id));
+  if (!list.length) return '<div class="empty"><b>No products here</b>Add a product to the catalogue, or change the search.</div>';
+  return `<div class="admin-list">${list.map(it => `<article class="card admin-record cat-rec"><div class="cat-row"><span class="cat-ph">${catPhoto(it.photo)}</span><span class="mid"><b>${esc(it.name)}</b><small>${esc([it.unit, it.brand, shopCat(it.category).label].filter(Boolean).join(' · '))}</small></span><span class="pill ${it.status === 'hidden' ? 'bad' : 'ok'}">${it.status === 'hidden' ? 'Hidden' : 'Active'}</span></div>
+    <p class="num"><b>${catPrice(it)}</b> · ${esc(catalogSplit(it.price, it.shopPrice))}</p><p class="muted num">In ${adminNumber(it.shops)} ${adminNumber(it.shops) === 1 ? 'shop' : 'shops'}</p>
+    <div class="acts"><button class="btn sm ghost" data-act="adm-cat" data-id="${esc(it.id)}">Open product</button></div></article>`).join('')}</div>`;
+}
+async function loadAdminCatalog(existingTicket) {
+  const el = $('#admRows'); if (!el) return;
+  const ticket = existingTicket ?? adminUI.gate.begin(), auth = authGeneration, f = { ...adminFilters() };
+  el.setAttribute('aria-busy', 'true'); el.innerHTML = '<div class="empty">Loading catalogue…</div>'; $('#admPager').innerHTML = '';
+  try {
+    const r = await http('GET', '/admin/catalog?' + catalogQuery({ ...f, cat: f.cat === 'all' ? '' : f.cat }));
+    if (!adminUI.gate.current(ticket) || auth !== authGeneration || adminUI.tab !== 'catalog' || !el.isConnected) return;
+    el.innerHTML = adminCatalogRows(r.items); $('#admPager').innerHTML = adminPager(r, 'adm-page');
+  } catch (err) {
+    if (!adminUI.gate.current(ticket) || auth !== authGeneration || !el.isConnected) return;
+    if (['admin_locked', 'unauthorized', 'signed_out_elsewhere'].includes(err.code)) return adminError(err);
+    el.innerHTML = `<div class="empty" role="alert"><b>Couldn't load the catalogue</b><p>${esc(err.serverMessage || 'Check your connection and try again.')}</p><button class="btn sm" data-act="adm-retry">Try again</button></div>`;
+  } finally { if (adminUI.gate.current(ticket)) { el.removeAttribute('aria-busy'); $('#admPanel')?.removeAttribute('aria-busy'); } }
+}
+function adminCatalogShopRow(it, x, can) {
+  const code = shopCodeOf(x); if (!code) return '';
+  const facts = [x.store ? `Store ${x.store}` : 'No store', x.status === 'hidden' ? 'hidden' : x.inStock ? 'in stock' : 'out of stock'].join(' · ');
+  return `<div class="store-shop"><span class="pill shop-code num">${esc(code)}</span><span class="mid"><b>${esc(x.name)}</b><small>${esc(facts)}</small></span>${can ? `<button class="btn sm ghost" data-act="adm-cat-shop-rm" data-id="${esc(it.id)}" data-shop="${esc(code)}">Take off</button>` : ''}</div>`;
+}
+async function adminCatalogSheet(id) {
+  if (!catalogIdOk(id)) return;
+  const ticket = adminUI.detailGate.begin(), auth = authGeneration;
+  showSheet('<div class="sh-body"><p>Loading product…</p></div>', () => adminUI.detailGate.clear());
+  try {
+    const r = await http('GET', `/admin/catalog/${id}`);
+    if (!adminUI.detailGate.current(ticket) || auth !== authGeneration || !adminOk()) return;
+    const it = r.item, can = adminCan('manage_orders');
+    if (!catalogIdOk(it?.id)) throw new Error('bad item');
+    adminUI.catItem = it;
+    const shops = (r.shops || []).map(x => adminCatalogShopRow(it, x, can)).join('');
+    const acts = catalogActions(it, can).map(act => `<button class="btn sm ghost" data-act="adm-cat-${act}" data-id="${esc(it.id)}">${{ edit: 'Edit product', hide: 'Hide product', unhide: 'Show product' }[act]}</button>`).join('');
+    showSheet(`<div class="sh-head"><span class="cat-ph">${catPhoto(it.photo)}</span><div class="mid"><h3>${esc(it.name)}</h3><p>${esc([it.unit, it.brand].filter(Boolean).join(' · ') || shopCat(it.category).label)}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+      <div class="sh-body"><div class="meta"><span class="pill ${it.status === 'hidden' ? 'bad' : 'ok'}">${it.status === 'hidden' ? 'Hidden' : 'Active'}</span><span class="pill num">${catPrice(it)}</span><span class="pill">${shopCat(it.category).e} ${esc(shopCat(it.category).label)}</span></div>
+      <p class="num">${esc(catalogSplit(it.price, it.shopPrice))}</p>${it.details ? `<p class="muted">${esc(it.details)}</p>` : ''}
+      ${acts ? `<div class="acts">${acts}</div>` : ''}
+      ${can && it.status !== 'hidden' ? `<form class="store-add" id="ciGiveForm" novalidate><label class="field"><span>GIVE TO A SHOP BY ITS CODE</span><input id="ciShop" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="G-1001"></label><button class="btn" type="submit">Give</button></form>` : ''}
+      <h3>Shops with this product</h3>${shops ? `<div class="store-shops">${shops}</div>${adminNumber(it.shops) > (r.shops || []).length ? `<p class="muted num">Showing the first ${(r.shops || []).length} of ${adminNumber(it.shops)} shops.</p>` : ''}` : '<p class="muted">No shop has it yet.</p>'}</div>`, () => adminUI.detailGate.clear());
+    $('#ciGiveForm')?.addEventListener('submit', e => {
+      e.preventDefault(); const shop = shopCodeInput($('#ciShop').value);
+      if (!shop) { $('#ciShop').focus(); return toast("Enter the shop's NeighborDoor code, like G-1001."); }
+      adminShopItems(shop, [it.id], 'add', `“${it.name}”`, () => adminCatalogSheet(it.id));
+    });
+  } catch (err) {
+    if (!adminUI.detailGate.current(ticket) || auth !== authGeneration) return;
+    if (['admin_locked', 'unauthorized', 'signed_out_elsewhere'].includes(err.code)) { closeSheet(); return adminError(err); }
+    showSheet(`<div class="sh-body"><div class="empty" role="alert"><b>Couldn't open this product</b><p>${esc(err.serverMessage || 'Check your connection and try again.')}</p><button class="btn sm" data-act="adm-cat" data-id="${esc(id)}">Try again</button></div></div>`);
+  }
+}
+// Give catalogue products to a shop or take them off; reopen() shows the screen the change came from.
+function adminShopItems(shop, ids, action, what, reopen) {
+  const add = action === 'add';
+  adminConfirm(add ? `Give ${what} to ${shop}` : `Take ${what} off ${shop}`,
+    add ? `${shop} will list ${ids.length === 1 ? 'it' : 'them'} at the catalogue price, in stock. The shop can switch stock on and off.` : `Customers won't see ${ids.length === 1 ? 'it' : 'them'} at ${shop} any more. Orders already placed are not changed.`,
+    reason => http('POST', `/admin/shops/${encodeURIComponent(shop)}/catalog`, { action, items: ids, reason }),
+    r => adminNumber(r?.changed) ? (add ? `${shop} now has ${what}` : `${what} taken off ${shop}`) : 'Nothing to change: it was already like that',
+    () => { if (adminUI.tab === 'catalog') loadAdminCatalog(); return reopen(); }, reopen);
+}
+function adminCatalogForm(item) {
+  const st = { name: item?.name || '', brand: item?.brand || '', unit: item?.unit || '', category: item?.category || '', details: item?.details || '',
+    price: item ? String(item.price) : '', shopPrice: item ? String(item.shopPrice) : '', mrp: Number.isInteger(item?.mrp) ? String(item.mrp) : '',
+    photos: (Array.isArray(item?.photos) ? item.photos : []).filter(okUpload).map(id => ({ id, url: '/v1/uploads/' + id, remote: true })) };
+  const free = () => st.photos.forEach(ph => { if (!ph.remote && ph.url) URL.revokeObjectURL(ph.url); });
+  const v = x => esc(x ?? '');
+  const draw = () => {
+    showSheet(`<div class="sh-head"><div class="mid"><h3>${item ? 'Edit product' : 'New catalogue product'}</h3><p>Shops get it at this price; changes reach every shop at once.</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+      <form class="sh-body" id="ciForm" novalidate>
+        <div class="field"><span>PHOTOS (1 TO 6) · TAP ONE TO MAKE IT THE COVER</span><div class="ph-row" id="ciPhotos"></div>
+          <label class="btn ghost full ph-add" id="ciPhotoBtn">📷 Add photos<input type="file" id="ciPhotoIn" accept="image/*" multiple hidden></label></div>
+        <label class="field"><span>NAME</span><input id="ciName" maxlength="80" value="${v(st.name)}" placeholder="Aashirvaad Atta"></label>
+        <div class="row"><label class="field"><span>BRAND (OPTIONAL)</span><input id="ciBrand" maxlength="40" value="${v(st.brand)}" placeholder="Aashirvaad"></label>
+          <label class="field"><span>UNIT / SIZE</span><input id="ciUnit" maxlength="24" value="${v(st.unit)}" placeholder="5 kg"></label></div>
+        <label class="field"><span>CATEGORY</span><select id="ciCat"><option value="">Choose</option>${SHOP_CATS.map(c => `<option value="${c.id}" ${st.category === c.id ? 'selected' : ''}>${c.e} ${esc(c.label)}</option>`).join('')}</select></label>
+        <div class="row"><label class="field"><span>CUSTOMER PRICE ₹</span><input id="ciPrice" type="number" inputmode="numeric" min="1" max="500000" step="1" value="${v(st.price)}" placeholder="245"></label>
+          <label class="field"><span>SHOP GETS ₹</span><input id="ciShopPrice" type="number" inputmode="numeric" min="1" max="500000" step="1" value="${v(st.shopPrice)}" placeholder="225"></label></div>
+        <small class="muted num" id="ciSplit"></small>
+        <label class="field"><span>MRP ₹ (OPTIONAL)</span><input id="ciMrp" type="number" inputmode="numeric" min="1" max="500000" step="1" value="${v(st.mrp)}" placeholder="280"></label>
+        <label class="field"><span>DETAILS (OPTIONAL)</span><textarea id="ciDetails" maxlength="600" rows="3" placeholder="Pack size, flavour, warranty…">${v(st.details)}</textarea></label>
+        <button class="btn full" type="submit">${item ? 'Review changes' : 'Review new product'}</button>
+      </form>`, free);
+    const f = $('#ciForm');
+    const num = sel => { const x = $(sel).value.trim(); return x === '' ? null : Number(x); };
+    const read = () => { st.name = $('#ciName').value; st.brand = $('#ciBrand').value; st.unit = $('#ciUnit').value; st.category = $('#ciCat').value;
+      st.price = $('#ciPrice').value; st.shopPrice = $('#ciShopPrice').value; st.mrp = $('#ciMrp').value; st.details = $('#ciDetails').value; };
+    const split = () => { const t = catalogSplit(num('#ciPrice'), num('#ciShopPrice')); $('#ciSplit').textContent = t; };
+    const drawPhotos = () => { const el = $('#ciPhotos'); if (!el) return;
+      el.innerHTML = st.photos.map((ph, i) => `<div class="th ${i === 0 && ph.id ? 'cover' : ''}" ${ph.id ? `data-cover="${i}" role="button" tabindex="0" aria-label="Make photo ${i + 1} the cover"` : ''}>${ph.url ? `<img src="${esc(ph.url)}" alt="">` : ''}${ph.id ? '' : '<span>Uploading…</span>'}<button type="button" data-rm-photo="${i}" aria-label="Remove photo ${i + 1}">×</button></div>`).join('');
+      $('#ciPhotoBtn').hidden = st.photos.length >= 6; };
+    f.addEventListener('input', e => { if (e.target.id === 'ciPrice' || e.target.id === 'ciShopPrice') split(); });
+    f.addEventListener('click', e => {
+      const rp = e.target.closest('[data-rm-photo]'); if (rp) { const ph = st.photos.splice(+rp.dataset.rmPhoto, 1)[0]; if (ph && !ph.remote && ph.url) URL.revokeObjectURL(ph.url); return drawPhotos(); }
+      const cv = e.target.closest('[data-cover]'); if (cv) { const i = +cv.dataset.cover; if (i > 0) { st.photos.unshift(...st.photos.splice(i, 1)); drawPhotos(); toast('Cover photo changed'); } }
+    });
+    $('#ciPhotoIn').addEventListener('change', async e => {
+      const files = [...e.target.files].slice(0, 6 - st.photos.length); e.target.value = '';
+      await Promise.all(files.map(async file => {
+        const ph = { id: null, url: '' }; st.photos.push(ph); drawPhotos();
+        try {
+          const big = await shrinkImage(file, 1080, 0.8);
+          ph.url = URL.createObjectURL(big); drawPhotos();
+          ph.id = (await uploadFile(big, 'photo')).id;
+        } catch (err) {
+          const i = st.photos.indexOf(ph); if (i >= 0) st.photos.splice(i, 1); if (ph.url) URL.revokeObjectURL(ph.url);
+          toast(err.serverMessage || MESSAGES[err.code] || "A photo didn't upload. Try another.");
+        }
+        drawPhotos();
+      }));
+    });
+    f.addEventListener('submit', e => {
+      e.preventDefault(); read();
+      if (st.photos.some(ph => !ph.id)) return toast('Wait a moment, still uploading.');
+      const body = { name: str(st.name, 80), brand: str(st.brand, 40), unit: str(st.unit, 24), category: st.category, details: str(st.details, 600),
+        price: num('#ciPrice'), shopPrice: num('#ciShopPrice'), mrp: num('#ciMrp'), photos: st.photos.map(ph => ph.id) };
+      const bad = catalogFormError(body, isShopCat); if (bad) return toast(bad);
+      if (body.mrp === null) body.mrp = 0;
+      const shops = adminNumber(item?.shops);
+      adminConfirm(item ? `Edit ${item.name}` : 'Add to catalogue', `${body.name}${body.unit ? ', ' + body.unit : ''}: customers pay ₹${body.price.toLocaleString('en-IN')}. ${catalogSplit(body.price, body.shopPrice)}.${item && shops ? ` The change reaches ${shops} ${shops === 1 ? 'shop' : 'shops'} at once.` : ''}`,
+        reason => item ? http('POST', `/admin/catalog/${item.id}`, { action: 'edit', ...body, updatedAt: Number.isInteger(item.updatedAt) ? item.updatedAt : 0, reason }) : http('POST', '/admin/catalog', { ...body, reason }),
+        item ? 'Product saved' : 'Product added. Now give it to shops.',
+        r => { free(); if (adminUI.tab === 'catalog') loadAdminCatalog(); if (catalogIdOk(r?.item?.id)) return adminCatalogSheet(r.item.id); }, draw);
+    });
+    drawPhotos(); split();
+  };
+  draw();
+}
+// A shop's catalogue products (from a store): search the catalogue, give several at once, take one off.
+async function adminShopCatalogSheet(shop, store) {
+  if (!shopCodeInput(shop)) return;
+  const ticket = adminUI.detailGate.begin(), auth = authGeneration, can = adminCan('manage_orders');
+  const back = storeCodeOk(store) ? () => adminStoreSheet(store) : null, reopen = () => adminShopCatalogSheet(shop, store);
+  showSheet('<div class="sh-body"><p>Loading products…</p></div>', () => adminUI.detailGate.clear());
+  try {
+    const r = await http('GET', `/admin/shops/${encodeURIComponent(shop)}/catalog`);
+    if (!adminUI.detailGate.current(ticket) || auth !== authGeneration || !adminOk()) return;
+    const items = (r.items || []).filter(it => catalogIdOk(it?.id)), have = new Set(items.map(it => it.id)), picked = new Set();
+    const row = it => `<div class="store-shop"><span class="cat-ph sm">${catPhoto(it.photo)}</span><span class="mid"><b>${esc(it.name)}</b><small class="num">${esc([it.unit, '₹' + adminNumber(it.price).toLocaleString('en-IN'), it.status === 'hidden' ? 'hidden' : it.inStock ? 'in stock' : 'out of stock'].filter(Boolean).join(' · '))}</small></span>${can ? `<button class="btn sm ghost" data-act="adm-shop-cat-rm" data-shop="${esc(shop)}" data-code="${esc(store || '')}" data-id="${esc(it.id)}" data-name="${esc(it.name)}">Take off</button>` : ''}</div>`;
+    showSheet(`<div class="sh-head"><span class="pill shop-code num">${esc(shop)}</span><div class="mid"><h3>Catalogue products</h3><p>${items.length} ${items.length === 1 ? 'product' : 'products'} from the catalogue</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+      <div class="sh-body">${back ? `<button class="btn sm ghost" type="button" id="scBack">← Back to ${esc(store)}</button>` : ''}
+      ${can ? `<form class="store-add" id="scFind" role="search" novalidate><label class="field"><span>FIND IN THE CATALOGUE</span><input id="scQ" type="search" maxlength="80" autocomplete="off" placeholder="aata, Tata salt…"></label><button class="btn" type="submit">Search</button></form>
+        <div id="scResults" aria-live="polite"></div><button class="btn full" type="button" id="scGive" hidden>Give 0 products</button>` : ''}
+      <h3>In this shop</h3>${items.length ? `<div class="store-shops">${items.map(row).join('')}</div>` : '<p class="muted">No catalogue products yet.</p>'}</div>`, () => adminUI.detailGate.clear());
+    $('#scBack')?.addEventListener('click', () => back());
+    const give = $('#scGive');
+    const drawGive = () => { if (!give) return; give.hidden = !picked.size; give.textContent = `Give ${picked.size} ${picked.size === 1 ? 'product' : 'products'} to ${shop}`; };
+    $('#scResults')?.addEventListener('change', e => { const box = e.target.closest('[data-pick]'); if (!box) return; box.checked ? picked.add(box.dataset.pick) : picked.delete(box.dataset.pick); drawGive(); });
+    $('#scFind')?.addEventListener('submit', async e => {
+      e.preventDefault(); const out = $('#scResults'), mine = adminUI.detailGate.begin();
+      out.innerHTML = '<p class="muted">Searching…</p>';
+      try {
+        const res = await http('GET', '/admin/catalog?' + catalogQuery({ q: $('#scQ').value, status: 'active' }));
+        if (!adminUI.detailGate.current(mine) || !out.isConnected) return;
+        const list = (res.items || []).filter(it => catalogIdOk(it?.id));
+        out.innerHTML = list.length ? `<div class="store-shops">${list.map(it => `<label class="store-shop"><span class="cat-ph sm">${catPhoto(it.photo)}</span><span class="mid"><b>${esc(it.name)}</b><small class="num">${esc([it.unit, '₹' + adminNumber(it.price).toLocaleString('en-IN')].filter(Boolean).join(' · '))}</small></span>${have.has(it.id) ? '<span class="pill ok">In shop</span>' : `<input type="checkbox" data-pick="${esc(it.id)}" ${picked.has(it.id) ? 'checked' : ''} aria-label="Give ${esc(it.name)}">`}</label>`).join('')}</div>${adminNumber(res.total) > list.length ? `<p class="muted num">Showing ${list.length} of ${adminNumber(res.total)}. Type more of the name to find the rest.</p>` : ''}` : '<p class="muted">No active catalogue product matches.</p>';
+      } catch (err) {
+        if (!adminUI.detailGate.current(mine) || !out.isConnected) return;
+        out.innerHTML = `<p class="muted" role="alert">${esc(err.serverMessage || "Couldn't search. Check your connection.")}</p>`;
+      }
+    });
+    give?.addEventListener('click', () => { if (picked.size) adminShopItems(shop, [...picked], 'add', `${picked.size} ${picked.size === 1 ? 'product' : 'products'}`, reopen); });
+  } catch (err) {
+    if (!adminUI.detailGate.current(ticket) || auth !== authGeneration) return;
+    if (['admin_locked', 'unauthorized', 'signed_out_elsewhere'].includes(err.code)) { closeSheet(); return adminError(err); }
+    showSheet(`<div class="sh-body"><div class="empty" role="alert"><b>Couldn't open this shop's products</b><p>${esc(err.serverMessage || 'Check your connection and try again.')}</p><button class="btn sm" data-act="adm-shop-cat" data-shop="${esc(shop)}" data-code="${esc(store || '')}">Try again</button></div></div>`);
+  }
+}
 function adminOrderTimeline(p) {
   const events = [{ label: 'Request created', at: p.at }];
   if (p.dealAt) events.push({ label: 'Deal confirmed', at: p.dealAt });
@@ -6574,6 +6803,22 @@ async function adminAction(a) {
       reason => http('POST', `/admin/stores/${code}`, { action: pause ? 'pause' : 'activate', reason }), pause ? `${code} paused` : `${code} is active`, adminStoreAfter(code), () => adminStoreSheet(code));
   }
   if (['adm-store-add', 'adm-store-rm'].includes(act) && adminCan('manage_orders')) return adminStoreShop(a.dataset.code, a.dataset.shop, act === 'adm-store-add' ? 'add-shop' : 'remove-shop');
+  if (act === 'adm-cat' && adminCan('view_orders')) return adminCatalogSheet(a.dataset.id);
+  if (act === 'adm-cat-new' && adminCan('manage_orders')) return adminCatalogForm(null);
+  if (act === 'adm-cat-edit' && adminCan('manage_orders') && adminUI.catItem?.id === a.dataset.id) return adminCatalogForm(adminUI.catItem);
+  if (['adm-cat-hide', 'adm-cat-unhide'].includes(act) && adminCan('manage_orders') && adminUI.catItem?.id === a.dataset.id) {
+    const it = adminUI.catItem, hide = act === 'adm-cat-hide', shops = adminNumber(it.shops);
+    return adminConfirm(hide ? `Hide ${it.name}` : `Show ${it.name}`, hide ? `Customers won't see it at any shop${shops ? ` (${shops} ${shops === 1 ? 'shop has' : 'shops have'} it)` : ''}. Orders already placed are not changed.` : 'Shops that have it can sell it again.',
+      reason => http('POST', `/admin/catalog/${it.id}`, { action: hide ? 'hide' : 'unhide', reason }), hide ? 'Product hidden' : 'Product shown again',
+      () => { if (adminUI.tab === 'catalog') loadAdminCatalog(); return adminCatalogSheet(it.id); }, () => adminCatalogSheet(it.id));
+  }
+  if (act === 'adm-cat-shop-rm' && adminCan('manage_orders') && adminUI.catItem?.id === a.dataset.id && shopCodeInput(a.dataset.shop))
+    return adminShopItems(shopCodeInput(a.dataset.shop), [a.dataset.id], 'remove', `“${adminUI.catItem.name}”`, () => adminCatalogSheet(a.dataset.id));
+  if (act === 'adm-shop-cat' && adminCan('view_orders')) return adminShopCatalogSheet(shopCodeInput(a.dataset.shop), a.dataset.code);
+  if (act === 'adm-shop-cat-rm' && adminCan('manage_orders') && catalogIdOk(a.dataset.id) && shopCodeInput(a.dataset.shop)) {
+    const shop = shopCodeInput(a.dataset.shop), store = a.dataset.code;
+    return adminShopItems(shop, [a.dataset.id], 'remove', `“${str(a.dataset.name || 'this product', 80)}”`, () => adminShopCatalogSheet(shop, store));
+  }
   if (act === 'adm-edit' && adminCan('manage_orders')) return adminEditSheet(pid);
   if (act === 'adm-user-edit' && adminCan('manage_users')) return adminUserEditSheet(uid);
   if (act === 'adm-role' && adminCan('manage_staff')) return adminRoleSheet(uid);

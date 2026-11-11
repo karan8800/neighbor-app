@@ -234,8 +234,15 @@ class _SellerRow extends StatelessWidget {
                 if (p.unit.isNotEmpty) Text(p.unit, style: TextStyle(color: c.muted, fontSize: 13)),
                 PriceLine(price: p.price, mrp: p.mrp),
                 const SizedBox(height: 4),
+                if (product.catalog)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(catalogNote(product), style: TextStyle(color: c.sell, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                  ),
                 Wrap(spacing: 6, runSpacing: 6, children: [
-                  if (!p.inStock)
+                  if (product.status != 'active')
+                    Pill('Hidden', color: c.danger)
+                  else if (!p.inStock)
                     Pill('Out of stock', color: c.danger)
                   else if (stock != null)
                     Pill('$stock in stock', color: c.ok)
@@ -254,8 +261,11 @@ class _SellerRow extends StatelessWidget {
                 const Flexible(child: Text('In stock', maxLines: 1, overflow: TextOverflow.ellipsis)),
               ]),
             ),
-            TextButton(onPressed: onEdit, child: const Text('Edit')),
-            TextButton(style: TextButton.styleFrom(foregroundColor: c.danger), onPressed: onRemove, child: const Text('Remove')),
+            // a catalogue product is NeighborDoor's: the seller only switches its stock
+            if (!product.catalog) ...[
+              TextButton(onPressed: onEdit, child: const Text('Edit')),
+              TextButton(style: TextButton.styleFrom(foregroundColor: c.danger), onPressed: onRemove, child: const Text('Remove')),
+            ],
           ]),
         ]),
       ),

@@ -219,6 +219,9 @@ type cartIn struct {
 	Lat        float64 `json:"lat"`
 	Lng        float64 `json:"lng"`
 	Note       string  `json:"note"`
+	// the subtotal the customer last saw (POST /orders only; older apps leave it out): a different server
+	// subtotal means prices changed meanwhile, so the order is refused instead of charging the new price
+	ExpectSubtotal int `json:"expectSubtotal"`
 }
 
 type quotedLine struct {
@@ -399,6 +402,15 @@ func (a *App) placeBazaarOrder(w http.ResponseWriter, r *http.Request) error {
 			return conflict("cart_changed", "Some items in your cart aren't available any more. Please check your cart.")
 		}
 	}
+	if in.ExpectSubtotal > 0 && in.ExpectSubtotal != subtotal {
+		return conflict("cart_changed", "Prices changed since you opened your cart. Check the new total and place the order again.")
+	}
+	margin := 0 // NeighborDoor's part of catalogue lines; the shop gets the rest
+	for _, l := range lines {
+		if l.p.Catalog && l.p.ShopPrice.Valid {
+			margin += (l.p.Price - int(l.p.ShopPrice.Int64)) * l.qty
+		}
+	}
 	if in.Fulfilment == "delivery" && haversineKm(s.Lat, s.Lng, in.Lat, in.Lng) > orderDeliveryKm {
 		return conflict("too_far", fmt.Sprintf("%s delivers within %d km. Choose pickup or a closer shop.", s.Name, int(orderDeliveryKm)))
 	}
@@ -411,15 +423,15 @@ func (a *App) placeBazaarOrder(w http.ResponseWriter, r *http.Request) error {
 	}
 	var id int64
 	if err := tx.QueryRowContext(ctx, `INSERT INTO orders (shop_id, customer_id, fulfilment, subtotal, delivery_fee, app_fee, total, payment_method,
-			address, landmark, drop_loc, note, delivery_otp)
-		VALUES ($1, $2, $3, $4, $5, 0, $6, $7, $8, $9, CASE WHEN $10::float8 IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint($11::float8, $10::float8), 4326)::geography END, $12, $13)
+			address, landmark, drop_loc, note, delivery_otp, catalog_margin)
+		VALUES ($1, $2, $3, $4, $5, 0, $6, $7, $8, $9, CASE WHEN $10::float8 IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint($11::float8, $10::float8), 4326)::geography END, $12, $13, $14)
 		RETURNING id`,
-		s.ID, me.ID, in.Fulfilment, subtotal, fee, subtotal+fee, in.Payment, address, landmark, dropLat, dropLng, note, otp).Scan(&id); err != nil {
+		s.ID, me.ID, in.Fulfilment, subtotal, fee, subtotal+fee, in.Payment, address, landmark, dropLat, dropLng, note, otp, margin).Scan(&id); err != nil {
 		return err
 	}
 	for _, l := range lines {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO order_items (order_id, product_id, name, unit, photo, price, qty, line_total) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-			id, l.p.ID, l.p.Name, l.p.Unit, firstOf(append(l.p.Photos, "")...), l.p.Price, l.qty, l.p.Price*l.qty); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO order_items (order_id, product_id, name, unit, photo, price, qty, line_total, shop_price) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+			id, l.p.ID, l.p.Name, l.p.Unit, firstOf(append(l.p.Photos, "")...), l.p.Price, l.qty, l.p.Price*l.qty, l.p.ShopPrice); err != nil {
 			return err
 		}
 		// reserve tracked stock; the rows are locked, so this can't go below zero

@@ -679,6 +679,7 @@ void main() {
         expect(body['landmark'], 'Near the park');
         expect(body['lat'], 28.4);
         expect(body['lng'], 77.3);
+        expect(body['expectSubtotal'], 90); // the subtotal of the quote shown: a price change meanwhile is refused
         expect(cart.isEmpty, isTrue);
         await tester.pumpAndSettle();
         // the order page

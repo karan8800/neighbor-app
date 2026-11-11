@@ -16,7 +16,7 @@ function logic() {
 test('admin navigation follows explicit server permissions, never role names alone', () => {
   const c = logic();
   assert.deepEqual(Array.from(c.adminTabs({ role: 'owner', permissions: [] })), ['dashboard']);
-  assert.deepEqual(Array.from(c.adminTabs({ permissions: ['view_users', 'view_orders'] })), ['dashboard', 'customers', 'orders', 'stores']);
+  assert.deepEqual(Array.from(c.adminTabs({ permissions: ['view_users', 'view_orders'] })), ['dashboard', 'customers', 'orders', 'stores', 'catalog']);
   assert.deepEqual(Array.from(c.adminTabs({ permissions: ['view_finance', 'view_audit'] })), ['dashboard', 'payments', 'activity']);
 });
 test('paging and filters remain server queries, search resets to the first page', () => {
@@ -81,4 +81,33 @@ test('stores: same checks and words as the server, actions follow permission and
   assert.deepEqual(Array.from(c.storeActions({ status: 'active' }, true)), ['edit', 'pause']);
   assert.deepEqual(Array.from(c.storeActions({ status: 'paused' }, true)), ['edit', 'activate']);
   assert.deepEqual(Array.from(c.storeActions({ status: 'active' }, false)), []);
+});
+test('catalogue: same checks and words as the server, ids, queries and actions', () => {
+  const c = logic(), cat = id => ['grocery', 'dairy-bakery'].includes(id);
+  const ok = { name: 'Aashirvaad Atta', category: 'grocery', price: 260, shopPrice: 230, mrp: 280, photos: ['f_x'] };
+  assert.equal(c.catalogFormError(ok, cat), '');
+  assert.equal(c.catalogFormError({ ...ok, mrp: null }, cat), '');
+  assert.equal(c.catalogFormError({ ...ok, name: ' A ' }, cat), "Write the product's name.");
+  assert.equal(c.catalogFormError({ ...ok, category: 'cars' }, cat), 'Pick a category.');
+  for (const price of [0, 500001, 12.5, null, '260']) assert.equal(c.catalogFormError({ ...ok, price }, cat), 'Set a price between ₹1 and ₹5,00,000.');
+  for (const shopPrice of [0, 261, 2.5, null]) assert.equal(c.catalogFormError({ ...ok, shopPrice }, cat), "The shop's share must be between ₹1 and the price.");
+  assert.equal(c.catalogFormError({ ...ok, shopPrice: 260 }, cat), '');
+  for (const mrp of [259, 500001, 270.5]) assert.equal(c.catalogFormError({ ...ok, mrp }, cat), "The MRP can't be less than the price.");
+  assert.equal(c.catalogFormError({ ...ok, photos: [] }, cat), 'Add 1 to 6 photos.');
+  assert.equal(c.catalogFormError({ ...ok, photos: Array(7).fill('f_x') }, cat), 'Add 1 to 6 photos.');
+  assert.equal(c.catalogIdOk('c_abcdefgh23456723'), true);
+  for (const bad of ['p_abcdefgh23456712', 'c_ABC', 'c_abcdefgh2345671/', '<b>', null]) assert.equal(c.catalogIdOk(bad), false);
+  const q = new URLSearchParams(c.catalogQuery({ q: ' aata ', cat: 'grocery', status: 'hidden', offset: 50 }));
+  assert.equal(q.get('q'), 'aata'); assert.equal(q.get('cat'), 'grocery'); assert.equal(q.get('status'), 'hidden');
+  assert.equal(q.get('offset'), '50'); assert.equal(q.get('limit'), '25');
+  const q2 = new URLSearchParams(c.catalogQuery({ status: 'removed', offset: -3 }));
+  assert.equal(q2.get('status'), null); assert.equal(q2.get('offset'), '0'); assert.equal(q2.get('q'), null);
+  assert.deepEqual(Array.from(c.catalogActions({ status: 'active' }, true)), ['edit', 'hide']);
+  assert.deepEqual(Array.from(c.catalogActions({ status: 'hidden' }, true)), ['edit', 'unhide']);
+  assert.deepEqual(Array.from(c.catalogActions({ status: 'active' }, false)), []);
+  assert.equal(c.catalogSplit(260, 230), 'Shop gets ₹230 · NeighborDoor keeps ₹30');
+  assert.equal(c.catalogSplit(1500, 1500), 'Shop gets ₹1,500 · NeighborDoor keeps ₹0');
+  assert.equal(c.catalogSplit(100, 0), '');
+  assert.ok(Array.from(c.adminTabs({ permissions: ['view_orders'] })).includes('catalog'));
+  assert.ok(!Array.from(c.adminTabs({ permissions: ['view_finance'] })).includes('catalog'));
 });
