@@ -58,7 +58,7 @@ type orderRow struct {
 	DeliveredAt, ClosedAt                   sql.NullTime
 	CreatedAt, UpdatedAt                    time.Time
 	ShopPub, ShopName, ShopLogo, ShopArea   string
-	ShopAddress, ShopUPI                    string
+	ShopAddress, ShopUPI, ShopCode          string
 	ShopLat, ShopLng                        float64
 	CustomerName, CustomerArea              string
 	Items                                   []orderLine
@@ -75,7 +75,7 @@ const orderCols = `o.id, o.number, o.shop_id, o.customer_id, o.status, o.fulfilm
 	o.subtotal, o.delivery_fee, o.app_fee, o.total, o.address, o.landmark, o.note, o.delivery_otp,
 	ST_Y(o.drop_loc::geometry), ST_X(o.drop_loc::geometry), o.rider_id, o.cancel_reason, o.cancelled_by,
 	o.paid_at, o.accepted_at, o.ready_at, o.out_at, o.delivered_at, o.closed_at, o.created_at, o.updated_at,
-	s.public_id, s.name, s.logo, s.area, s.address, COALESCE(so.upi, ''), ST_Y(s.loc::geometry), ST_X(s.loc::geometry),
+	s.public_id, s.name, s.logo, s.area, s.address, COALESCE(so.upi, ''), ST_Y(s.loc::geometry), ST_X(s.loc::geometry), s.shop_type || '-' || s.shop_no,
 	c.name, c.area
 	FROM orders o JOIN shops s ON s.id = o.shop_id JOIN users so ON so.id = s.owner_id JOIN users c ON c.id = o.customer_id`
 
@@ -85,7 +85,7 @@ func scanOrder(sc rowScanner) (*orderRow, error) {
 		&o.Subtotal, &o.DeliveryFee, &o.AppFee, &o.Total, &o.Address, &o.Landmark, &o.Note, &o.OTP,
 		&o.DropLat, &o.DropLng, &o.RiderID, &o.CancelReason, &o.CancelledBy,
 		&o.PaidAt, &o.AcceptedAt, &o.ReadyAt, &o.OutAt, &o.DeliveredAt, &o.ClosedAt, &o.CreatedAt, &o.UpdatedAt,
-		&o.ShopPub, &o.ShopName, &o.ShopLogo, &o.ShopArea, &o.ShopAddress, &o.ShopUPI, &o.ShopLat, &o.ShopLng,
+		&o.ShopPub, &o.ShopName, &o.ShopLogo, &o.ShopArea, &o.ShopAddress, &o.ShopUPI, &o.ShopLat, &o.ShopLng, &o.ShopCode,
 		&o.CustomerName, &o.CustomerArea)
 	return o, err
 }
@@ -131,7 +131,7 @@ func (o *orderRow) json() map[string]any {
 		"items":   items, "note": o.Note, "cancelReason": o.CancelReason, "cancelledBy": o.CancelledBy,
 		"createdAt": o.CreatedAt.UnixMilli(), "acceptedAt": nullMs(o.AcceptedAt), "readyAt": nullMs(o.ReadyAt),
 		"outAt": nullMs(o.OutAt), "deliveredAt": nullMs(o.DeliveredAt), "closedAt": nullMs(o.ClosedAt),
-		"shop": map[string]any{"id": o.ShopPub, "name": o.ShopName, "logo": o.ShopLogo, "area": o.ShopArea},
+		"shop": map[string]any{"id": o.ShopPub, "name": o.ShopName, "logo": o.ShopLogo, "area": o.ShopArea, "code": o.ShopCode},
 	}
 }
 

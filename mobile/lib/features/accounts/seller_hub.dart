@@ -320,7 +320,7 @@ class _SellerHubState extends State<SellerHub> {
 /// The same shop as a draft, for saving one change (like Open now).
 ShopDraft shopDraftOf(ShopInfo s) => ShopDraft(
   name: s.name,
-  category: s.category,
+  type: s.type,
   about: s.about,
   address: s.address,
   area: s.area,
@@ -384,7 +384,9 @@ class HubShopTab extends StatelessWidget {
                           children: [
                             Text(s.name, style: context.tt.titleMedium),
                             Text(
-                              bazaarCat(s.category).label,
+                              shopTypeOf(s.type) != null
+                                  ? '${shopTypeOf(s.type)!.emoji} ${shopTypeOf(s.type)!.label}'
+                                  : bazaarCat(s.category).label,
                               style: TextStyle(color: c.muted, fontSize: 13),
                             ),
                           ],
@@ -392,6 +394,10 @@ class HubShopTab extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (s.code.isNotEmpty) ...[
+                    gap12,
+                    ShopCodeBoard(code: s.code),
+                  ],
                   if (s.address.isNotEmpty || s.area.isNotEmpty)
                     line(
                       Icons.place_outlined,

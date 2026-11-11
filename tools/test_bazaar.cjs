@@ -11,7 +11,7 @@ function helpers() {
   const end = html.indexOf('// ---------- end bazaar helpers ----------', start);
   assert.ok(start >= 0 && end > start, 'bazaar helpers are a separately testable block');
   const ctx = vm.createContext({});
-  vm.runInContext(html.slice(start, end) + ';this.out={SHOP_CATS,shopCat,isShopCat,fmtDist,discountPct,addRecentSearch,productFormError,shopFormError,bzSearchPath};', ctx);
+  vm.runInContext(html.slice(start, end) + ';this.out={SHOP_CATS,SHOP_TYPES,shopType,shopCodeOf,shopCat,isShopCat,fmtDist,discountPct,addRecentSearch,productFormError,shopFormError,bzSearchPath};', ctx);
   return ctx.out;
 }
 const SERVER_CATS = ['grocery', 'fruits-veg', 'dairy-bakery', 'snacks-drinks', 'meat-fish', 'pharmacy', 'personal-care', 'home-kitchen',
@@ -28,6 +28,27 @@ test('categories match the server list, with friendly labels and an Other fallba
     assert.equal(shopCat(bad).id, 'other', String(bad));
     assert.equal(shopCat(bad).label, 'Other');
     assert.equal(isShopCat(bad), false, String(bad));
+  }
+});
+
+// The shop types (code letters on the shop's board) must be exactly the server's list in shop_types.go.
+const SERVER_TYPES = [...fs.readFileSync(path.join(__dirname, '../server/internal/app/shop_types.go'), 'utf8')
+  .matchAll(/^\t"([A-Z]{1,2})":\s+"[a-z-]+",/gm)].map(m => m[1]);
+
+test('shop types match the server list; codes are checked before they are shown', () => {
+  const { SHOP_TYPES, shopType, shopCodeOf } = helpers();
+  assert.equal(SERVER_TYPES.length, 20);
+  assert.deepEqual([...SHOP_TYPES.map(t => t.code)], SERVER_TYPES);
+  assert.equal(new Set(SHOP_TYPES.map(t => t.code)).size, SHOP_TYPES.length);
+  assert.equal(shopType('G').label, 'Grocery & Kirana');
+  assert.equal(shopType('C').label, 'Chemist (Medical store)');
+  assert.equal(shopType('AP').label, 'Apparel (Clothes)');
+  assert.equal(shopType('H').label, 'Hardware & Paint');
+  for (const bad of ['', 'g', 'XY', 'constructor', '__proto__', 'toString', null, undefined, 42]) assert.equal(shopType(bad), null, String(bad));
+  assert.equal(shopCodeOf({ code: 'G-1001' }), 'G-1001');
+  assert.equal(shopCodeOf({ code: 'AP-1234567' }), 'AP-1234567');
+  for (const bad of [{ code: '<b>G-1001</b>' }, { code: 'g-1001' }, { code: 'G1001' }, { code: 'G-12' }, { code: 42 }, {}, null, undefined]) {
+    assert.equal(shopCodeOf(bad), '', JSON.stringify(bad));
   }
 });
 
@@ -95,10 +116,12 @@ test('product form messages match the server rules', () => {
 
 test('shop form messages match the server rules', () => {
   const { shopFormError } = helpers();
-  const good = { name: 'Sharma Store', category: 'grocery', lat: 28.41, lng: 77.31, address: 'Shop 4, Main Market' };
+  const good = { name: 'Sharma Store', type: 'G', lat: 28.41, lng: 77.31, address: 'Shop 4, Main Market' };
   assert.equal(shopFormError(good), '');
   assert.equal(shopFormError({ ...good, name: 'S' }), 'Give your shop a name.');
-  assert.equal(shopFormError({ ...good, category: 'x' }), 'Pick what your shop sells.');
+  for (const bad of ['', 'x', 'g', 'XY', 'constructor', '__proto__', null, undefined]) {
+    assert.equal(shopFormError({ ...good, type: bad }), 'Pick what kind of shop this is.', String(bad));
+  }
   assert.equal(shopFormError({ ...good, lat: null, lng: null }), "Set your shop's location on the map.");
   assert.equal(shopFormError({ ...good, lat: 0, lng: 0 }), "Set your shop's location on the map.");
   assert.equal(shopFormError({ ...good, lat: 95 }), "Set your shop's location on the map.");

@@ -16,6 +16,14 @@ for this repo. Keep it short and current: when a decision changes, edit the line
 
 ## Decisions (newest first)
 
+- **2026-11-12 — Shop codes, no QR (Karan's design).** Every shop picks its type when it opens and gets a
+  unique number that never changes: the NeighborDoor code (`C-1001`, `G-1002`), written on a board outside
+  the shop. Karan named G, H, C, AP, F, V; the rest follow the biggest quick-commerce categories (list in
+  `server/internal/app/shop_types.go`, same order on web and Android). QR codes were rejected. Phase 2 (not built):
+  nearby shops (≈200 m–1 km) grouped into a virtual dark store ("Store P1"/"SP1"); customers browse the cluster's
+  products, one rider collects from each shop in bags labelled by shop code. Shops only list the shop; NeighborDoor
+  lists the products from a master catalogue. Open questions before Phase 2: who forms clusters (admin or
+  automatic), radius, shops outside clusters, multi-shop orders and cash split, and riders (`feat/captains`).
 - **2026-11-04 — Ola Maps first.** Karan's debit card failed Google Cloud billing (RBI e-mandate), so search and
   addresses try **Ola Maps** first (`OLA_MAPS_KEY`, prepaid, generous free allowance, Indian data), then Google if
   its key is ever set, then OpenStreetMap. Map tiles are still OpenStreetMap.

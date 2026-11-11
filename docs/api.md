@@ -220,20 +220,20 @@ clients show the bazaar as the home page; sellers can list before that. Categori
 
 | Method | Path | Body | Result |
 |---|---|---|---|
-| GET | `/me/shop` | — | `{shop}` (null before opening). Shop: `{id, name, about, category, area, address, hours, logo, isOpen, status, verification, createdAt, lat, lng, products, live}`. `verification` is `unverified` for now. |
-| PUT | `/me/shop` | `{name (2–60), about (≤300), category, address (1–200), area?, hours? (≤60), logo? (own upload id), lat, lng, isOpen?}` | Opens or edits the account's shop; same shape as GET. Paused accounts 403. 10 burst / 10 per min. |
+| GET | `/me/shop` | — | `{shop}` (null before opening). Shop: `{id, name, about, category, type, number, code, area, address, hours, logo, isOpen, status, verification, createdAt, lat, lng, products, live}`. `type` is the shop-type code (G, F, V, D, B, SW, M, C, BT, AP, FW, H, HK, EL, MB, ST, GT, PT, R, O; list in `shop_types.go`), `number` is unique and given on the first save (from 1001, never changes), `code` = `type-number` (e.g. `C-1001`). `verification` is `unverified` for now. |
+| PUT | `/me/shop` | `{name (2–60), about (≤300), type, address (1–200), area?, hours? (≤60), logo? (own upload id), lat, lng, isOpen?}` | Opens or edits the account's shop; same shape as GET. `type` sets the category too; unknown → 400 "Pick what kind of shop this is." Apps from before shop codes send `category` instead: a new shop gets the matching type, an existing shop keeps its type. Editing never changes the number. Paused accounts 403. 10 burst / 10 per min. |
 | GET | `/me/shop/products` | — | `{items}` own products (not removed), newest first. Seller item = product card + `details, switch (seller on/off), status, stock`. |
 | POST | `/me/shop/products` | `{name (2–80), brand? (≤40), details? (≤600), category, unit? (≤24), price (₹1–5,00,000), mrp? (≥ price), stock? (0–1,00,000 or null = not tracked), inStock?, photos (1–6 own upload ids)}` | Seller item. 409 `no_shop` before opening a shop; 409 `too_many` past 2,000 products. 30 burst / 30 per min. |
 | PUT | `/me/shop/products/{id}` | same as POST | Replaces the product. Someone else's product is 404. |
 | POST | `/me/shop/products/{id}/stock` | `{inStock, stock?}` | Quick in/out-of-stock switch. |
 | DELETE | `/me/shop/products/{id}` | — | Removes it from the shop (`status = removed`; never hard-deleted). |
 | GET | `/bazaar?lat&lng` | — | `{radiusKm, wider, area, categories:[{id, count}], shops:[shop card + products], fresh:[product cards, newest 20]}`. Shops with no in-stock product are left out. 409 `no_location` without a point. |
-| GET | `/bazaar/search?q&cat&sort&page&lat&lng` | — | `{items:[product cards], shops:[shop cards whose name matches], more, page, radiusKm, wider}`. 40 per page, pages 0–50. After a page-0 answer with `wider: true`, send `wide=1` with later pages so they use 5 km too. `sort`: `relevance` (default), `price_low`, `price_high`, `nearest`, `new`. In-stock and open shops first. `q` ≤ 80 characters, 30 burst / 120 per min. |
+| GET | `/bazaar/search?q&cat&sort&page&lat&lng` | — | `{items:[product cards], shops:[shop cards whose name matches], more, page, radiusKm, wider}`. A shop code (`C-1001`, `c1001`, `C 1001`) finds that shop first and is not searched as a product (5 km only when no shop within 3 km has it); a bare number (`1001`) puts the shop with that number first and still searches products. 40 per page, pages 0–50. After a page-0 answer with `wider: true`, send `wide=1` with later pages so they use 5 km too. `sort`: `relevance` (default), `price_low`, `price_high`, `nearest`, `new`. In-stock and open shops first. `q` ≤ 80 characters, 30 burst / 120 per min. |
 | GET | `/shops/{id}` | — | `{shop (+ distanceM), products, mine}`; a hidden/closed shop or a paused owner is 404 (except to the owner). |
 | GET | `/products/{id}` | — | Product card + `details, mine` and `shop`. |
 
 Product card: `{id, name, brand, category, unit, price, mrp (only when above price), inStock, photo, photos, updatedAt, shop}`.
-Shop card: `{id, name, category, area, logo, isOpen, verified, distanceM}`. Photos are public uploads (`/v1/uploads/{id}`).
+Shop card: `{id, name, category, code, area, logo, isOpen, verified, distanceM}`. Photos are public uploads (`/v1/uploads/{id}`).
 No phone numbers or exact addresses of customers appear anywhere in the bazaar.
 
 **Search:** each query word must match as a prefix of the name, brand, category or details (`aash` → Aashirvaad), or
@@ -281,7 +281,7 @@ Customer side (403 `switch_to_customer` on the shop side):
 | GET | `/orders/{ND-…}` | — | Customer view. 404 for anyone else's order. |
 | POST | `/orders/{ND-…}/cancel` | `{reason?}` | Allowed while `placed`, or within 2 minutes of `accepted` (`canCancel`); 409 `too_late` after that, 409 `closed` when finished. Stock is restored; the seller is notified. |
 
-Customer view = order + `shop{id, name, logo, area, address}`, `address`, `landmark`, `otp` (4 digits, delivery orders
+Customer view = order + `shop{id, name, code, logo, area, address}`, `address`, `landmark`, `otp` (4 digits, delivery orders
 while open: "Share this code when your order arrives"), `payTo` (the shop's UPI id, for unpaid UPI orders), `canCancel`.
 
 Shop side (403 `switch_to_shop` elsewhere):

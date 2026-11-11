@@ -190,6 +190,8 @@ class ShopChip extends StatelessWidget {
               const SizedBox(height: 6),
               Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
               Text(bazaarCat(s.category).label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontSize: 12)),
+              if (s.code.isNotEmpty)
+                Text(s.code, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.sell, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: .4)),
               Text(
                 [if (s.distanceM != null) fmtDistance(s.distanceM!), if (!s.isOpen) 'Closed now'].join(' · '),
                 maxLines: 1,
@@ -200,6 +202,37 @@ class ShopChip extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The shop's NeighborDoor code, large, as the seller writes it on the board outside the shop.
+class ShopCodeBoard extends StatelessWidget {
+  const ShopCodeBoard({super.key, required this.code});
+  final String code;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: c.sell.withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.sell.withValues(alpha: .6), width: 1.5),
+      ),
+      child: Column(children: [
+        Text('YOUR NEIGHBORDOOR CODE', style: TextStyle(color: c.muted, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: .8)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(code, style: TextStyle(color: c.sell, fontSize: 30, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          'Write it on the board outside your shop. Riders find your shop by it, and customers can search it.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: c.muted, fontSize: 12.5),
+        ),
+      ]),
     );
   }
 }

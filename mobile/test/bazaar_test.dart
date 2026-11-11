@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -303,11 +304,43 @@ void main() {
       expect((ok()..stock = '12').toJson()['stock'], 12);
     });
 
+    test('shop types: same codes and order as the server and the website', () {
+      final server = RegExp(r'^\t"([A-Z]{1,2})":\s+"[a-z-]+",', multiLine: true)
+          .allMatches(File('../server/internal/app/shop_types.go').readAsStringSync())
+          .map((m) => m.group(1))
+          .toList();
+      expect(server, hasLength(20));
+      expect(shopTypes.map((t) => t.code).toList(), server);
+      final web = File('../web/index.html').readAsStringSync();
+      for (final t in shopTypes) {
+        expect(web.contains('["${t.code}", "${t.emoji}", "${t.label}"]'), isTrue, reason: 'web label for ${t.code}');
+      }
+      expect(shopTypeOf('C')!.label, 'Chemist (Medical store)');
+      expect(shopTypeOf('g'), isNull);
+      expect(shopTypeOf(null), isNull);
+      expect(shopCodeOf('G-1001'), 'G-1001');
+      for (final bad in ['g-1001', 'G1001', 'G-12', '<b>G-1001</b>', 42, null]) {
+        expect(shopCodeOf(bad), '', reason: '$bad');
+      }
+      expect(shopCodePreview(null, 0), 'The letters of your NeighborDoor code show your shop type.');
+      expect(shopCodePreview('H', 1042), 'Your NeighborDoor code: H-1042');
+      expect(shopCodePreview('AP', 0), 'Your NeighborDoor code will be AP-<number>. You get your number when you open.');
+      final card = ShopCard.parse({'id': 's_abc123', 'name': 'Apollo', 'category': 'pharmacy', 'code': 'C-1002'})!;
+      expect(card.code, 'C-1002');
+      final info = ShopInfo.parse({'id': 's_abc123', 'name': 'Apollo', 'type': 'C', 'number': 1002, 'code': 'C-1002'})!;
+      expect([info.type, info.number, info.code], ['C', 1002, 'C-1002']);
+      expect(ShopInfo.parse({'id': 's_abc123', 'name': 'Old', 'type': 'ZZ', 'code': 'x'})!.type, '');
+    });
+
     test('shop form: same rules as the server', () {
-      ShopDraft ok() => ShopDraft(name: 'Sharma Kirana', category: 'grocery', address: 'Main Market', lat: 28.4, lng: 77.3);
+      ShopDraft ok() => ShopDraft(name: 'Sharma Kirana', type: 'G', address: 'Main Market', lat: 28.4, lng: 77.3);
       expect(ok().check(), isNull);
+      expect(ok().toJson()['type'], 'G');
+      expect(ok().toJson().containsKey('category'), isFalse);
       expect((ok()..name = 'S').check(), 'Give your shop a name.');
-      expect((ok()..category = null).check(), 'Pick what your shop sells.');
+      for (final bad in [null, '', 'g', 'XY', 'grocery']) {
+        expect((ok()..type = bad).check(), 'Pick what kind of shop this is.', reason: '$bad');
+      }
       expect((ok()..lat = null).check(), "Set your shop's location on the map.");
       expect((ok()
             ..lat = 0

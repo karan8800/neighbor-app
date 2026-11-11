@@ -367,7 +367,9 @@ class _ShopCard extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
-                if (s.area.isNotEmpty) Text(s.area, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontSize: 13)),
+                if (s.code.isNotEmpty || s.area.isNotEmpty)
+                  Text([if (s.code.isNotEmpty) s.code, if (s.area.isNotEmpty) s.area].join(' · '),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontSize: 13)),
                 if (!order.isDelivery && s.address.isNotEmpty) Text('Pick up at: ${s.address}', style: const TextStyle(fontSize: 13)),
               ]),
             ),

@@ -147,10 +147,13 @@ class OrderLine {
   }
 }
 
-/// The shop on an order (`shop{id, name, logo, area, address}`; the address only for the customer).
+/// The shop on an order (`shop{id, name, logo, area, address, code}`; the address only for the customer).
 class OrderShop {
-  const OrderShop({required this.id, required this.name, this.logo = '', this.area = '', this.address = ''});
+  const OrderShop({required this.id, required this.name, this.logo = '', this.area = '', this.address = '', this.code = ''});
   final String id, name, logo, area, address;
+
+  /// The shop's NeighborDoor code ("G-1001"), or ''.
+  final String code;
 
   static OrderShop parse(Object? v) {
     final m = asMap(v);
@@ -160,6 +163,7 @@ class OrderShop {
       logo: okFileId(m['logo']) ? m['logo'] as String : '',
       area: asStr(m['area'], 80),
       address: asStr(m['address'], 200),
+      code: shopCodeOf(m['code']),
     );
   }
 }

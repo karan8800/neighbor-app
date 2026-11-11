@@ -952,6 +952,11 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .hub-shop-top .mid{min-width:0}
 .hub-shop-top h2{font-size:1.2rem;overflow-wrap:anywhere}
 .hub-about{font-size:.92rem;overflow-wrap:anywhere}
+.hub-code{border:2px dashed var(--sell);border-radius:12px;padding:10px 12px;text-align:center;background:color-mix(in srgb,var(--sell) 8%,var(--surface))}
+.hub-code small{display:block;font-size:.7rem;font-weight:700;letter-spacing:.08em;color:var(--muted)}
+.hub-code b{display:block;font-size:2rem;letter-spacing:.06em;color:var(--sell);line-height:1.2}
+.hub-code p{font-size:.82rem;margin-top:4px}
+.pill.shop-code{font-weight:700;letter-spacing:.04em;border:1px solid color-mix(in srgb,var(--sell) 45%,transparent);background:transparent;color:var(--sell)}
 .hub-dl{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0;font-size:.92rem}
 .hub-dl dt{color:var(--muted);font-weight:600}
 .hub-dl dd{margin:0;min-width:0;overflow-wrap:anywhere}
@@ -3252,6 +3257,19 @@ const SHOP_CATS = [
 const SHOP_CAT = Object.fromEntries(SHOP_CATS.map(c => [c.id, c]));
 const isShopCat = id => typeof id === "string" && Object.prototype.hasOwnProperty.call(SHOP_CAT, id);
 const shopCat = id => isShopCat(id) ? SHOP_CAT[id] : SHOP_CAT.other;
+// NeighborDoor shop types. The code letters and the shop's number make its code (G-1001), written on the board
+// outside the shop and on riders' bags. Same list and order as the server (shop_types.go) and the Android app.
+const SHOP_TYPES = [
+  ["G", "🛒", "Grocery & Kirana"], ["F", "🍎", "Fruits"], ["V", "🥦", "Vegetables (Sabzi)"], ["D", "🥛", "Dairy"], ["B", "🍞", "Bakery"],
+  ["SW", "🍬", "Sweets & Mithai"], ["M", "🍗", "Meat, Fish & Eggs"], ["C", "💊", "Chemist (Medical store)"], ["BT", "💄", "Beauty & Cosmetics"],
+  ["AP", "👕", "Apparel (Clothes)"], ["FW", "👟", "Footwear"], ["H", "🔧", "Hardware & Paint"], ["HK", "🍳", "Home & Kitchen"],
+  ["EL", "💡", "Electricals & Electronics"], ["MB", "📱", "Mobiles & Accessories"], ["ST", "✏️", "Stationery & Books"],
+  ["GT", "🎁", "Gifts & Toys"], ["PT", "🐾", "Pet Supplies"], ["R", "🍽️", "Restaurant & Food"], ["O", "🛍️", "Other"]
+].map(([code, e, label]) => ({ code, e, label }));
+const SHOP_TYPE = Object.fromEntries(SHOP_TYPES.map(t => [t.code, t]));
+const shopType = code => typeof code === "string" && Object.prototype.hasOwnProperty.call(SHOP_TYPE, code) ? SHOP_TYPE[code] : null;
+// The shop's code from the server ("G-1001"), checked before it is shown; "" otherwise.
+const shopCodeOf = s => s && typeof s.code === "string" && /^[A-Z]{1,2}-\d{4,7}$/.test(s.code) ? s.code : "";
 const BZ_SORTS = [["relevance", "Relevance"], ["price_low", "Price: low to high"], ["price_high", "Price: high to low"], ["nearest", "Nearest"], ["new", "Newest"]];
 // 850 → "850 m", 1234 → "1.2 km"; nothing for a missing or bad distance
 function fmtDist(m) {
@@ -3297,7 +3315,7 @@ function productFormError(d) {
 function shopFormError(d) {
   const t = v => typeof v === "string" ? v.trim() : "";
   if ([...t(d?.name)].length < 2) return "Give your shop a name.";
-  if (!isShopCat(d.category)) return "Pick what your shop sells.";
+  if (!shopType(d.type)) return "Pick what kind of shop this is.";
   const okPt = typeof d.lat === "number" && typeof d.lng === "number" && Number.isFinite(d.lat) && Number.isFinite(d.lng) &&
     Math.abs(d.lat) <= 90 && Math.abs(d.lng) <= 180 && !(d.lat === 0 && d.lng === 0);
   if (!okPt) return "Set your shop's location on the map.";
@@ -3597,7 +3615,8 @@ function bzCard(p, shopFor) {
 function bzShopCard(s) {
   if (!s || !okId(s.id)) return "";
   const d = fmtDist(s.distanceM);
-  return `<button class="bz-shop card" data-act="bz-shop" data-id="${esc(s.id)}">${bzLogo(s)}<b>${esc(s.name)}</b><small>${esc(shopCat(s.category).label)}</small>${d ? `<small class="num">${esc(d)}</small>` : ""}${s.isOpen === false ? `<span class="pill shut">Closed now</span>` : ""}</button>`;
+  const code = shopCodeOf(s);
+  return `<button class="bz-shop card" data-act="bz-shop" data-id="${esc(s.id)}">${bzLogo(s)}<b>${esc(s.name)}</b><small>${esc(shopCat(s.category).label)}</small>${code ? `<span class="pill shop-code num">${esc(code)}</span>` : ""}${d ? `<small class="num">${esc(d)}</small>` : ""}${s.isOpen === false ? `<span class="pill shut">Closed now</span>` : ""}</button>`;
 }
 function bazaarHTML() {
   return `<div id="bzRoot">
@@ -3676,7 +3695,7 @@ function drawBzResults() {
     : `<div class="empty"><b>Nothing here yet</b>No shop near you has listed this yet.</div>`;
   else body = `${BZ.searching ? `<p class="muted" role="status">Searching…</p>` : ""}${BZ.wider ? `<p class="muted bz-note">No shops within 3 km — showing up to 5 km.</p>` : ""}
     ${BZ.shops.length ? `<h2>Shops</h2><div class="bz-row">${BZ.shops.map(bzShopCard).join("")}</div>` : ""}
-    ${BZ.items.length ? `<h2>Products</h2><div class="mk-grid">${BZ.items.map(bzCard).join("")}</div>` : `<p class="muted">No products match. Try another spelling.</p>`}
+    ${BZ.items.length ? `<h2>Products</h2><div class="mk-grid">${BZ.items.map(bzCard).join("")}</div>` : ""}
     ${BZ.more ? `<button class="btn full ghost" style="margin-top:12px" data-act="bz-more" ${BZ.searching ? "disabled" : ""}>Load more</button>` : ""}`;
   el.innerHTML = bar + body;
 }
@@ -3749,7 +3768,7 @@ async function bzProductSheet(id) {
   const off = discountPct(p.price, p.mrp), out = p.inStock !== true, cat = shopCat(p.category);
   BZ.photos = photos;
   const gal = photos.length ? `<div class="mk-gal" id="bzGal">${photos.map((ph, i) => `<button type="button" data-act="bz-photo" data-i="${i}" aria-label="Open photo ${i + 1}"><img src="/v1/uploads/${esc(ph)}" alt="${esc(p.name)}, photo ${i + 1}" ${i ? 'loading="lazy"' : ""}></button>`).join("")}</div>${photos.length > 1 ? `<div class="gal-dots" id="bzDots">${photos.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}</div>` : ""}` : "";
-  const shopLine = s ? [shopCat(s.category).label, str(s.area, 80), fmtDist(s.distanceM), s.isOpen === false ? "Closed now" : ""].filter(Boolean).join(" · ") : "";
+  const shopLine = s ? [shopCodeOf(s), shopCat(s.category).label, str(s.area, 80), fmtDist(s.distanceM), s.isOpen === false ? "Closed now" : ""].filter(Boolean).join(" · ") : "";
   showSheet(`<div class="sh-head" style="--k:var(--sell)"><div class="mid"><h3>${esc(p.name)}</h3><p>${cat.e} ${esc(cat.label)}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body" id="bzSheet" data-t="${tok}" style="--k:var(--sell)">
       ${gal}
@@ -3774,7 +3793,7 @@ async function bzShopSheet(id) {
   BZ.shop = { s, items: bzArr(r.products) }; BZ.shopCat = "";
   showSheet(`<div class="sh-head" style="--k:var(--sell)">${bzLogo(s)}<div class="mid"><h3>${esc(s.name)}</h3><p>${cat.e} ${esc(cat.label)}${s.area ? " · " + esc(s.area) : ""}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body" id="bzSheet" data-t="${tok}" style="--k:var(--sell)">
-      <div class="meta"><span class="pill ${s.isOpen ? "ok" : "shut"}">${s.isOpen ? "Open now" : "Closed now"}</span>${dist ? `<span class="pill num">${esc(dist)} away</span>` : ""}${s.hours ? `<span class="pill">🕘 ${esc(s.hours)}</span>` : ""}</div>
+      <div class="meta">${shopCodeOf(s) ? `<span class="pill shop-code num" title="NeighborDoor shop code">${esc(shopCodeOf(s))}</span>` : ""}<span class="pill ${s.isOpen ? "ok" : "shut"}">${s.isOpen ? "Open now" : "Closed now"}</span>${dist ? `<span class="pill num">${esc(dist)} away</span>` : ""}${s.hours ? `<span class="pill">🕘 ${esc(s.hours)}</span>` : ""}</div>
       ${s.about ? `<p class="mk-desc">${esc(s.about)}</p>` : ""}
       ${r.mine === true ? `<button class="btn full ghost" data-act="my-shop">Manage it in your seller account</button>` : ""}
       <div class="chips" id="bzShopCats" role="group" aria-label="Category"></div>
@@ -4213,7 +4232,7 @@ function drawOrderSheet(o) {
       ${delivery ? `<div class="ord-addr"><b>Delivering to</b><p>${esc(str(o.address, 200))}</p>${o.landmark ? `<small>${esc(str(o.landmark, 80))}</small>` : ""}</div>`
         : `<div class="ord-addr"><b>Pick up from ${esc(str(shop.name, 60))}</b><p>${esc(str(shop.address, 200) || str(shop.area, 80) || "Address on the shop page")}</p></div>`}
       ${o.note ? `<div class="ord-addr"><b>Your note</b><p>${esc(str(o.note, 200))}</p></div>` : ""}
-      ${okId(shop.id) ? `<button class="mk-seller" data-act="bz-shop" data-id="${esc(shop.id)}">${bzLogo(shop)}<span><b>${esc(str(shop.name, 60))}</b><small>${esc(str(shop.area, 80))}</small><small>Open the shop →</small></span></button>` : ""}
+      ${okId(shop.id) ? `<button class="mk-seller" data-act="bz-shop" data-id="${esc(shop.id)}">${bzLogo(shop)}<span><b>${esc(str(shop.name, 60))}</b><small>${esc([shopCodeOf(shop), str(shop.area, 80)].filter(Boolean).join(" · "))}</small><small>Open the shop →</small></span></button>` : ""}
       <div id="ordCancel">${o.canCancel === true ? `<button class="btn full ghost" data-act="ord-cancel-ask" data-id="${esc(o.id)}">Cancel order</button>` : ""}</div>
       <button class="btn full ghost" data-act="orders">All my orders</button>
     </div>`);
@@ -4546,10 +4565,11 @@ function hubProductsHTML() {
     <div class="list" id="msList"></div>`;
 }
 function hubShopHTML() {
-  const sh = MY.shop, cat = shopCat(sh.category), n = MY.items.length, live = MY.items.filter(p => p.status === "active" && p.inStock === true).length;
-  const verified = sh.verification === "verified";
+  const sh = MY.shop, cat = shopType(sh.type) || shopCat(sh.category), n = MY.items.length, live = MY.items.filter(p => p.status === "active" && p.inStock === true).length;
+  const verified = sh.verification === "verified", code = shopCodeOf(sh);
   return `<div class="card hub-shop">
       <div class="hub-shop-top">${bzLogo(sh)}<div class="mid"><h2>${esc(sh.name)}</h2><p class="muted">${cat.e} ${esc(cat.label)}</p></div></div>
+      ${code ? `<div class="hub-code"><small>YOUR NEIGHBORDOOR CODE</small><b class="num">${esc(code)}</b><p class="muted">Write it on the board outside your shop. Riders find your shop by it, and customers can search it.</p></div>` : ""}
       ${sh.about ? `<p class="hub-about">${esc(sh.about)}</p>` : ""}
       <dl class="hub-dl"><dt>Address</dt><dd>${esc(sh.address || "Not set")}${sh.area ? `<small class="muted">${esc(sh.area)}</small>` : ""}</dd>
         <dt>Hours</dt><dd>${esc(sh.hours || "Not set")}</dd>
@@ -4645,13 +4665,14 @@ function prodRemove(btn) {
 // Open or edit the shop. Choosing on the map leaves this sheet, so the draft (st) is kept and the form reopens.
 function shopFormSheet(draft) {
   const s = MY.shop;
-  const st = draft || { edit: !!s, name: s?.name || "", category: s?.category || "", about: s?.about || "", address: s?.address || "", hours: s?.hours || "",
+  const st = draft || { edit: !!s, name: s?.name || "", type: shopType(s?.type) ? s.type : "", about: s?.about || "", address: s?.address || "", hours: s?.hours || "",
     area: s?.area || "", lat: s ? s.lat : null, lng: s ? s.lng : null, logo: s?.logo || "", logoUrl: "", logoBusy: false, logoSeq: 0, isOpen: s ? s.isOpen !== false : true, done: false };
   let away = false, sel = 0;
   showSheet(`<div class="sh-head" style="--k:var(--sell)"><div class="mid"><h3>${st.edit ? "Edit shop" : "Open your shop"}</h3><p>Customers within 3 km can find your shop.</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <form class="sh-body" id="shopForm" style="--k:var(--sell)" novalidate>
       <label class="field"><span>SHOP NAME</span><input id="sfName" maxlength="60" value="${esc(st.name)}" placeholder="e.g. Sharma General Store"></label>
-      <label class="field"><span>WHAT DO YOU SELL</span><select id="sfCat"><option value="">Choose</option>${SHOP_CATS.map(c => `<option value="${c.id}" ${st.category === c.id ? "selected" : ""}>${c.e} ${esc(c.label)}</option>`).join("")}</select></label>
+      <label class="field"><span>SHOP TYPE</span><select id="sfType"><option value="">Choose</option>${SHOP_TYPES.map(t => `<option value="${t.code}" ${st.type === t.code ? "selected" : ""}>${t.e} ${t.code} · ${esc(t.label)}</option>`).join("")}</select>
+        <small class="muted" id="sfCode" aria-live="polite"></small></label>
       <label class="field"><span>ABOUT (OPTIONAL)</span><textarea id="sfAbout" maxlength="300" rows="3" placeholder="Home delivery, brands you keep, anything special…">${esc(st.about)}</textarea></label>
       <label class="field"><span>SHOP ADDRESS</span><input id="sfAddr" maxlength="200" value="${esc(st.address)}" placeholder="Shop 4, Main Market, Sector 15"></label>
       <div class="field"><span id="sfLocLbl">SHOP LOCATION</span>
@@ -4672,7 +4693,7 @@ function shopFormSheet(draft) {
       if (!hubOn() && !st.edit) { HUB.nextTab = "products"; switchSide("shop", null, "Your shop is open! Now add your products."); return; }
       if (hubOn()) { if (!st.edit) HUB.tab = "products"; hubPaint(true); hubLoad(); }
     });
-  const readForm = () => { if (!$("#shopForm")) return; st.name = $("#sfName").value; st.category = $("#sfCat").value; st.about = $("#sfAbout").value; st.address = $("#sfAddr").value; st.hours = $("#sfHours").value; st.isOpen = $("#sfOpen").checked; };
+  const readForm = () => { if (!$("#shopForm")) return; st.name = $("#sfName").value; st.type = $("#sfType").value; st.about = $("#sfAbout").value; st.address = $("#sfAddr").value; st.hours = $("#sfHours").value; st.isOpen = $("#sfOpen").checked; };
   const showLoc = () => { const el = $("#sfLocSt"); if (!el) return;
     el.innerHTML = okLat(st.lat) && okLng(st.lng) ? `<span>📍 <b>${esc(st.area || "Location set")}</b>${haveLoc() ? ` · ${fmtKm(km(S.me.lat, S.me.lng, st.lat, st.lng))} from your area` : ""}</span>` : `<span>Not set yet</span>`; };
   const setLoc = (lat, lng, label, full) => {
@@ -4684,7 +4705,11 @@ function shopFormSheet(draft) {
     const src = st.logoUrl || (okUpload(st.logo) ? "/v1/uploads/" + st.logo : "");
     el.innerHTML = src || st.logoBusy ? `<div class="th">${src ? `<img src="${esc(src)}" alt="">` : ""}${st.logoBusy ? "<span>Uploading…</span>" : ""}<button type="button" data-rm-logo aria-label="Remove logo">×</button></div>` : "";
     $("#sfLogoBtn").hidden = !!(src || st.logoBusy); };
-  showLoc(); drawLogo();
+  // the shop's NeighborDoor code: letters from the type, the number given when the shop opens (it never changes)
+  const showCode = () => { const el = $("#sfCode"); if (!el) return; const t = shopType($("#sfType").value), no = Number.isInteger(s?.number) ? s.number : 0;
+    el.textContent = !t ? "The letters of your NeighborDoor code show your shop type." : no ? `Your NeighborDoor code: ${t.code}-${no}` : `Your NeighborDoor code will be ${t.code}-<number>. You get your number when you open.`; };
+  $("#sfType").addEventListener("change", showCode);
+  showLoc(); drawLogo(); showCode();
   $("#sfGps").addEventListener("click", e => busy(e.currentTarget, async () => {
     const my = ++sel;
     try {
@@ -4730,7 +4755,7 @@ function shopFormSheet(draft) {
   $("#shopForm").addEventListener("submit", e => {
     e.preventDefault(); readForm();
     if (st.logoBusy) return toast("Wait a moment, the logo is still uploading.");
-    const body = { name: str(st.name, 60), category: st.category, about: str(st.about, 300), address: str(st.address, 200), area: str(st.area, 80), hours: str(st.hours, 60),
+    const body = { name: str(st.name, 60), type: st.type, about: str(st.about, 300), address: str(st.address, 200), area: str(st.area, 80), hours: str(st.hours, 60),
       logo: okUpload(st.logo) ? st.logo : "", lat: st.lat, lng: st.lng, isOpen: st.isOpen };
     const bad = shopFormError(body); if (bad) return toast(bad);
     busy($("#shopForm button[type=submit]"), async () => {

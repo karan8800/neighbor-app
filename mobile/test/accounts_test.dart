@@ -74,6 +74,9 @@ class _FakeShop extends BazaarClient {
     'id': 's_1',
     'name': 'Sharma Kirana',
     'category': 'grocery',
+    'type': 'G',
+    'number': 1001,
+    'code': 'G-1001',
     'area': 'Sector 15',
     'address': 'Shop 4, Main Market',
     'hours': '9 am – 9 pm',
@@ -338,6 +341,8 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.text('Not verified yet'), findsOneWidget);
+      expect(find.text('G-1001'), findsOneWidget);
+      expect(find.text('YOUR NEIGHBORDOOR CODE'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pump();
       expect(find.text('No orders yet'), findsOneWidget);
@@ -403,6 +408,7 @@ void main() {
         expect(shop.saved.single.isOpen, isFalse);
         expect(shop.saved.single.name, 'Sharma Kirana');
         expect(shop.saved.single.address, 'Shop 4, Main Market');
+        expect(shop.saved.single.type, 'G');
         expect(find.text('Closed'), findsOneWidget);
 
         await tester.tap(find.text('Products'));
@@ -418,8 +424,12 @@ void main() {
         await tester.pump();
         expect(find.text('Edit shop'), findsOneWidget);
         expect(find.text('Not verified yet'), findsOneWidget);
+        expect(find.text('G-1001'), findsOneWidget);
+        // the code board pushes the rest below the fold on a small phone: scroll like a person would
+        final note = find.text('Customers see your shop when they are within 3 km.');
+        await tester.scrollUntilVisible(note, 200, scrollable: find.byType(Scrollable).last);
         expect(find.text('2 products'), findsOneWidget);
-        expect(find.text('Customers see your shop when they are within 3 km.'), findsOneWidget);
+        expect(note, findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pump(const Duration(seconds: 8));
       }
