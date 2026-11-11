@@ -16,7 +16,7 @@ function logic() {
 test('admin navigation follows explicit server permissions, never role names alone', () => {
   const c = logic();
   assert.deepEqual(Array.from(c.adminTabs({ role: 'owner', permissions: [] })), ['dashboard']);
-  assert.deepEqual(Array.from(c.adminTabs({ permissions: ['view_users', 'view_orders'] })), ['dashboard', 'customers', 'orders']);
+  assert.deepEqual(Array.from(c.adminTabs({ permissions: ['view_users', 'view_orders'] })), ['dashboard', 'customers', 'orders', 'stores']);
   assert.deepEqual(Array.from(c.adminTabs({ permissions: ['view_finance', 'view_audit'] })), ['dashboard', 'payments', 'activity']);
 });
 test('paging and filters remain server queries, search resets to the first page', () => {
@@ -63,4 +63,22 @@ test('staff keep individual display names instead of being renamed to the busine
     people: new Map([['u_support', { nick: 'Support Person' }]]) } });
   vm.runInContext(html.slice(html.indexOf('function nameOf('), html.indexOf('const reservedName')), c);
   assert.equal(c.nameOf('u_owner'), 'Karan'); assert.equal(c.nameOf('u_support'), 'Support Person');
+});
+test('stores: same checks and words as the server, actions follow permission and status', () => {
+  const c = logic();
+  const ok = { name: 'HSR 27th Main', lat: 12.91, lng: 77.64, serveKm: 3 };
+  assert.equal(c.storeFormError(ok), '');
+  assert.equal(c.storeFormError({ ...ok, name: ' X ' }), 'Give the store a name, like the market or street.');
+  assert.equal(c.storeFormError({ ...ok, name: '​​' }), 'Give the store a name, like the market or street.');
+  assert.equal(c.storeFormError({ ...ok, name: '-- ..' }), 'Give the store a name, like the market or street.');
+  assert.equal(c.storeFormError({ ...ok, name: 'सेक्टर 15' }), '');
+  assert.equal(c.storeFormError({ ...ok, lat: 0, lng: 0 }), "Set the store's centre on the map.");
+  assert.equal(c.storeFormError({ ...ok, lat: null }), "Set the store's centre on the map.");
+  for (const km of [0.5, 5.5, NaN, '3']) assert.equal(c.storeFormError({ ...ok, serveKm: km }), 'Delivery distance must be between 1 and 5 km.');
+  assert.deepEqual(Array.from(c.STORE_SERVE_KM), [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]);
+  assert.equal(c.storeCodeOk('SP12'), true);
+  for (const bad of ['sp1', 'SP', 'SP0', 'SP1234567', '<b>', null]) assert.equal(c.storeCodeOk(bad), false);
+  assert.deepEqual(Array.from(c.storeActions({ status: 'active' }, true)), ['edit', 'pause']);
+  assert.deepEqual(Array.from(c.storeActions({ status: 'paused' }, true)), ['edit', 'activate']);
+  assert.deepEqual(Array.from(c.storeActions({ status: 'active' }, false)), []);
 });

@@ -152,6 +152,18 @@ func (a *App) putMyShop(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	defer tx.Rollback()
+	// A shop in a NeighborDoor store keeps its code (written on the rider's bags) and stays within 1 km of the
+	// store's centre. The shop row is locked first; the store is only read, so this never waits on a store change
+	// in the other lock order (store, then shops).
+	var oldType string
+	var storeID sql.NullInt64
+	err = tx.QueryRowContext(ctx, `SELECT shop_type, store_id FROM shops WHERE owner_id = $1 FOR NO KEY UPDATE`, me.ID).Scan(&oldType, &storeID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if storeID.Valid && setType && typ != oldType {
+		return conflict("store_type", "Your shop is part of a NeighborDoor store, and riders know it by its code. Ask NeighborDoor support to change your shop type.")
+	}
 	// shop_no comes from its sequence on the first save and is never written again. An edit is a plain
 	// UPDATE: an upsert would draw (and waste) a sequence number on every save, leaving gaps between shops.
 	update := func() (int64, error) {
@@ -183,6 +195,17 @@ func (a *App) putMyShop(w http.ResponseWriter, r *http.Request) error {
 		}
 		if err != nil {
 			return err
+		}
+	}
+	if storeID.Valid {
+		var storeNo int64
+		var dist float64
+		if err := tx.QueryRowContext(ctx, `SELECT st.number, ST_Distance(s.loc, st.loc) FROM shops s JOIN stores st ON st.id = s.store_id
+			WHERE s.owner_id = $1`, me.ID).Scan(&storeNo, &dist); err != nil {
+			return err
+		}
+		if dist > storeShopMaxM {
+			return conflict("store_far", fmt.Sprintf("Your shop is part of NeighborDoor store %s, and that spot is %s from it. Ask NeighborDoor support before you move your shop.", storeCode(storeNo), kmText(dist)))
 		}
 	}
 	if in.Logo != "" {

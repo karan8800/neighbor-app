@@ -4,12 +4,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
-	"strings"
 	"unicode/utf8"
 )
 
 func adminReason(raw string) (string, error) {
-	reason := strings.TrimSpace(raw)
+	// control characters (a NUL can't be stored in the audit's JSON) become spaces
+	reason := clean(raw, 400)
 	if n := utf8.RuneCountInString(reason); n < 3 || n > 300 {
 		return "", badRequest("Add a reason between 3 and 300 characters.")
 	}

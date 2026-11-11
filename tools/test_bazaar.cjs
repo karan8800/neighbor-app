@@ -11,7 +11,7 @@ function helpers() {
   const end = html.indexOf('// ---------- end bazaar helpers ----------', start);
   assert.ok(start >= 0 && end > start, 'bazaar helpers are a separately testable block');
   const ctx = vm.createContext({});
-  vm.runInContext(html.slice(start, end) + ';this.out={SHOP_CATS,SHOP_TYPES,shopType,shopCodeOf,shopCat,isShopCat,fmtDist,discountPct,addRecentSearch,productFormError,shopFormError,bzSearchPath};', ctx);
+  vm.runInContext(html.slice(start, end) + ';this.out={SHOP_CATS,SHOP_TYPES,shopType,shopCodeOf,shopCodeInput,shopCat,isShopCat,fmtDist,discountPct,addRecentSearch,productFormError,shopFormError,bzSearchPath};', ctx);
   return ctx.out;
 }
 const SERVER_CATS = ['grocery', 'fruits-veg', 'dairy-bakery', 'snacks-drinks', 'meat-fish', 'pharmacy', 'personal-care', 'home-kitchen',
@@ -136,4 +136,11 @@ test('search URL carries only known values, encoded', () => {
   assert.equal(bzSearchPath({ q: 'milk', cat: 'evil&x=1', sort: 'drop', page: -1 }), '/bazaar/search?q=milk');
   assert.equal(bzSearchPath({ q: 'milk', sort: 'relevance', page: 0 }), '/bazaar/search?q=milk');
   assert.equal(bzSearchPath({ q: '😀'.repeat(100) }), '/bazaar/search?q=' + encodeURIComponent('😀'.repeat(80)));
+});
+test('a shop code typed by staff is read in any spelling, only for known shop types', () => {
+  const { shopCodeInput } = helpers();
+  for (const [raw, want] of [['g-1001', 'G-1001'], [' ap 1002 ', 'AP-1002'], ['C1003', 'C-1003'], ['sw - 1004', 'SW-1004'],
+    ['XY-1001', ''], ['1001', ''], ['Ramesh', ''], ['G-12', ''], ['', ''], [null, ''], [42, '']]) {
+    assert.equal(shopCodeInput(raw), want, String(raw));
+  }
 });
