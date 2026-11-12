@@ -162,7 +162,13 @@ func (a *App) getMyCaptain(w http.ResponseWriter, r *http.Request) error {
 		return conflict("not_registered", "Your application is still being checked.")
 	}
 	out := c.json()
-	out["today"] = map[string]any{"drops": 0, "earned": 0} // filled in by PR 2 (delivery jobs)
+	var drops, earned int
+	if err := a.db.QueryRowContext(ctx, `SELECT count(*), COALESCE(sum(payout), 0) FROM delivery_jobs
+		WHERE captain_id = $1 AND status = 'delivered' AND delivered_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata'`,
+		me.ID).Scan(&drops, &earned); err != nil {
+		return err
+	}
+	out["today"] = map[string]any{"drops": drops, "earned": earned}
 	return ok(w, out)
 }
 
@@ -207,6 +213,11 @@ func (a *App) setCaptainOnline(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	} else {
+		if ref, err := activeJobOrder(ctx, tx, me.ID); err != nil {
+			return err
+		} else if ref != "" {
+			return conflict("has_job", "Finish delivery "+ref+" before you go offline.")
+		}
 		// offline: forget the location too; it has no use and should not linger
 		if _, err := tx.ExecContext(ctx, `UPDATE captains SET online = false, loc = NULL, loc_at = NULL, updated_at = now() WHERE user_id = $1`, me.ID); err != nil {
 			return err
@@ -321,6 +332,9 @@ func (a *App) adminCaptainAction(w http.ResponseWriter, r *http.Request) error {
 	case "suspend":
 		if c.Status != "approved" {
 			return conflict("wrong_step", "Only an approved captain can be suspended.")
+		}
+		if err = a.releaseCaptainJob(ctx, tx, uid); err != nil {
+			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE captains SET status = 'suspended', online = false, loc = NULL, loc_at = NULL, updated_at = now() WHERE user_id = $1`, uid)
 	case "reinstate":

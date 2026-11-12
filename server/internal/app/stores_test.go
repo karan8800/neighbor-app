@@ -269,7 +269,7 @@ func TestStoresMigrationKeepsExistingShops(t *testing.T) {
 	seller := client("seller")
 	seller.login("+919876567301", 12.9121, 77.6446, "Asha")
 	shop := openShop(t, seller, "Asha Kirana", 12.9121, 77.6446)
-	if _, err := testApp.db.Exec(`
+	if _, err := testApp.db.Exec(undoStoreOrders + `
 		ALTER TABLE shops DROP COLUMN store_id;
 		DROP TABLE stores;
 		DELETE FROM schema_migrations WHERE version = '0025_store_groups'`); err != nil {

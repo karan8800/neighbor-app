@@ -63,6 +63,9 @@ func (a *App) sweeper(ctx context.Context) {
 		if err := a.closeOldRides(ctx); err != nil && ctx.Err() == nil {
 			slog.Warn("ride sweep failed", "err", err)
 		}
+		if err := a.reofferJobs(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("job re-offer failed", "err", err)
+		}
 		if time.Since(lastPurge) > time.Hour {
 			lastPurge = time.Now()
 			if _, err := a.db.ExecContext(ctx, `WITH s AS (DELETE FROM sessions WHERE expires_at < now() OR revoked_at < now() - interval '7 days') DELETE FROM login_tickets WHERE expires_at < now()`); err != nil && ctx.Err() == nil {

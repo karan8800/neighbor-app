@@ -242,7 +242,7 @@ func TestCatalogMigrationKeepsExistingProducts(t *testing.T) {
 	seller.login("+919876568021", 12.9121, 77.6446, "Asha")
 	shop := openShop(t, seller, "Asha Kirana", 12.9121, 77.6446)
 	own := addProduct(t, seller, map[string]any{"name": "Homemade Pickle", "price": 120}) // the seller item itself
-	if _, err := testApp.db.Exec(`
+	if _, err := testApp.db.Exec(undoStoreOrders + `
 		ALTER TABLE order_items DROP CONSTRAINT order_items_shop_price_check, DROP COLUMN shop_price;
 		ALTER TABLE orders DROP CONSTRAINT orders_catalog_margin_check, DROP COLUMN catalog_margin;
 		DROP INDEX products_catalog_idx; DROP INDEX products_shop_catalog_key;
