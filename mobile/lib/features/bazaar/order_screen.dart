@@ -7,6 +7,8 @@ import '../../core/format.dart';
 import '../../core/store.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import '../store/store_models.dart';
+import '../store/store_order_screen.dart';
 import 'bazaar_api.dart';
 import 'bazaar_widgets.dart';
 import 'cart_screen.dart';
@@ -81,10 +83,27 @@ class _OrderScreenState extends State<OrderScreen> {
       });
     } on ApiException catch (e) {
       if (!mounted || my != _seq) return;
+      // an order number from a notification can be a NeighborDoor store order
+      if (_o == null && e.code == 'not_found' && await _openStoreOrder(my)) return;
+      if (!mounted || my != _seq) return;
       setState(() {
         _loading = false;
         if (_o == null) _error = e.message;
       });
+    }
+  }
+
+  /// Shows [widget.id] as a store order instead, when it is one. True when it did.
+  Future<bool> _openStoreOrder(int my) async {
+    try {
+      final so = await _client.storeOrder(widget.id);
+      if (!mounted || my != _seq) return true;
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(builder: (_) => StoreOrderScreen(id: so.id, order: so, client: widget.client, store: widget.store)),
+      );
+      return true;
+    } on ApiException {
+      return false;
     }
   }
 
@@ -473,7 +492,38 @@ Future<String?> askReason(BuildContext context, {required String title, required
 
 // ---------------------------------------------------------------- my orders
 
-/// "My orders": every order I placed, newest first (GET /orders), kept live.
+/// One row of "My orders": a shop order or a NeighborDoor store order.
+class MyOrderEntry {
+  const MyOrderEntry.shop(Order this.shop) : store = null;
+  const MyOrderEntry.store(StoreOrder this.store) : shop = null;
+  final Order? shop;
+  final StoreOrder? store;
+
+  String get id => shop?.id ?? store!.id;
+  int get createdAt => shop?.createdAt ?? store!.createdAt;
+  bool get open => shop?.open ?? store!.open;
+}
+
+/// GET /orders and GET /store/orders together, newest first. A store-orders failure (an older
+/// server) leaves just the shop orders.
+Future<List<MyOrderEntry>> loadMyOrderEntries(BazaarClient client) async {
+  final stores = client.storeOrders().onError<ApiException>((_, _) => const <StoreOrder>[]);
+  final shops = await client.myOrders();
+  final list = [for (final o in shops) MyOrderEntry.shop(o), for (final o in await stores) MyOrderEntry.store(o)];
+  final seen = <String>{};
+  list.retainWhere((e) => seen.add(e.id));
+  list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  return list;
+}
+
+/// Opens a row of "My orders" on its own screen.
+Future<void> openOrderEntry(BuildContext context, MyOrderEntry e, {BazaarClient? client}) {
+  final s = e.store;
+  if (s != null) return openStoreOrder(context, s.id, order: s, client: client);
+  return openOrder(context, e.id, order: e.shop, client: client);
+}
+
+/// "My orders": every order I placed, newest first (GET /orders and GET /store/orders), kept live.
 class MyOrdersScreen extends StatefulWidget {
   const MyOrdersScreen({super.key, this.client, this.store});
   final BazaarClient? client;
@@ -485,7 +535,7 @@ class MyOrdersScreen extends StatefulWidget {
 class _MyOrdersScreenState extends State<MyOrdersScreen> {
   BazaarClient get _client => widget.client ?? BazaarClient.instance;
   AppStore get _store => widget.store ?? AppStore.instance;
-  List<Order>? _orders;
+  List<MyOrderEntry>? _orders;
   String _error = '';
   int _seq = 0;
   StreamSubscription<String>? _sub;
@@ -506,7 +556,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
   Future<void> _load() async {
     final my = ++_seq;
     try {
-      final l = await _client.myOrders();
+      final l = await loadMyOrderEntries(_client);
       if (!mounted || my != _seq) return;
       setState(() {
         _orders = l;
@@ -538,8 +588,11 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                   if (list.isEmpty)
                     const EmptyState(icon: Icons.receipt_long_outlined, title: 'No orders yet', body: 'Orders you place from shops near you will show up here.')
                   else
-                    for (final o in list) ...[
-                      OrderRow(order: o, onTap: () => openOrder(context, o.id, order: o, client: widget.client)),
+                    for (final e in list) ...[
+                      if (e.store != null)
+                        StoreOrderRow(order: e.store!, onTap: () => openOrderEntry(context, e, client: widget.client))
+                      else
+                        OrderRow(order: e.shop!, onTap: () => openOrderEntry(context, e, client: widget.client)),
                       gap8,
                     ],
                 ],

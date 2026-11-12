@@ -11,6 +11,7 @@ import '../bazaar/bazaar_api.dart';
 import '../bazaar/bazaar_models.dart';
 import '../bazaar/bazaar_widgets.dart';
 import '../bazaar/my_shop.dart';
+import '../store/store_bags.dart';
 import 'accounts.dart';
 import 'hub_orders.dart';
 
@@ -37,13 +38,23 @@ class _SellerHubState extends State<SellerHub> {
   void initState() {
     super.initState();
     hubOpenOrder.addListener(_openPending);
+    hubOpenBags.addListener(_openBags);
     unawaited(_load());
   }
 
   @override
   void dispose() {
     hubOpenOrder.removeListener(_openPending);
+    hubOpenBags.removeListener(_openBags);
     super.dispose();
+  }
+
+  /// A tapped "New NeighborDoor order to pack" notification opens the Bags tab.
+  void _openBags() {
+    if (!hubOpenBags.value || !mounted || _shop == null) return;
+    hubOpenBags.value = false;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    setState(() => _tab = 1);
   }
 
   /// Opens the order a tapped notification asked for, once the shop is known.
@@ -72,6 +83,7 @@ class _SellerHubState extends State<SellerHub> {
         _error = '';
       });
       if (hubOpenOrder.value != null) _openPending();
+      if (hubOpenBags.value) _openBags();
     } on ApiException catch (e) {
       if (!mounted || my != _seq) return;
       setState(() {
@@ -83,7 +95,7 @@ class _SellerHubState extends State<SellerHub> {
 
   void _go(int i) {
     setState(() => _tab = i);
-    if (i == 2) unawaited(_load()); // counts change as products are added
+    if (i == 3) unawaited(_load()); // counts change as products are added
   }
 
   Future<void> _editShop() async {
@@ -248,18 +260,40 @@ class _SellerHubState extends State<SellerHub> {
             : NavigationBar(
                 selectedIndex: _tab,
                 onDestinationSelected: _go,
-                destinations: const [
-                  NavigationDestination(
+                destinations: [
+                  const NavigationDestination(
                     icon: Icon(Icons.receipt_long_outlined),
                     selectedIcon: Icon(Icons.receipt_long_rounded),
                     label: 'Orders',
                   ),
                   NavigationDestination(
+                    icon: ValueListenableBuilder<int>(
+                      valueListenable: hubBagsToPack,
+                      builder: (_, n, child) => Badge(
+                        isLabelVisible: n > 0,
+                        label: Text('$n'),
+                        child: child,
+                      ),
+                      child: const Icon(Icons.shopping_bag_outlined),
+                    ),
+                    selectedIcon: ValueListenableBuilder<int>(
+                      valueListenable: hubBagsToPack,
+                      builder: (_, n, child) => Badge(
+                        isLabelVisible: n > 0,
+                        label: Text('$n'),
+                        child: child,
+                      ),
+                      child: const Icon(Icons.shopping_bag_rounded),
+                    ),
+                    label: 'Bags',
+                    tooltip: 'Bags to pack for NeighborDoor',
+                  ),
+                  const NavigationDestination(
                     icon: Icon(Icons.inventory_2_outlined),
                     selectedIcon: Icon(Icons.inventory_2_rounded),
                     label: 'Products',
                   ),
-                  NavigationDestination(
+                  const NavigationDestination(
                     icon: Icon(Icons.storefront_outlined),
                     selectedIcon: Icon(Icons.storefront_rounded),
                     label: 'Shop',
@@ -310,6 +344,7 @@ class _SellerHubState extends State<SellerHub> {
       index: _tab,
       children: [
         HubOrdersTab(client: widget.client),
+        HubBagsTab(client: widget.client),
         MyShopScreen(client: widget.client, inHub: true),
         HubShopTab(shop: s, onEdit: _editShop, onRefresh: _load),
       ],

@@ -10,19 +10,22 @@ import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import '../accounts/account_switcher.dart';
 import '../maps/nearby_sheet.dart';
+import '../store/store_cart.dart';
+import '../store/store_home.dart';
+import '../store/store_models.dart';
+import '../store/store_order_screen.dart';
 import 'bazaar_api.dart';
 import 'bazaar_models.dart';
 import 'bazaar_search.dart';
 import 'bazaar_widgets.dart';
 import 'cart.dart';
 import 'cart_widgets.dart';
-import 'order_models.dart';
 import 'order_screen.dart';
 
 /// The bazaar home (GET /bazaar): search, categories, shops near you and fresh products, then
 /// the neighbor sections. Shown on the Home tab when the server's shopHome flag is on.
 class BazaarHome extends StatefulWidget {
-  const BazaarHome({super.key, this.top = const [], required this.onNeighborRequests, this.client, this.store, this.cart});
+  const BazaarHome({super.key, this.top = const [], required this.onNeighborRequests, this.client, this.store, this.cart, this.storeCart});
 
   /// Boxes that must stay on Home (admin notice, app fee, confirmations).
   final List<Widget> top;
@@ -31,6 +34,9 @@ class BazaarHome extends StatefulWidget {
 
   /// The cart (the app's one by default; tests pass their own).
   final Cart? cart;
+
+  /// The NeighborDoor store cart (the app's one by default).
+  final StoreCart? storeCart;
 
   /// Watched for area changes (reloads the bazaar); the app's store by default.
   final AppStore? store;
@@ -48,8 +54,14 @@ class _BazaarHomeState extends State<BazaarHome> {
   int _seq = 0;
   String _place = '';
 
+  /// The NeighborDoor store near the customer (GET /store); null where none covers them, and then
+  /// the bazaar home stays as it is.
+  StoreHomeData? _sh;
+  final List<StoreItem> _stItems = [];
+  int _stSeq = 0;
+
   /// My orders that are still going (the "Your orders" strip); refetched on every order event.
-  List<Order> _open = const [];
+  List<MyOrderEntry> _open = const [];
   int _ordersSeq = 0;
   StreamSubscription<String>? _ordersSub;
 
@@ -60,6 +72,7 @@ class _BazaarHomeState extends State<BazaarHome> {
     _store.addListener(_onStore);
     _ordersSub = _store.ordersChanged.listen((_) => unawaited(_loadOrders()));
     unawaited(_load());
+    unawaited(_loadStore());
     unawaited(_loadOrders());
   }
 
@@ -73,7 +86,7 @@ class _BazaarHomeState extends State<BazaarHome> {
   Future<void> _loadOrders() async {
     final my = ++_ordersSeq;
     try {
-      final l = await _client.myOrders();
+      final l = await loadMyOrderEntries(_client);
       if (!mounted || my != _ordersSeq) return;
       setState(() => _open = l.where((o) => o.open).toList());
     } on ApiException {
@@ -91,6 +104,53 @@ class _BazaarHomeState extends State<BazaarHome> {
     if (k == _place || !mounted) return;
     _place = k;
     unawaited(_load());
+    unawaited(_loadStore());
+  }
+
+  StoreCart get _storeCart => widget.storeCart ?? StoreCart.instance;
+  StoreInfo? get _storeInfo => _sh?.store;
+
+  /// GET /store. A cart from another store is cleared (the customer moved). Any error leaves the
+  /// bazaar home as it was (an older server, no area).
+  Future<void> _loadStore() async {
+    final my = ++_stSeq;
+    try {
+      final d = await _client.storeHome();
+      if (!mounted || my != _stSeq) return;
+      final s = d.store;
+      setState(() {
+        _sh = d;
+        _stItems
+          ..clear()
+          ..addAll(d.items);
+      });
+      if (s != null && _storeCart.keepOnly(s.code)) {
+        showToast(context, "You're near a different NeighborDoor store now, so your cart was cleared.");
+      }
+    } on ApiException {
+      if (!mounted || my != _stSeq) return;
+      setState(() {
+        _sh = null;
+        _stItems.clear();
+      });
+    }
+  }
+
+  /// "Load more": the next page of the store's items.
+  Future<void> _storeMore() async {
+    final my = _stSeq;
+    try {
+      final d = await _client.storeHome(offset: _stItems.length);
+      if (!mounted || my != _stSeq) return;
+      setState(() {
+        final have = {for (final x in _stItems) x.id};
+        _stItems.addAll(d.items.where((x) => !have.contains(x.id)));
+        final sh = _sh;
+        if (sh != null) _sh = StoreHomeData(store: sh.store, items: sh.items, categories: sh.categories, total: d.total, deliveryFee: sh.deliveryFee);
+      });
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message.isEmpty ? "Couldn't load more. Check your internet." : e.message);
+    }
   }
 
   Future<void> _load() async {
@@ -115,12 +175,22 @@ class _BazaarHomeState extends State<BazaarHome> {
 
   Future<void> _refresh() async {
     unawaited(loadShopHome());
-    await Future.wait([_load(), _loadOrders(), _store.refresh()]);
+    await Future.wait([_load(), _loadStore(), _loadOrders(), _store.refresh()]);
   }
 
-  void _search({String q = '', String cat = ''}) => Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => BazaarSearchScreen(query: q, cat: cat, client: widget.client, cart: widget.cart)),
-      );
+  void _search({String q = '', String cat = ''}) {
+    final st = _storeInfo;
+    // near a NeighborDoor store the same search box searches the store
+    if (st != null) {
+      unawaited(Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => StoreSearchScreen(store: st, fee: _sh?.deliveryFee, query: q, cat: cat, client: widget.client, cart: widget.storeCart)),
+      ));
+      return;
+    }
+    unawaited(Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => BazaarSearchScreen(query: q, cat: cat, client: widget.client, cart: widget.cart)),
+    ));
+  }
 
   // customers start a shop from "What would you like to do?" (the shop has its own Seller Hub side)
   void _openMyShop() => unawaited(showStartBusiness(context, bazaar: widget.client));
@@ -130,6 +200,7 @@ class _BazaarHomeState extends State<BazaarHome> {
     final c = context.c;
     final d = _data;
     final err = _error;
+    final st = _storeInfo;
     final list = RefreshIndicator(
       onRefresh: _refresh,
       child: ListView(
@@ -140,7 +211,19 @@ class _BazaarHomeState extends State<BazaarHome> {
           for (final w in widget.top) w,
           if (_open.isNotEmpty) ...[gap12, _YourOrders(orders: _open, client: widget.client)],
           gap12,
-          if (d == null && _loading)
+          if (st != null)
+            StoreHomeContent(
+              store: st,
+              fee: _sh?.deliveryFee,
+              categories: _sh?.categories ?? const [],
+              items: _stItems,
+              more: _stItems.length < (_sh?.total ?? 0),
+              onMore: _storeMore,
+              onCategory: (k) => _search(cat: k),
+              onOrders: () => unawaited(openMyOrders(context, client: widget.client)),
+              cart: widget.storeCart,
+            )
+          else if (d == null && _loading)
             const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
           else if (d == null && err != null)
             err.code == 'no_location'
@@ -159,7 +242,10 @@ class _BazaarHomeState extends State<BazaarHome> {
     // the cart bar sticks to the bottom while the cart has items
     return Column(children: [
       Expanded(child: list),
-      CartBar(cart: widget.cart, client: widget.client),
+      if (st != null)
+        StoreCartBar(store: st, fee: _sh?.deliveryFee, cart: widget.storeCart, client: widget.client)
+      else
+        CartBar(cart: widget.cart, client: widget.client),
     ]);
   }
 
@@ -205,7 +291,7 @@ class _BazaarHomeState extends State<BazaarHome> {
 /// "Your orders": the orders still on their way, newest first, and "See all".
 class _YourOrders extends StatelessWidget {
   const _YourOrders({required this.orders, this.client});
-  final List<Order> orders;
+  final List<MyOrderEntry> orders;
   final BazaarClient? client;
   @override
   Widget build(BuildContext context) {
@@ -222,21 +308,27 @@ class _YourOrders extends StatelessWidget {
           itemCount: orders.length,
           separatorBuilder: (_, _) => gap8,
           itemBuilder: (ctx, i) {
-            final o = orders[i];
+            final e = orders[i];
+            final o = e.shop;
+            final so = e.store;
+            final title = so != null ? '⚡ NeighborDoor' : o!.shop.name;
+            final total = so?.total ?? o!.total;
+            final label = so?.statusLabel ?? o!.statusLabel;
+            final color = so != null ? storeOrderColor(c, so.status) : orderStatusColor(c, o!.status);
             return SizedBox(
               width: 220,
               child: Card(
                 margin: EdgeInsets.zero,
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
-                  onTap: () => openOrder(context, o.id, order: o, client: client),
+                  onTap: () => openOrderEntry(context, e, client: client),
                   child: Padding(
                     padding: const EdgeInsets.all(10),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-                      Text(o.shop.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
-                      Text('${o.id} · ${inr(o.total)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontSize: 12.5)),
+                      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Text('${e.id} · ${inr(total)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontSize: 12.5)),
                       const SizedBox(height: 4),
-                      Pill(o.statusLabel, color: orderStatusColor(c, o.status)),
+                      Pill(label, color: color),
                     ]),
                   ),
                 ),

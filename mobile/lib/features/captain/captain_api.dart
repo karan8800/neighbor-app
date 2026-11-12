@@ -1,6 +1,7 @@
 import '../../core/api.dart';
 import '../../core/geo.dart';
 import '../../core/store.dart';
+import '../store/store_models.dart';
 import 'captain_models.dart';
 
 /// The captain's server calls (captains.go). Screens take a client so tests can pass a fake one.
@@ -45,4 +46,20 @@ class CaptainClient {
       rethrow;
     }
   }
+
+  /// GET /me/captain/jobs: my job (if any) and the offers near me.
+  Future<JobsPage> jobs() async => JobsPage.parse(await _api.get('/me/captain/jobs'));
+
+  /// POST /me/captain/jobs/{id} {action: accept | pickup {shop, code} | deliver {otp}}; the answer is the job.
+  Future<Job?> jobAction(String id, String action, {String shop = '', String code = '', String otp = ''}) async => Job.parse(
+        await _api.post('/me/captain/jobs/${Uri.encodeComponent(id)}', {
+          'action': action,
+          if (action == 'pickup') 'shop': shop,
+          if (action == 'pickup') 'code': code,
+          if (action == 'deliver') 'otp': otp,
+        }),
+      );
+
+  /// GET /me/captain/ledger: delivery fees added, cash collected taken off.
+  Future<Ledger?> ledger() async => Ledger.parse(await _api.get('/me/captain/ledger'));
 }

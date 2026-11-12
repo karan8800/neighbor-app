@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/api.dart';
 import '../../core/json.dart';
+import '../store/store_models.dart';
 import 'bazaar_models.dart';
 import 'order_models.dart';
 
@@ -120,6 +121,58 @@ class BazaarClient {
     if (o == null) throw ApiException('not_found', 'This order is not available.', 404);
     return o;
   }
+
+  // ---- NeighborDoor store, customer side (store.go)
+
+  /// GET /store: the store near the customer (the server uses the profile point) and a page of its
+  /// items; with [q] / [cat] it searches them.
+  Future<StoreHomeData> storeHome({String q = '', String cat = '', int offset = 0, int limit = 40}) async {
+    final t = q.trim();
+    return StoreHomeData.parse(await _api.get('/store', {
+      if (t.isNotEmpty) 'q': t.length > 80 ? t.substring(0, 80) : t,
+      if (cat.isNotEmpty) 'cat': cat,
+      if (offset > 0) 'offset': '$offset',
+      'limit': '$limit',
+    }));
+  }
+
+  /// POST /store/quote: live prices, stock problems and the delivery fee.
+  Future<StoreQuote> storeQuote(Map<String, dynamic> body) async => StoreQuote.parse(await _api.post('/store/quote', body));
+
+  /// POST /store/orders: places a store order; the answer is the customer view.
+  Future<StoreOrder> placeStoreOrder(Map<String, dynamic> body) async {
+    final o = StoreOrder.parse(await _api.post('/store/orders', body));
+    if (o == null) throw ApiException('bad_answer', "Couldn't read the order. Check My orders.");
+    return o;
+  }
+
+  /// GET /store/orders: my store orders.
+  Future<List<StoreOrder>> storeOrders() async => StoreOrder.list((await _api.get('/store/orders'))['items']);
+
+  Future<StoreOrder> storeOrder(String id) async {
+    final o = StoreOrder.parse(await _api.get('/store/orders/${Uri.encodeComponent(id)}'));
+    if (o == null) throw ApiException('not_found', 'This order is not available.', 404);
+    return o;
+  }
+
+  /// POST /store/orders/{id}/cancel {reason}.
+  Future<StoreOrder> cancelStoreOrder(String id, {String reason = ''}) async {
+    final o = StoreOrder.parse(await _api.post('/store/orders/${Uri.encodeComponent(id)}/cancel', {'reason': reason}));
+    if (o == null) throw ApiException('not_found', 'This order is not available.', 404);
+    return o;
+  }
+
+  // ---- NeighborDoor store, shop side (store_bags.go, store_ledger.go)
+
+  /// GET /me/shop/bags: what to pack for NeighborDoor store orders.
+  Future<BagsPage> shopBags() async => BagsPage.parse(await _api.get('/me/shop/bags'));
+
+  /// POST /me/shop/bags/{order} {action: packed | cant_supply, reason}.
+  Future<void> shopBagAction(String order, String action, {String reason = ''}) =>
+      _api.post('/me/shop/bags/${Uri.encodeComponent(order)}', {'action': action, if (action == 'cant_supply') 'reason': reason});
+
+  /// GET /me/shop/ledger: what NeighborDoor owes the shop.
+  Future<Ledger?> shopLedger() async => Ledger.parse(await _api.get('/me/shop/ledger'));
 }
 
 /// Whether the home tab shows the bazaar (server flag SHOP_HOME). False until loaded, so the home

@@ -12,8 +12,10 @@ import 'package:neighbor/core/store.dart';
 import 'package:neighbor/features/accounts/account_switcher.dart';
 import 'package:neighbor/features/accounts/accounts.dart';
 import 'package:neighbor/features/captain/captain_api.dart';
+import 'package:neighbor/features/captain/captain_jobs.dart';
 import 'package:neighbor/features/captain/captain_models.dart';
 import 'package:neighbor/features/captain/captain_screen.dart';
+import 'package:neighbor/features/store/store_models.dart';
 import 'package:neighbor/ui/theme.dart';
 import 'package:neighbor/ui/widgets.dart';
 
@@ -159,7 +161,78 @@ class _FakeCaptain extends CaptainClient {
     if (gpsProblem.isNotEmpty) throw GpsException(gpsProblem);
     return fix!;
   }
+
+  /// GET /me/captain/jobs: the captain's job and the offers.
+  Map<String, dynamic>? active;
+  List<Map<String, dynamic>> offers = [];
+  int ledgerBalance = 0;
+  int jobsCalls = 0;
+  final jobActions = <(String, String, String, String, String)>[];
+
+  /// What POST /me/captain/jobs/{id} should refuse with (code, message), if anything.
+  (String, String)? refuseJob;
+
+  @override
+  Future<JobsPage> jobs() async {
+    jobsCalls++;
+    return JobsPage.parse({'active': active, 'offers': offers});
+  }
+
+  @override
+  Future<Ledger?> ledger() async => Ledger.parse({'balance': ledgerBalance, 'items': <Object>[]});
+
+  @override
+  Future<Job?> jobAction(String id, String action, {String shop = '', String code = '', String otp = ''}) async {
+    jobActions.add((id, action, shop, code, otp));
+    final r = refuseJob;
+    if (r != null) throw ApiException(r.$1, r.$2, 409);
+    final a = active ?? Map<String, dynamic>.of(offers.firstWhere((o) => o['id'] == id));
+    switch (action) {
+      case 'accept':
+        offers = [];
+        active = _activeJobJson(id: id);
+      case 'pickup':
+        final bags = (a['bags'] as List).cast<Map<String, dynamic>>();
+        for (final b in bags) {
+          if (b['shopCode'] == shop) b['status'] = 'picked';
+        }
+        if (bags.every((b) => b['status'] == 'picked')) {
+          a['status'] = 'picked';
+          a['drop'] = {'name': 'Asha', 'address': 'Flat 12, Tower B', 'landmark': 'Near the park', 'note': 'Ring twice', 'lat': 12.92, 'lng': 77.65};
+        }
+        active = a;
+      case 'deliver':
+        a['status'] = 'delivered';
+        active = null;
+        ledgerBalance += 30;
+    }
+    return Job.parse(a);
+  }
 }
+
+/// A job offer the way captain_jobs.go sends it.
+Map<String, dynamic> _offerJson({String id = 'j_aaaaaaaaaaaaaaaa', bool cash = true}) => {
+  'id': id,
+  'status': 'offered',
+  'order': 'ND-100007',
+  'pay': 30,
+  'payment': cash ? 'cash' : 'upi',
+  'store': {'code': 'SP1', 'name': 'HSR 27th Main', 'area': 'HSR Layout', 'lat': 12.91, 'lng': 77.64},
+  'dropKm': 1.4,
+  'bagCount': 2,
+  'offeredAt': DateTime.now().millisecondsSinceEpoch - 60000,
+  if (cash) 'collect': 316,
+};
+
+/// The captain's own job just after accepting: two bags, one still packing.
+Map<String, dynamic> _activeJobJson({String id = 'j_aaaaaaaaaaaaaaaa'}) => {
+  ..._offerJson(id: id),
+  'status': 'assigned',
+  'bags': [
+    {'code': 'ND-100007 · G-1001', 'shopCode': 'G-1001', 'shop': 'Sharma Kirana', 'address': 'Shop 4, 27th Main', 'lat': 12.911, 'lng': 77.641, 'status': 'packed', 'items': 3},
+    {'code': 'ND-100007 · D-1002', 'shopCode': 'D-1002', 'shop': 'Fresh Dairy', 'address': 'Shop 9, 27th Main', 'lat': 12.912, 'lng': 77.642, 'status': 'placed', 'items': 1},
+  ],
+};
 
 // --- a fake HttpClient answering every request with one 403 (like accounts_test.dart)
 
@@ -445,8 +518,8 @@ void main() {
       expect(find.text('Switched to Captain CPT-1001'), findsOneWidget);
       expect(find.text('Customer app'), findsNothing);
       expect(find.text('Captain CPT-1001'), findsOneWidget); // the header
-      expect(find.text("You're offline"), findsOneWidget);
-      expect(find.text('Jobs'), findsNWidgets(2)); // the section and the tab
+      expect(find.text("You're offline"), findsNWidgets(2)); // the switch card and the empty jobs list
+      expect(find.text('Jobs'), findsOneWidget); // the tab
       expect(tester.takeException(), isNull);
 
       // the account menu opens the switcher; the customer row brings the customer app back
@@ -504,15 +577,16 @@ void main() {
         expect(find.text('Captain CPT-1001'), findsOneWidget);
         expect(find.text('Captain'), findsOneWidget);
         expect(find.text('Offline'), findsOneWidget);
-        expect(find.text("You're offline"), findsOneWidget);
+        expect(find.text("You're offline"), findsNWidgets(2));
         expect(find.text("Today's drops"), findsOneWidget);
         expect(find.text('3'), findsOneWidget);
         expect(find.text("Today's earnings"), findsOneWidget);
         expect(find.text('₹120'), findsOneWidget);
         expect(find.text('Bike'), findsOneWidget);
-        expect(find.text('No jobs right now'), findsOneWidget);
-        expect(find.text('Stay online. Deliveries near you will show up here.'), findsOneWidget);
-        expect(find.text('Jobs'), findsNWidgets(2)); // the section and the tab
+        expect(find.text('Go online to get deliveries near you.'), findsOneWidget);
+        expect(find.text('YOUR NEIGHBORDOOR ACCOUNT'), findsOneWidget);
+        expect(find.text('All settled'), findsOneWidget);
+        expect(find.text('Jobs'), findsOneWidget); // the tab
         expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
         expect(tester.takeException(), isNull);
 
@@ -524,6 +598,8 @@ void main() {
         expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
         expect(find.text('Online'), findsOneWidget);
         expect(find.text("You're online · getting deliveries near you"), findsOneWidget);
+        expect(find.text('No deliveries right now'), findsOneWidget);
+        expect(find.text('Stay online. Deliveries near you will show up here.'), findsOneWidget);
         expect(find.text('₹120'), findsOneWidget); // today's numbers are kept
         expect(tester.takeException(), isNull);
 
@@ -555,7 +631,7 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(cap.onlineCalls.last, (false, null, null));
-        expect(find.text("You're offline"), findsOneWidget);
+        expect(find.text("You're offline"), findsNWidgets(2));
         await tester.pump(const Duration(seconds: 120));
         expect(cap.pings, hasLength(4));
         expect(tester.takeException(), isNull);
@@ -608,9 +684,10 @@ void main() {
         expect(find.text(captainPausedText), findsOneWidget);
         expect(find.text("You're offline"), findsOneWidget);
         expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
-        expect(find.text('No jobs right now'), findsOneWidget);
+        expect(find.byType(CaptainJobs), findsNothing); // a paused captain gets no deliveries
         await tester.pump(const Duration(seconds: 120));
         expect(cap.pings, isEmpty);
+        expect(cap.jobsCalls, 0);
         expect(cap.onlineCalls, isEmpty);
         expect(tester.takeException(), isNull);
       }
@@ -633,6 +710,136 @@ void main() {
       await tester.pump(const Duration(seconds: 120));
       expect(cap.pings, hasLength(1));
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('jobs: offer → accept → pickup codes → deliver, with the account and the checks', (tester) async {
+      for (final b in [Brightness.light, Brightness.dark]) {
+        final acc = _FakeAccounts(cap: _Cap.approved);
+        final cap = _FakeCaptain(accounts: acc, online: true)
+          ..offers = [_offerJson()]
+          ..ledgerBalance = -196;
+        store.me = Me.parse(_meJson(mode: 'captain'));
+        await render(tester, CaptainScreen(key: UniqueKey(), client: cap, accounts: acc), b: b);
+        await tester.pump();
+        expect(find.text('Deliveries near you'), findsOneWidget);
+        expect(find.text('Earn ₹30'), findsOneWidget);
+        expect(find.text('2 pickups at store SP1 (HSR Layout) · drop about 1.4 km away'), findsOneWidget);
+        expect(find.text('Cash order: collect ₹316'), findsOneWidget);
+        expect(find.text('You owe NeighborDoor ₹196'), findsOneWidget);
+        expect(find.text('Delivery fees are added; cash you collect is taken off. Settle with NeighborDoor every day.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // accept
+        await tester.scrollUntilVisible(find.text('Accept'), 200, scrollable: find.byType(Scrollable).first);
+        await tester.tap(find.text('Accept'));
+        await tester.pump();
+        await tester.pump();
+        expect(cap.jobActions.last.$2, 'accept');
+        expect(find.text("It's yours! Go to the shops and collect the bags."), findsOneWidget);
+        expect(find.text('Your delivery'), findsOneWidget);
+        expect(find.text('ND-100007'), findsOneWidget);
+        expect(find.text('Collect 2 bags. Ask each shop for its pickup code.'), findsOneWidget);
+        expect(find.text('From NeighborDoor store SP1 · HSR Layout'), findsOneWidget);
+        expect(find.text('Sharma Kirana'), findsOneWidget);
+        expect(find.text('Bag ND-100007 · G-1001 · 3 items'), findsOneWidget);
+        expect(find.text('Still packing'), findsOneWidget); // the dairy hasn't packed yet
+        expect(find.text('Directions to the shop'), findsNWidgets(2));
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(seconds: 8)); // the toast goes
+
+        // a pickup needs the shop's 4 digits
+        await tester.scrollUntilVisible(find.text('Picked up'), 200, scrollable: find.byType(Scrollable).first);
+        await tester.tap(find.text('Picked up'));
+        await tester.pump();
+        expect(find.text("Enter the shop's 4-digit pickup code."), findsOneWidget);
+        expect(cap.jobActions, hasLength(1));
+        await tester.pump(const Duration(seconds: 8));
+        // a wrong code: the server's words, and the code stays for fixing
+        cap.refuseJob = ('wrong_code', "That pickup code doesn't match. Ask the shop again.");
+        await tester.enterText(find.byType(TextField).first, '1234');
+        await tester.tap(find.text('Picked up'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text("That pickup code doesn't match. Ask the shop again."), findsOneWidget);
+        cap.refuseJob = null;
+        await tester.pump(const Duration(seconds: 8));
+        await tester.tap(find.text('Picked up'));
+        await tester.pump();
+        await tester.pump();
+        expect(cap.jobActions.last, ('j_aaaaaaaaaaaaaaaa', 'pickup', 'G-1001', '1234', ''));
+        expect(find.text('Bag picked up.'), findsOneWidget);
+        expect(find.text('✓ Picked up'), findsOneWidget);
+        expect(find.text('Collect 1 bag. Ask each shop for its pickup code.'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 8));
+
+        // the second shop packs; the poll every 20 s shows it
+        (cap.active!['bags'] as List).cast<Map<String, dynamic>>()[1]['status'] = 'packed';
+        await tester.pump(captainJobsEvery);
+        await tester.pump();
+        expect(find.text('Still packing'), findsNothing);
+        await tester.enterText(find.byType(TextField).first, '5678');
+        await tester.scrollUntilVisible(find.text('Picked up'), 200, scrollable: find.byType(Scrollable).first);
+        await tester.tap(find.text('Picked up'));
+        await tester.pump();
+        await tester.pump();
+        expect(cap.jobActions.last.$3, 'D-1002');
+        expect(find.text('All bags picked up. Now deliver it.'), findsOneWidget);
+        expect(find.text('Deliver it. Ask the customer for their 4-digit code.'), findsOneWidget);
+        expect(find.text('Deliver to Asha'), findsOneWidget);
+        expect(find.text('Note: Ring twice'), findsOneWidget);
+        expect(find.text('Open in Maps'), findsOneWidget);
+        expect(find.text("CUSTOMER'S 4-DIGIT CODE"), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(seconds: 8));
+
+        // deliver: the code first, then done; today's numbers reload
+        await tester.scrollUntilVisible(find.text('Delivered'), 200, scrollable: find.byType(Scrollable).first);
+        await tester.tap(find.text('Delivered'));
+        await tester.pump();
+        expect(find.text("Enter the customer's 4-digit code."), findsOneWidget);
+        await tester.pump(const Duration(seconds: 8));
+        final meBefore = cap.meCalls;
+        await tester.enterText(find.byType(TextField).last, '4826');
+        await tester.tap(find.text('Delivered'));
+        await tester.pump();
+        await tester.pump();
+        expect(cap.jobActions.last, ('j_aaaaaaaaaaaaaaaa', 'deliver', '', '', '4826'));
+        expect(find.text('Delivered. Nice work!'), findsOneWidget);
+        expect(cap.meCalls, greaterThan(meBefore));
+        expect(find.text('No deliveries right now'), findsOneWidget);
+        expect(find.text('You owe NeighborDoor ₹166'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(seconds: 8));
+      }
+    });
+
+    testWidgets('jobs: a locked job, a paid order, and offline polling stops', (tester) async {
+      final acc = _FakeAccounts(cap: _Cap.approved);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final cap = _FakeCaptain(accounts: acc, online: true)
+        ..active = {..._activeJobJson(), 'lockedUntil': now + 10 * 60000}
+        ..offers = [];
+      (cap.active!).remove('collect');
+      store.me = Me.parse(_meJson(mode: 'captain'));
+      await render(tester, CaptainScreen(client: cap, accounts: acc));
+      await tester.pump();
+      expect(find.textContaining('Too many wrong codes. Try again after '), findsOneWidget);
+      expect(find.text("Already paid. Don't collect money."), findsOneWidget);
+      final field = tester.widget<TextField>(find.byType(TextField).first);
+      expect(field.enabled, isFalse);
+      expect(tester.takeException(), isNull);
+
+      // no job and offline: the 20 s poll does nothing
+      cap.active = null;
+      cap.online = false;
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 400));
+      await tester.pumpAndSettle();
+      expect(find.text('Go online to get deliveries near you.'), findsOneWidget);
+      final calls = cap.jobsCalls;
+      await tester.pump(captainJobsEvery * 3);
+      expect(cap.jobsCalls, calls);
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 8));
     });
 
     testWidgets("can't load: the error and Try again", (tester) async {

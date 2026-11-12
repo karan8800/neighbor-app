@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/api.dart';
 import '../../core/format.dart';
 import '../../core/geo.dart';
+import '../../core/store.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import '../account/account_sheet.dart';
@@ -12,6 +13,7 @@ import '../account/help_sheet.dart';
 import '../accounts/account_switcher.dart';
 import '../accounts/accounts.dart';
 import 'captain_api.dart';
+import 'captain_jobs.dart';
 import 'captain_models.dart';
 
 /// Shown instead of the switch when the owner paused this captain (the same words as the website).
@@ -26,9 +28,12 @@ const captainPingEvery = Duration(seconds: 60);
 /// from PR 2, the delivery jobs. It replaces the whole customer app while this session is on the
 /// captain side (like the Seller Hub does for a shop).
 class CaptainScreen extends StatefulWidget {
-  const CaptainScreen({super.key, this.client, this.accounts});
+  const CaptainScreen({super.key, this.client, this.accounts, this.store});
   final CaptainClient? client;
   final AccountsClient? accounts;
+
+  /// Order events (a job moved) come from here; the app's store by default.
+  final AppStore? store;
   @override
   State<CaptainScreen> createState() => _CaptainScreenState();
 }
@@ -38,7 +43,7 @@ class _CaptainScreenState extends State<CaptainScreen> with WidgetsBindingObserv
   CaptainProfile? _p;
   bool _loading = true, _busy = false, _suspended = false;
   String _error = '';
-  int _seq = 0;
+  int _seq = 0, _refreshes = 0;
   Timer? _timer;
 
   @override
@@ -295,7 +300,10 @@ class _CaptainScreenState extends State<CaptainScreen> with WidgetsBindingObserv
     }
     final online = _online;
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: () {
+        setState(() => _refreshes++);
+        return _load();
+      },
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -389,13 +397,16 @@ class _CaptainScreenState extends State<CaptainScreen> with WidgetsBindingObserv
               ],
             ),
           ],
-          gap16,
-          Text('Jobs', style: context.tt.titleMedium),
-          const EmptyState(
-            icon: Icons.delivery_dining_outlined,
-            title: 'No jobs right now',
-            body: 'Stay online. Deliveries near you will show up here.',
-          ),
+          if (p != null && p.approved && !_suspended) ...[
+            gap16,
+            CaptainJobs(
+              online: online,
+              refresh: _refreshes,
+              client: widget.client,
+              store: widget.store,
+              onDelivered: () => unawaited(_load()),
+            ),
+          ],
         ],
       ),
     );
