@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/lib/pq"
 )
 
 // Captain jobs for store orders (docs/designs/store-orders.md). When every bag of an order is packed, one job is
@@ -162,7 +163,7 @@ func (a *App) jobBags(ctx context.Context, q queryer, orderID int64) ([]jobBag, 
 // jobJSON: an offer shows where to pick up, how far, what it pays and whether there is cash to collect; the drop
 // address and the customer's name only once every bag is picked.
 func (a *App) jobJSON(ctx context.Context, q queryer, j *jobRow, me *user) (map[string]any, error) {
-	o, err := a.loadStoreOrder(ctx, q, j.OrderID, false)
+	o, err := scanStoreOrder(q.QueryRowContext(ctx, `SELECT `+storeOrderCols+` WHERE o.id = $1`, j.OrderID))
 	if err != nil {
 		return nil, err
 	}
@@ -170,12 +171,7 @@ func (a *App) jobJSON(ctx context.Context, q queryer, j *jobRow, me *user) (map[
 	if err != nil {
 		return nil, err
 	}
-	m := map[string]any{"id": j.PublicID, "status": j.Status, "order": o.ref(), "pay": j.Payout, "payment": o.PayMethod,
-		"store":  map[string]any{"code": fmt.Sprintf("SP%d", o.StoreNumber), "name": o.StoreName, "area": o.StoreArea, "lat": o.StoreLat, "lng": o.StoreLng},
-		"dropKm": roundKm(haversineKm(o.StoreLat, o.StoreLng, o.DropLat, o.DropLng)), "bagCount": len(bags), "offeredAt": j.OfferedAt.UnixMilli()}
-	if o.PayMethod == "cash" && o.PayState == "unpaid" {
-		m["collect"] = o.Total
-	}
+	m := jobOfferJSON(j, o, len(bags))
 	if j.CaptainID != me.ID || j.Status == "offered" {
 		return m, nil
 	}
@@ -193,6 +189,70 @@ func (a *App) jobJSON(ctx context.Context, q queryer, j *jobRow, me *user) (map[
 		m["lockedUntil"] = j.LockedUntil.Time.UnixMilli()
 	}
 	return m, nil
+}
+
+// jobOfferJSON: what every captain near the store sees of a job before taking it.
+func jobOfferJSON(j *jobRow, o *storeOrderRow, bagCount int) map[string]any {
+	m := map[string]any{"id": j.PublicID, "status": j.Status, "order": o.ref(), "pay": j.Payout, "payment": o.PayMethod,
+		"store":  map[string]any{"code": fmt.Sprintf("SP%d", o.StoreNumber), "name": o.StoreName, "area": o.StoreArea, "lat": o.StoreLat, "lng": o.StoreLng},
+		"dropKm": roundKm(haversineKm(o.StoreLat, o.StoreLng, o.DropLat, o.DropLng)), "bagCount": bagCount, "offeredAt": j.OfferedAt.UnixMilli()}
+	if o.PayMethod == "cash" && o.PayState == "unpaid" {
+		m["collect"] = o.Total
+	}
+	return m
+}
+
+// offersJSON builds the offer list with three queries in all (captains refresh it every few seconds).
+func (a *App) offersJSON(ctx context.Context, q queryer, jobs []*jobRow) ([]map[string]any, error) {
+	out := []map[string]any{}
+	if len(jobs) == 0 {
+		return out, nil
+	}
+	ids := make([]int64, 0, len(jobs))
+	for _, j := range jobs {
+		ids = append(ids, j.OrderID)
+	}
+	orders := make(map[int64]*storeOrderRow, len(jobs))
+	rows, err := q.QueryContext(ctx, `SELECT `+storeOrderCols+` WHERE o.id = ANY($1)`, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		o, err := scanStoreOrder(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		orders[o.ID] = o
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	counts := make(map[int64]int, len(jobs))
+	rows, err = q.QueryContext(ctx, `SELECT order_id, count(*) FROM store_bags WHERE order_id = ANY($1) AND status IN ('placed', 'packed', 'picked') GROUP BY 1`, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id int64
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		counts[id] = n
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, j := range jobs {
+		if o := orders[j.OrderID]; o != nil {
+			out = append(out, jobOfferJSON(j, o, counts[j.OrderID]))
+		}
+	}
+	return out, nil
 }
 
 func roundKm(km float64) float64 { return float64(int(km*10+0.5)) / 10 }
@@ -233,13 +293,9 @@ func (a *App) captainJobs(w http.ResponseWriter, r *http.Request) error {
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		offers := []map[string]any{}
-		for _, j := range jobs {
-			m, err := a.jobJSON(ctx, a.db, j, me)
-			if err != nil {
-				return err
-			}
-			offers = append(offers, m)
+		offers, err := a.offersJSON(ctx, a.db, jobs)
+		if err != nil {
+			return err
 		}
 		out["offers"] = offers
 	}

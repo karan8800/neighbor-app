@@ -331,6 +331,55 @@ This also works after the listing sells out or closes. Changing the body with th
 409 `request_conflict`. A separate intended purchase needs a new key. The key remains optional
 for older clients, whose requests do not have this retry guarantee.
 
+## NeighborDoor stores: store home, store orders, bags, captain jobs and the ledger (Phase 2)
+
+Design: `docs/designs/store-orders.md` (migration `0028_store_orders`). A store (`SP1`, made by staff in
+Admin → Stores) groups nearby shops; customers see one catalogue at one price and never see the shops. The store
+home shows only when `SHOP_HOME=true` and an active store's range covers the customer's point; otherwise these
+endpoints answer with no store and the bazaar home stays as before. Refs are `ND-…` (the same number sequence as
+bazaar orders); a bag is `ND-100234 · G-1001`; a job id is `j_…`.
+
+**Customer side**
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/store?lat=&lng=&q=&cat=&offset=&limit=` | — | `{store:{code, name, area, serveKm}|null, items:[{id (c_…), name, brand, unit, category, photo, details, price, mrp, maxQty}], categories:[{id, count}], total, offset, limit (1–60, default 40), deliveryFee}`. Only items that an open shop of the store has in stock. `q` (≤80) matches names, brands and word starts with typo tolerance ("aata" finds Atta). 409 `no_location` without a point. |
+| POST | `/store/quote` | `{items:[{item, qty}], lat, lng}` | Live prices: `{store, items:[{item, name, unit, photo, price, qty, lineTotal, available, problem?}], subtotal, deliveryFee, total, ok}`. `problem`: `removed`, `out_of_stock`, `only_N_left`. 409 `too_far` "NeighborDoor doesn't deliver to this spot yet." |
+| POST | `/store/orders` | `{items:[{item, qty 1–50}] (≤30 lines), payment: cash\|upi, address (5–200), landmark?, note?, lat, lng, expectSubtotal?}` | Places the order in one transaction: each line goes to an open shop of the store that has it (fewest shops), stock is reserved, one bag per shop, every shop gets a push. Returns the order json, including the 4-digit delivery `otp`. 409 `cart_changed` (an item is gone, or `expectSubtotal` differs from the server price), 409 `too_far`. Prices always come from the server. 10 burst / 10 per min. |
+| GET | `/store/orders` | — | `{items:[order]}`, newest first. |
+| GET | `/store/orders/{ND-…}` | — | Order json: `{id, kind:"store", status: placed\|packing\|ready\|picked\|delivered\|cancelled, open, store{code, name}, items:[{item, name, unit, photo, price, qty, lineTotal, unavailable? (no shop could supply it; not charged)}], subtotal, deliveryFee, total, payment{method, state, paidAt}, address, landmark, note, otp, rider{number, name}\|null, canCancel, cancelReason, cancelledBy, createdAt, readyAt, pickedAt, deliveredAt, closedAt}`. Another customer's order is 404. |
+| POST | `/store/orders/{ND-…}/cancel` | `{reason?}` | Only while no bag is packed; 409 `too_late` after that. Stock goes back; the shops are told. |
+
+**Shop side** (`sessions.mode = shop`)
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/me/shop/bags` | — | `{items:[bag], toPack}`. Bags to pack first (oldest first), then packed bags waiting for a captain, then the last finished ones; at most 60. `toPack` counts every bag still to pack. Bag: `{order, code, status: placed\|packed\|picked\|rejected\|cancelled, items:[{name, unit, photo, qty, share}], share, pickupCode (until picked), rejectReason, actions, rider, createdAt, packedAt, pickedAt, closedAt}`. No customer details and no other shops. |
+| POST | `/me/shop/bags/{ND-…}` | `{action: packed\|cant_supply, reason?}` | `cant_supply` (reason 3–200) moves the lines to another shop of the store that has them; lines nobody has are dropped and not charged; if nothing is left the order is cancelled. When every bag is packed the order is `ready` and a job is offered to captains. 409 `wrong_step` "This bag is already done." 30 burst / 60 per min. |
+| GET | `/me/shop/ledger` | — | `{balance, items:[{kind, amount, order, note, at}]}`. `+` NeighborDoor owes the shop, `−` the shop owes NeighborDoor. |
+
+**Captain side** (`sessions.mode = captain`, approved)
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/me/captain/jobs` | — | `{active: job\|null, offers:[job]}`. Offers (while online and without an active job): jobs offered within 3 km of the captain, oldest first, at most 20, never the captain's own order. Job: `{id, status: offered\|assigned\|picked\|delivered, order, pay, payment, collect? (cash to collect), store{code, name, area, lat, lng}, dropKm, bagCount, offeredAt}`; the active job adds `bags:[{code, shopCode, shop, address, lat, lng, status, items}]`, `drop{name, address, landmark, note, lat, lng}` only after every bag is picked, and `lockedUntil` after too many wrong codes. |
+| POST | `/me/captain/jobs/{j_…}` | `{action: accept}` · `{action: pickup, shop, code}` · `{action: deliver, otp}` | `accept`: first captain wins (409 `taken`), 409 `busy` with an active job, 409 `offline`, 409 `own_order`, 409 `too_far`. `pickup` with the shop's 4-digit code (404 `no_bag`, 409 `wrong_step`); when every bag is picked the customer is pushed. `deliver` with the customer's OTP writes the ledger rows in the same transaction. Wrong codes/OTPs: 5 tries, then a 10-minute lock. 20 burst / 60 per min. |
+| GET | `/me/captain/ledger` | — | `{balance, items}`: earnings (`rider_fee`) minus cash held (`cash_collected`). |
+| PUT | `/me/captain/online` | `{online:false}` | Now refused with 409 `has_job` "Finish delivery ND-… before you go offline." while a job is active. |
+
+The sweep re-offers a job nobody took every 5 minutes. Suspending a captain gives an assigned (not yet picked)
+job back to the others; with a picked job the suspend is refused with 409 `has_job`.
+
+**Admin**
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/admin/store-orders?open=1` | `view_orders`. Newest first, each with its bags, job and money breakdown (`subtotal, deliveryFee, total, shopsShare, margin, riderFee`). |
+| POST | `/admin/store-orders/{ND-…}` | `{action: cancel\|paid, reason}`. `cancel` (`manage_orders`) before the captain picks up, else 409 `too_late`; `paid` (`manage_finance`) for an unpaid UPI order, else 409 `wrong_step`. Audited in the same transaction. |
+| GET | `/admin/ledger` | `view_finance`. Every shop and captain with a balance, largest first. |
+| GET | `/admin/ledger/{G-1001\|CPT-1001}` | `view_finance`. `{party, code, name, balance, items}`; 404 `no_party`. |
+| POST | `/admin/ledger/{code}` | `manage_finance`. `{direction: paid_to\|received_from, amount, note (the payment reference), reason}` adds a `settlement` row (append-only), audited in the same transaction. |
+
 ## Payment lifecycle
 
 Cash, UPI and Razorpay payments on bike rides record payment but leave the ride `accepted`.

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/lib/pq"
 )
 
 // The shop side of store orders: a shop sees only its own bags (the order ref, the bag label, the lines to pack,
@@ -59,6 +60,36 @@ func (a *App) loadBagLines(ctx context.Context, q queryer, b *bagRow) error {
 	return rows.Err()
 }
 
+// loadBagsLines fills the lines of many bags with one query (a shop's list shows up to 60 bags).
+func (a *App) loadBagsLines(ctx context.Context, q queryer, bags []*bagRow) error {
+	if len(bags) == 0 {
+		return nil
+	}
+	ids, byID := make([]int64, 0, len(bags)), make(map[int64]*bagRow, len(bags))
+	for _, b := range bags {
+		b.Lines = nil
+		ids = append(ids, b.ID)
+		byID[b.ID] = b
+	}
+	rows, err := q.QueryContext(ctx, `SELECT i.bag_id, c.public_id, i.name, i.unit, i.photo, i.price, i.shop_price, i.qty FROM store_order_items i
+		JOIN catalog_items c ON c.id = i.catalog_id WHERE i.bag_id = ANY($1) ORDER BY i.id`, pq.Array(ids))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var bagID int64
+		var l storeOrderLine
+		if err := rows.Scan(&bagID, &l.CatalogPub, &l.Name, &l.Unit, &l.Photo, &l.Price, &l.ShopPrice, &l.Qty); err != nil {
+			return err
+		}
+		if b := byID[bagID]; b != nil {
+			b.Lines = append(b.Lines, l)
+		}
+	}
+	return rows.Err()
+}
+
 func (b *bagRow) actions() []string {
 	if b.Status == "placed" && b.OrderStatus != "cancelled" {
 		return []string{"packed", "cant_supply"}
@@ -84,7 +115,7 @@ func (b *bagRow) sellerJSON() map[string]any {
 	return m
 }
 
-// shopBags: GET /v1/me/shop/bags — open bags first (oldest first), then the last finished ones.
+// shopBags: GET /v1/me/shop/bags — bags to pack (oldest first), then packed bags waiting for a captain, then history.
 func (a *App) shopBags(w http.ResponseWriter, r *http.Request) error {
 	me, ctx := currentUser(r), r.Context()
 	s, err := a.myShop(ctx, a.db, me.ID)
@@ -94,8 +125,10 @@ func (a *App) shopBags(w http.ResponseWriter, r *http.Request) error {
 	if s == nil {
 		return conflict("no_shop", "Open your shop first.")
 	}
+	// Bags to pack first (oldest first), then packed bags waiting for a captain, then history. A busy shop can have
+	// more packed bags than the list shows; a new bag to pack must never fall off it.
 	rows, err := a.db.QueryContext(ctx, `SELECT `+bagCols+` WHERE b.shop_id = $1
-		ORDER BY (b.closed_at IS NULL AND b.status IN ('placed', 'packed')) DESC,
+		ORDER BY CASE WHEN b.closed_at IS NOT NULL THEN 2 WHEN b.status = 'placed' THEN 0 WHEN b.status = 'packed' THEN 1 ELSE 2 END,
 			CASE WHEN b.closed_at IS NULL AND b.status IN ('placed', 'packed') THEN b.id END ASC, b.id DESC LIMIT 60`, s.ID)
 	if err != nil {
 		return err
@@ -113,16 +146,16 @@ func (a *App) shopBags(w http.ResponseWriter, r *http.Request) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	if err := a.loadBagsLines(ctx, a.db, bags); err != nil {
+		return err
+	}
 	items := []map[string]any{}
-	open := 0
 	for _, b := range bags {
-		if err := a.loadBagLines(ctx, a.db, b); err != nil {
-			return err
-		}
-		if b.Status == "placed" {
-			open++
-		}
 		items = append(items, b.sellerJSON())
+	}
+	var open int
+	if err := a.db.QueryRowContext(ctx, `SELECT count(*) FROM store_bags WHERE shop_id = $1 AND closed_at IS NULL AND status = 'placed'`, s.ID).Scan(&open); err != nil {
+		return err
 	}
 	return ok(w, map[string]any{"items": items, "toPack": open})
 }
