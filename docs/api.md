@@ -207,8 +207,26 @@ The clients show only that side's interface, and the server refuses the other si
 
 | Method | Path | Body | Result |
 |---|---|---|---|
-| GET | `/me/accounts` | — | `{mode, accounts:[{mode:"customer", name, ready}, {mode:"shop", name, id, ready, status, logo}], start:[{mode, available, soon?}]}`; `start` lists what the "Start a business" screen can offer (`shop` until one exists; `kitchen` and `captain` are `soon`). |
-| PUT | `/me/mode` | `{mode}` | Moves this session to `customer` or `shop` and returns `/me`. 409 `not_registered` "Open your shop first." (or "This is coming soon." for `kitchen`/`captain`); 400 for anything else. Only this session changes; other devices stay on their side. 10 burst / 20 per min. |
+| GET | `/me/accounts` | — | `{mode, accounts:[{mode:"customer", name, ready}, {mode:"shop", name, id, ready, status, logo}, {mode:"captain", name:"Captain CPT-1001", id:"CPT-1001", ready, status, online}], start:[{mode, available, soon?, pending?}]}`; `start` lists what the "Start a business" screen can offer (`shop` until one exists; `captain` until applied, `pending: true` while the application waits; `kitchen` is `soon`). The captain row appears once approved (`ready: true`) or suspended (`ready: false`). |
+| PUT | `/me/mode` | `{mode}` | Moves this session to `customer`, `shop` or `captain` and returns `/me`. 409 `not_registered` "Open your shop first." / "Apply as a captain first." / "Your application is still being checked." (or "This is coming soon." for `kitchen`); 409 `suspended` for a suspended captain; 400 for anything else. Only this session changes; other devices stay on their side. 10 burst / 20 per min. |
+
+## Captains (delivery partners, PR 1: onboarding and the captain side)
+
+Design: `docs/designs/delivery-captains.md`. A captain is a user with an approved application; approved captains get a
+number shown as `CPT-1001`. The captain side (`sessions.mode = captain`) answers 403 `switch_to_captain` "Switch to
+your captain account to do this." from any other side. A captain's location is stored only while online, for job
+offers near a shop (PR 2); it is never shown to other users and never prices anything. Captain json:
+`{id (user public id), nick, area, number ("" until approved), status pending|approved|suspended, vehicle
+bike|scooter|cycle|walk, note, online, strikes, appliedAt, approvedAt, lastSeen}`.
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| POST | `/me/captain/apply` | `{vehicle, note?}` | Customer side. Creates a `pending` application → captain json. 400 for an unknown vehicle; 409 `already_applied`; 409 `suspended` "Your captain account is suspended. Message Support if you think that's wrong."; 403 `paused`. 3 per 3 min. |
+| GET | `/me/captain` | — | Captain side. Captain json + `today:{drops, earned}` (0 until PR 2); a suspended captain still gets their profile (`status: suspended`) so the screen can show the pause banner. 409 `not_registered` while pending. |
+| PUT | `/me/captain/online` | `{online, lat, lng}` | Captain side. Go online (location required: 400 "We need your location to offer deliveries near you.") or offline (location forgotten). Returns captain json; writes a `captain_events` row on each change. 409 `suspended`. 6 burst / 12 per min shared with `/loc`. |
+| PUT | `/me/captain/loc` | `{lat, lng}` | Captain side. Refreshes the location while online (clients ping every 60 s in the foreground). |
+| GET | `/admin/captains?view=` | — | `view`: `pending` (default), `approved` (online first), `suspended`, `all`. `{view, items:[captain json], counts:{pending, approved, online}}`. Permission `view_users`. |
+| POST | `/admin/captains/{id}` | `{action, reason}` | `{id}` = the user's public id. `approve` (pending → approved, assigns the next `CPT-` number), `suspend` (approved → suspended, forced offline), `reinstate` (suspended → approved, strikes reset). Reason 3–300 chars; audited as `admin.captain.<action>` in the same transaction; the captain gets a push. 409 `wrong_step` otherwise. Permission `manage_users`. |
 
 ## Bazaar: shops and products (phase 1, no buying yet)
 

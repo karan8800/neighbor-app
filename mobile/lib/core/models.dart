@@ -593,12 +593,15 @@ class Me {
   final NearbyArea nearby;
   bool google, pinSet, isAdmin, paused;
 
-  /// Which side of the app this login is on right now: 'customer' or 'shop' (later 'kitchen',
-  /// 'captain'). Each side shows only its own interface.
+  /// Which side of the app this login is on right now: 'customer', 'shop' or 'captain' (later
+  /// 'kitchen'). Each side shows only its own interface.
   final String mode;
 
   /// True on the shop side: the app shows the Seller Hub instead of the customer app.
   bool get isShop => mode == 'shop';
+
+  /// True on the captain (delivery partner) side: the app shows the Captain screen.
+  bool get isCaptain => mode == 'captain';
 
   /// The same person with a different nearby area (used to keep a newer area than the answer).
   Me withNearby(NearbyArea n) => Me(

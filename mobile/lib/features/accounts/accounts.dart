@@ -8,8 +8,8 @@ import '../../ui/nav.dart';
 import '../../ui/widgets.dart';
 
 /// Account switching (server modes.go). One login has a customer side and, once registered,
-/// business sides (a shop now; a kitchen and a captain later). Each session is on one side and
-/// the app shows only that side's interface: the customer app or the Seller Hub.
+/// business sides (a shop and a captain now; a kitchen later). Each session is on one side and
+/// the app shows only that side's interface: the customer app, the Seller Hub or the Captain screen.
 
 /// One side this login can switch to (GET /me/accounts → accounts).
 class SideAccount {
@@ -20,12 +20,20 @@ class SideAccount {
     this.logo = '',
     this.status = '',
     this.ready = true,
+    this.online = false,
   });
   final String mode, name, id, logo, status;
+
+  /// False while the side can't be used (a suspended captain); the server refuses the switch.
   final bool ready;
+
+  /// Captain only: taking deliveries right now.
+  final bool online;
 
   /// What the switcher shows under the name.
   String get label => sideLabel(mode);
+
+  bool get suspended => status == 'suspended';
 
   static SideAccount? parse(Object? v) {
     final m = asMap(v);
@@ -40,6 +48,7 @@ class SideAccount {
       logo: okFileId(logo) ? logo as String : '',
       status: asStr(m['status'], 20),
       ready: m['ready'] != false,
+      online: m['online'] == true,
     );
   }
 }
@@ -47,7 +56,7 @@ class SideAccount {
 String sideLabel(String mode) => switch (mode) {
   'shop' => 'Seller · Shop',
   'kitchen' => 'Seller · Kitchen',
-  'captain' => 'Rider',
+  'captain' => 'Captain',
   _ => 'Customer',
 };
 
@@ -57,9 +66,12 @@ class StartOption {
     required this.mode,
     this.available = false,
     this.soon = false,
+    this.pending = false,
   });
   final String mode;
-  final bool available, soon;
+
+  /// [pending]: applied (captain) and waiting for the owner's approval.
+  final bool available, soon, pending;
 
   static StartOption? parse(Object? v) {
     final m = asMap(v);
@@ -71,6 +83,7 @@ class StartOption {
       mode: mode,
       available: m['available'] == true,
       soon: m['soon'] == true,
+      pending: m['pending'] == true,
     );
   }
 }
@@ -94,6 +107,9 @@ class AccountsData {
   }
 
   SideAccount? get shop => account('shop');
+
+  /// The captain side (approved or suspended); a pending application is in [start] instead.
+  SideAccount? get captain => account('captain');
 
   /// "Start a business" shows while the server lists something to start.
   bool get canStart => start.isNotEmpty;
@@ -128,6 +144,9 @@ enum StartState {
 
   /// Not ready yet: shown disabled with "Coming soon".
   soon,
+
+  /// Applied and waiting for approval (captain): shown disabled with "Application pending".
+  pending,
 }
 
 /// The cards on "What would you like to do?", in order.
@@ -146,18 +165,20 @@ const startCards = <({String mode, String title, String body, IconData icon})>[
   ),
   (
     mode: 'captain',
-    title: 'Become a rider',
-    body: 'Deliver orders and give rides. Earn on your time.',
+    title: 'Deliver & Earn',
+    body: 'Deliver orders from nearby shops and earn per drop.',
     icon: Icons.two_wheeler_outlined,
   ),
 ];
 
-/// Only the shop can be started in this version of the app; the rest are "Coming soon".
+/// What the card for [mode] does: switch to a side this login already has, open the form or the
+/// application, wait for approval, or nothing yet ("Coming soon"). The server's answer decides.
 StartState startState(AccountsData d, String mode) {
-  if (mode != 'shop') return StartState.soon;
-  if (d.shop != null) return StartState.have;
+  if (mode != 'customer' && d.account(mode) != null) return StartState.have;
   for (final s in d.start) {
-    if (s.mode == mode && s.available) return StartState.open;
+    if (s.mode != mode) continue;
+    if (s.pending) return StartState.pending;
+    if (s.available) return StartState.open;
   }
   return StartState.soon;
 }
@@ -190,7 +211,7 @@ Future<bool> switchSide(
     success: success,
   );
   if (me == null) return false;
-  if (!me.isShop) AppNav.instance.go('home');
+  if (!me.isShop && !me.isCaptain) AppNav.instance.go('home');
   AppStore.instance.applyMe(me);
   return true;
 }
