@@ -210,6 +210,52 @@ func TestSupportChatTicketLifecycle(t *testing.T) {
 	}
 }
 
+// Only the customer's latest ticket can be reopened: the customer's Help screen always works on the latest one,
+// so reopening an older ticket would hide the agent's replies and make every new message hit the
+// one-active-ticket index (a 500). Rows already left in that state must keep working too.
+func TestSupportReopenOnlyTheLatestTicket(t *testing.T) {
+	_, client := setup(t)
+	owner, _, _, _ := supportDesk(t, client)
+	cust := client("cust")
+	cust.login("+919876557020", 12.91, 77.64, "Neha")
+	num := func(ref string) string { return strings.TrimPrefix(ref, "T-") }
+
+	ref1 := ticketOf(cust.must("POST", "/v1/support/messages", map[string]any{"body": "Old problem", "topic": "account"}))["id"].(string)
+	owner.must("POST", "/v1/crm/tickets/"+ref1, map[string]any{"action": "resolve"})
+	if _, err := testApp.db.Exec(`UPDATE support_tickets SET resolved_at = now() - interval '8 days' WHERE number = $1`, num(ref1)); err != nil {
+		t.Fatal(err)
+	}
+	ref2 := ticketOf(cust.must("POST", "/v1/support/messages", map[string]any{"body": "New problem", "topic": "account"}))["id"].(string)
+	if ref2 == ref1 {
+		t.Fatal("expected a second ticket")
+	}
+	owner.must("POST", "/v1/crm/tickets/"+ref2, map[string]any{"action": "resolve"})
+
+	if code, out := owner.do("POST", "/v1/crm/tickets/"+ref1, map[string]any{"action": "reopen"}); code != 409 || errCode(out) != "newer_ticket" {
+		t.Fatalf("reopen an older ticket: %d %v", code, out)
+	}
+	owner.must("POST", "/v1/crm/tickets/"+ref2, map[string]any{"action": "reopen"})
+	owner.must("POST", "/v1/crm/tickets/"+ref2, map[string]any{"action": "resolve"})
+
+	// A row already reopened by the old code (older ticket open, newer one resolved): the customer sees the
+	// open ticket and can keep writing to it.
+	if _, err := testApp.db.Exec(`UPDATE support_tickets SET status='open', resolved_at=NULL WHERE number = $1`, num(ref1)); err != nil {
+		t.Fatal(err)
+	}
+	if got := ticketOf(cust.must("GET", "/v1/support", nil))["id"]; got != ref1 {
+		t.Fatalf("customer sees %v, want the open ticket %s", got, ref1)
+	}
+	out := cust.must("POST", "/v1/support/messages", map[string]any{"body": "Still there?"})
+	if got := ticketOf(out)["id"]; got != ref1 {
+		t.Fatalf("message went to %v, want the open ticket %s", got, ref1)
+	}
+	var open int
+	testApp.db.QueryRow(`SELECT count(*) FROM support_tickets t JOIN users u ON u.id=t.user_id WHERE u.phone='+919876557020' AND t.status IN ('open','waiting')`).Scan(&open)
+	if open != 1 {
+		t.Fatalf("active tickets: %d", open)
+	}
+}
+
 func TestSupportTicketCustomerTimeline(t *testing.T) {
 	_, client := setup(t)
 	_, agent, _, _ := supportDesk(t, client)

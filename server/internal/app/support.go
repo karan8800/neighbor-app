@@ -143,7 +143,7 @@ func (a *App) supportMessages(ctx context.Context, q queryer, ticketID int64, ag
 // ---------- customer ----------
 
 func (a *App) supportThread(ctx context.Context, q queryer, uid int64) (map[string]any, error) {
-	t, err := scanTicket(q.QueryRowContext(ctx, `SELECT `+ticketCols+` WHERE t.user_id = $1 ORDER BY t.id DESC LIMIT 1`, uid))
+	t, err := scanTicket(q.QueryRowContext(ctx, `SELECT `+ticketCols+` WHERE t.user_id = $1 ORDER BY (t.status <> 'resolved') DESC, t.id DESC LIMIT 1`, uid))
 	if errors.Is(err, sql.ErrNoRows) {
 		return map[string]any{"ticket": nil, "messages": []any{}}, nil
 	}
@@ -168,7 +168,7 @@ func (a *App) getSupport(w http.ResponseWriter, r *http.Request) error {
 // activeTicketTx returns the customer's open/waiting ticket, reopening one resolved within a week,
 // or nil. The caller holds the customer's row lock, so two first messages can't make two tickets.
 func (a *App) activeTicketTx(ctx context.Context, tx *sql.Tx, uid int64, reopen bool) (*ticket, error) {
-	t, err := scanTicket(tx.QueryRowContext(ctx, `SELECT `+ticketCols+` WHERE t.user_id = $1 ORDER BY t.id DESC LIMIT 1 FOR UPDATE OF t`, uid))
+	t, err := scanTicket(tx.QueryRowContext(ctx, `SELECT `+ticketCols+` WHERE t.user_id = $1 ORDER BY (t.status <> 'resolved') DESC, t.id DESC LIMIT 1 FOR UPDATE OF t`, uid))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -706,6 +706,15 @@ func (a *App) crmAction(w http.ResponseWriter, r *http.Request) error {
 			err := tx.QueryRowContext(ctx, `SELECT number FROM support_tickets WHERE user_id=$1 AND status IN ('open','waiting')`, t.UserID).Scan(&other)
 			if err == nil {
 				return conflict("other_open", fmt.Sprintf("This customer already has an open ticket, T-%d.", other))
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			// The customer's Help screen works on their latest ticket, so only that one can be reopened.
+			var newer int64
+			err = tx.QueryRowContext(ctx, `SELECT number FROM support_tickets WHERE user_id=$1 AND id>$2 ORDER BY id DESC LIMIT 1`, t.UserID, t.ID).Scan(&newer)
+			if err == nil {
+				return conflict("newer_ticket", fmt.Sprintf("This customer has a newer ticket, T-%d. Reopen that one instead.", newer))
 			}
 			if !errors.Is(err, sql.ErrNoRows) {
 				return err

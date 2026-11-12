@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -448,17 +449,76 @@ func (a *App) csrf(next http.Handler) http.Handler {
 	})
 }
 
+// clientIP is the caller's address for rate limits and audit rows. Behind a proxy (TRUST_PROXY=true) it is
+// read from X-Forwarded-For, where every proxy appends the address it saw but nobody removes what the caller
+// sent: on Render a request arrives as "<anything the caller wrote>, <real client>, <Cloudflare edge>".
+// So the client is the rightmost hop that isn't one of our proxies; never the leftmost, which is forgeable.
 func (a *App) clientIP(r *http.Request) string {
+	remote, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		remote = r.RemoteAddr
+	}
 	if a.cfg.TrustProxy {
-		if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
-			return strings.TrimSpace(strings.Split(xf, ",")[0])
+		if ip := forwardedClient(r.Header.Values("X-Forwarded-For")); ip != "" {
+			return ip
 		}
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
+	return remote
+}
+
+// forwardedClient walks X-Forwarded-For from the right, skipping our proxies (private networks and
+// Cloudflare). It returns "" when a hop our proxies wrote can't be read, so the caller falls back to the socket.
+func forwardedClient(headers []string) string {
+	var hops []string
+	for _, h := range headers {
+		for _, p := range strings.Split(h, ",") {
+			if p = strings.TrimSpace(p); p != "" {
+				hops = append(hops, p)
+			}
+		}
 	}
-	return host
+	leftmost := ""
+	for i := len(hops) - 1; i >= 0; i-- {
+		ip, err := netip.ParseAddr(hops[i])
+		if err != nil {
+			return ""
+		}
+		ip = ip.Unmap()
+		if !trustedProxy(ip) {
+			return ip.String()
+		}
+		leftmost = ip.String()
+	}
+	return leftmost // every hop is internal (a load test, or a call from inside the network)
+}
+
+// cloudflareNets are Cloudflare's published edge ranges (https://www.cloudflare.com/ips/, checked 2026-11-12).
+var cloudflareNets = func() []netip.Prefix {
+	var out []netip.Prefix
+	for _, s := range []string{
+		"173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18",
+		"108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17",
+		"162.158.0.0/15", "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+		"2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32",
+		"2a06:98c0::/29", "2c0f:f248::/32",
+	} {
+		out = append(out, netip.MustParsePrefix(s))
+	}
+	return out
+}()
+
+var sharedAddressSpace = netip.MustParsePrefix("100.64.0.0/10") // carrier-grade NAT, used inside hosting networks
+
+func trustedProxy(ip netip.Addr) bool {
+	if ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || sharedAddressSpace.Contains(ip) {
+		return true
+	}
+	for _, n := range cloudflareNets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) ipLimit(next http.Handler) http.Handler {

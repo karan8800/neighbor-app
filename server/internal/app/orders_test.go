@@ -27,6 +27,46 @@ func cart(shop string, items ...any) map[string]any {
 		"address": "Flat 302, Sunrise Apartments", "landmark": "Near the park", "lat": 12.9161, "lng": 77.6446}
 }
 
+// wrongCode is a 4-digit code that is certainly not otp.
+func wrongCode(otp string) string {
+	b := []byte(otp)
+	b[0] = '0' + (b[0]-'0'+1)%10
+	return string(b)
+}
+
+// The 4-digit delivery code can't be guessed: after a few wrong tries the seller has to wait, and even the
+// right code is refused until then (otherwise trying all 10,000 codes would take a couple of hours).
+func TestDeliveryCodeTriesAreLimited(t *testing.T) {
+	_, client := setup(t)
+	seller, shop, atta, _ := sellerWithProducts(t, client, "+919876563101")
+	cust := client("cust")
+	cust.login("+919876563102", 12.9161, 77.6446, "Neha")
+	o := cust.must("POST", "/v1/orders", cart(shop, atta, 1))
+	ref, otp := o["id"].(string), o["otp"].(string)
+	for _, act := range []string{"accept", "ready", "out"} {
+		seller.must("POST", "/v1/me/shop/orders/"+ref, map[string]any{"action": act})
+	}
+	for i := 0; i < orderOTPTries; i++ {
+		if code, out := seller.do("POST", "/v1/me/shop/orders/"+ref, map[string]any{"action": "delivered", "otp": wrongCode(otp)}); code != 409 || errCode(out) != "otp_wrong" {
+			t.Fatalf("wrong code %d: %d %v", i+1, code, out)
+		}
+	}
+	if code, out := seller.do("POST", "/v1/me/shop/orders/"+ref, map[string]any{"action": "delivered", "otp": otp}); code != 429 || errCode(out) != "otp_locked" {
+		t.Fatalf("right code after too many wrong ones: %d %v", code, out)
+	}
+	if got := cust.must("GET", "/v1/orders/"+ref, nil)["status"]; got != "out" {
+		t.Fatalf("order status after lockout: %v", got)
+	}
+	// the wait is per order: the seller's other orders are not blocked
+	o2 := cust.must("POST", "/v1/orders", cart(shop, atta, 1))
+	for _, act := range []string{"accept", "ready", "out"} {
+		seller.must("POST", "/v1/me/shop/orders/"+o2["id"].(string), map[string]any{"action": act})
+	}
+	if d := seller.must("POST", "/v1/me/shop/orders/"+o2["id"].(string), map[string]any{"action": "delivered", "otp": o2["otp"]}); d["status"] != "delivered" {
+		t.Fatalf("another order: %v", d)
+	}
+}
+
 func TestOrderPlaceDeliverAndPay(t *testing.T) {
 	_, client := setup(t)
 	seller, shop, atta, milk := sellerWithProducts(t, client, "+919876563001")
@@ -117,10 +157,10 @@ func TestOrderPlaceDeliverAndPay(t *testing.T) {
 		t.Fatalf("late cancel: %d %v", code, out)
 	}
 	// delivery needs the customer's code
-	if code, out := seller.do("POST", "/v1/me/shop/orders/"+ref, map[string]any{"action": "delivered", "otp": "0000"}); code != 409 || errCode(out) != "otp_wrong" {
+	otp := cust.must("GET", "/v1/orders/"+ref, nil)["otp"].(string)
+	if code, out := seller.do("POST", "/v1/me/shop/orders/"+ref, map[string]any{"action": "delivered", "otp": wrongCode(otp)}); code != 409 || errCode(out) != "otp_wrong" {
 		t.Fatalf("wrong otp: %d %v", code, out)
 	}
-	otp := cust.must("GET", "/v1/orders/"+ref, nil)["otp"].(string)
 	done := seller.must("POST", "/v1/me/shop/orders/"+ref, map[string]any{"action": "delivered", "otp": otp})
 	if done["status"] != "delivered" || done["open"] != false || fmt.Sprint(done["actions"]) != "[paid]" {
 		t.Fatalf("delivered: %v", done)
