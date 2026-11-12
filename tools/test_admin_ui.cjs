@@ -17,7 +17,7 @@ test('admin navigation follows explicit server permissions, never role names alo
   const c = logic();
   assert.deepEqual(Array.from(c.adminTabs({ role: 'owner', permissions: [] })), ['dashboard']);
   assert.deepEqual(Array.from(c.adminTabs({ permissions: ['view_users', 'view_orders'] })), ['dashboard', 'customers', 'orders', 'stores', 'catalog', 'storeorders']);
-  assert.deepEqual(Array.from(c.adminTabs({ permissions: ['view_finance', 'view_audit'] })), ['dashboard', 'payments', 'accounts', 'activity']);
+  assert.deepEqual(Array.from(c.adminTabs({ permissions: ['view_finance', 'view_audit'] })), ['dashboard', 'storeorders', 'payments', 'accounts', 'activity']);
 });
 test('paging and filters remain server queries, search resets to the first page', () => {
   const c = logic();

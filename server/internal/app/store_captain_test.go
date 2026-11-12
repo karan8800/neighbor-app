@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/neighbor-app/server/internal/db"
@@ -299,6 +300,17 @@ func TestStoreAdminOrdersAndLedger(t *testing.T) {
 	if code, _ := f.admin.do("POST", "/v1/admin/store-orders/"+ref, map[string]any{"action": "paid"}); code != 400 {
 		t.Fatalf("paid without a reason: %d", code)
 	}
+	// the bill is final only once every shop has packed (a shop could still drop an item)
+	if code, out := f.admin.do("POST", "/v1/admin/store-orders/"+ref, map[string]any{"action": "paid", "reason": "UPI ref 4421 seen"}); code != 409 || errCode(out) != "bill_open" {
+		t.Fatalf("paid before packing: %d %v", code, out)
+	}
+	for _, s := range []*tc{f.s1, f.s2} {
+		for _, b := range s.must("GET", "/v1/me/shop/bags", nil)["items"].([]any) {
+			if b.(map[string]any)["order"] == ref {
+				s.must("POST", "/v1/me/shop/bags/"+ref, map[string]any{"action": "packed"})
+			}
+		}
+	}
 	paid := f.admin.must("POST", "/v1/admin/store-orders/"+ref, map[string]any{"action": "paid", "reason": "UPI ref 4421 seen"})
 	if paid["payment"].(map[string]any)["state"] != "paid" || paid["otp"] != nil || paid["margin"] == nil {
 		t.Fatalf("admin paid: %v", paid)
@@ -310,9 +322,14 @@ func TestStoreAdminOrdersAndLedger(t *testing.T) {
 	if len(list) != 1 || list[0].(map[string]any)["id"] != ref || len(list[0].(map[string]any)["bags"].([]any)) != 1 {
 		t.Fatalf("admin open orders: %v", list)
 	}
-	// admin cancel before pickup restores everything
-	f.admin.must("POST", "/v1/admin/store-orders/"+ref, map[string]any{"action": "cancel", "reason": "Customer called"})
-	if o := f.cust.must("GET", "/v1/store/orders/"+ref, nil); o["status"] != "cancelled" {
+	// a paid order can't be cancelled here (no refund flow yet)
+	if code, out := f.admin.do("POST", "/v1/admin/store-orders/"+ref, map[string]any{"action": "cancel", "reason": "Customer called"}); code != 409 || errCode(out) != "paid" {
+		t.Fatalf("cancel a paid order: %d %v", code, out)
+	}
+	// admin cancel of an unpaid order before pickup; the staff reason stays in the audit log
+	ref3 := f.cust.must("POST", "/v1/store/orders", storeCart(f.atta, 1))["id"].(string)
+	f.admin.must("POST", "/v1/admin/store-orders/"+ref3, map[string]any{"action": "cancel", "reason": "Fraud suspected"})
+	if o := f.cust.must("GET", "/v1/store/orders/"+ref3, nil); o["status"] != "cancelled" || strings.Contains(fmt.Sprint(o), "Fraud") {
 		t.Fatalf("admin cancel: %v", o)
 	}
 	if code, _ := f.admin.do("POST", "/v1/admin/store-orders/ND-1", map[string]any{"action": "cancel", "reason": "No such"}); code != 404 {

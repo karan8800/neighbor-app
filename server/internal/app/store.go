@@ -86,6 +86,9 @@ func (it *storeItem) json() map[string]any {
 
 func (a *App) storeHome(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
+	if !a.rl.allow(fmt.Sprintf("store:%d", currentUser(r).ID), 60, 120) {
+		return errRate
+	}
 	lat, lng, _, okc := bazaarCenter(r)
 	if !okc {
 		return conflict("no_location", "Set your area to see what we deliver to you.")
@@ -379,6 +382,9 @@ func (a *App) storeQuoteHandler(w http.ResponseWriter, r *http.Request) error {
 	var in storeCartIn
 	if err := readJSON(r, &in); err != nil {
 		return err
+	}
+	if !a.rl.allow(fmt.Sprintf("store-quote:%d", currentUser(r).ID), 30, 60) {
+		return errRate
 	}
 	if err := in.check(); err != nil {
 		return err
@@ -854,10 +860,16 @@ func (a *App) closeStoreOrder(ctx context.Context, tx *sql.Tx, o *storeOrderRow,
 	return nil
 }
 
-// restoreBagStock gives back the stock of an order's live bags (bag 0) or of one bag.
+// restoreBagStock gives back the stock of an order's live bags (bag 0) or of one bag. The copies are locked in id
+// order first, the order placing uses, so a cancel and a place never deadlock; stock never passes the 100000 cap.
 func restoreBagStock(ctx context.Context, tx *sql.Tx, orderID, bagID int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE products p SET stock = p.stock + i.qty, updated_at = now()
-		FROM store_order_items i JOIN store_bags b ON b.id = i.bag_id
-		WHERE i.order_id = $1 AND ($2 = 0 OR b.id = $2) AND b.status IN ('placed', 'packed') AND i.product_id = p.id AND p.stock IS NOT NULL`, orderID, bagID)
+	const lines = `SELECT i.product_id, sum(i.qty) AS qty FROM store_order_items i JOIN store_bags b ON b.id = i.bag_id
+		WHERE i.order_id = $1 AND ($2 = 0 OR b.id = $2) AND b.status IN ('placed', 'packed') GROUP BY 1`
+	if _, err := tx.ExecContext(ctx, `SELECT p.id FROM products p WHERE p.id IN (SELECT l.product_id FROM (`+lines+`) l) ORDER BY p.id FOR UPDATE`,
+		orderID, bagID); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE products p SET stock = LEAST(p.stock + l.qty, 100000), updated_at = now()
+		FROM (`+lines+`) l WHERE p.id = l.product_id AND p.stock IS NOT NULL`, orderID, bagID)
 	return err
 }

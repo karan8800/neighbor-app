@@ -22,6 +22,7 @@ const (
 	jobReofferAfter = 5 * time.Minute
 	jobMaxTries     = 5
 	jobLockFor      = 10 * time.Minute
+	jobMaxOffers    = 12 // about an hour of re-offers; after that the job waits in the list without pushes
 )
 
 // offerJob creates the order's job and pushes it to captains near the store (the order row is locked).
@@ -70,8 +71,8 @@ func (a *App) pushJobOffer(ctx context.Context, q interface {
 
 // reofferJobs: the sweep pushes jobs nobody took again every few minutes. Safe on several servers.
 func (a *App) reofferJobs(ctx context.Context) error {
-	rows, err := a.db.QueryContext(ctx, `SELECT order_id FROM delivery_jobs WHERE status = 'offered' AND updated_at < now() - $1::interval LIMIT 50`,
-		fmt.Sprintf("%d seconds", int(jobReofferAfter.Seconds())))
+	rows, err := a.db.QueryContext(ctx, `SELECT order_id FROM delivery_jobs WHERE status = 'offered' AND offers < $2 AND updated_at < now() - $1::interval LIMIT 50`,
+		fmt.Sprintf("%d seconds", int(jobReofferAfter.Seconds())), jobMaxOffers)
 	if err != nil {
 		return err
 	}
@@ -91,7 +92,7 @@ func (a *App) reofferJobs(ctx context.Context) error {
 			return err
 		}
 		res, err := tx.ExecContext(ctx, `UPDATE delivery_jobs SET offers = offers + 1, updated_at = now()
-			WHERE order_id = $1 AND status = 'offered' AND updated_at < now() - $2::interval`, id, fmt.Sprintf("%d seconds", int(jobReofferAfter.Seconds())))
+			WHERE order_id = $1 AND status = 'offered' AND offers < $3 AND updated_at < now() - $2::interval`, id, fmt.Sprintf("%d seconds", int(jobReofferAfter.Seconds())), jobMaxOffers)
 		if err == nil {
 			if n, _ := res.RowsAffected(); n == 1 {
 				err = a.pushJobOffer(ctx, tx, id)
@@ -272,7 +273,7 @@ func (a *App) captainJobs(w http.ResponseWriter, r *http.Request) error {
 	} else if !errors.Is(err, errNotFound) {
 		return err
 	}
-	if c.Online && out["active"] == nil {
+	if c.Online && out["active"] == nil && !me.Paused { // a paused account takes no new deliveries
 		rows, err := a.db.QueryContext(ctx, `SELECT `+jobCols+` JOIN store_orders o ON o.id = j.order_id JOIN stores st ON st.id = o.store_id
 			JOIN captains c ON c.user_id = $1
 			WHERE j.status = 'offered' AND o.customer_id <> $1 AND c.loc IS NOT NULL AND ST_DWithin(c.loc, st.loc, $2)
@@ -330,7 +331,11 @@ func (a *App) captainJobAction(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	// lock order: the order, then its job
+	// lock order: the captain, the order, then its job. Holding the captain's row makes two accepts by the same
+	// captain run one after the other, so the second one sees "busy" instead of hitting the unique index.
+	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM captains WHERE user_id = $1 FOR UPDATE`, me.ID); err != nil {
+		return err
+	}
 	var orderID int64
 	if err := tx.QueryRowContext(ctx, `SELECT order_id FROM delivery_jobs WHERE public_id = $1`, pub).Scan(&orderID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -350,6 +355,8 @@ func (a *App) captainJobAction(w http.ResponseWriter, r *http.Request) error {
 	switch in.Action {
 	case "accept":
 		switch {
+		case me.Paused:
+			return errf(http.StatusForbidden, "paused", "Your account is paused, so you can't take new deliveries. Message Support if you think that's wrong.")
 		case j.Status != "offered":
 			return conflict("taken", "Another captain took this one.")
 		case !c.Online:

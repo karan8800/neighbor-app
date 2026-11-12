@@ -219,7 +219,7 @@ func (a *App) shopBagAction(w http.ResponseWriter, r *http.Request) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE store_bags SET status = 'packed', packed_at = now(), updated_at = now() WHERE id = $1`, b.ID); err != nil {
 			return err
 		}
-	} else if err := a.rejectBag(ctx, tx, b, reason); err != nil {
+	} else if err := a.rejectBag(ctx, tx, b, reason, true); err != nil {
 		return err
 	}
 	o, err := a.loadStoreOrder(ctx, tx, orderID, false)
@@ -242,20 +242,10 @@ func (a *App) shopBagAction(w http.ResponseWriter, r *http.Request) error {
 	return ok(w, b.sellerJSON())
 }
 
-// rejectBag: the shop can't supply its bag. Its stock comes back and those copies are switched out of stock;
-// each line moves to another shop of the store that has it (its bag, or a new one), or is dropped.
-func (a *App) rejectBag(ctx context.Context, tx *sql.Tx, b *bagRow, reason string) error {
-	if err := restoreBagStock(ctx, tx, b.OrderID, b.ID); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE products SET in_stock = false, updated_at = now()
-		WHERE id IN (SELECT product_id FROM store_order_items WHERE bag_id = $1)`, b.ID); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE store_bags SET status = 'rejected', reject_reason = $2, closed_at = now(), updated_at = now() WHERE id = $1`,
-		b.ID, reason); err != nil {
-		return err
-	}
+// rejectBag: the shop can't supply its bag. Its stock comes back (and, when the shop said so, those copies are
+// switched out of stock); each line moves to another shop of the store that has it (its bag, or a new one), or is
+// dropped.
+func (a *App) rejectBag(ctx context.Context, tx *sql.Tx, b *bagRow, reason string, markOut bool) error {
 	if err := a.loadBagLines(ctx, tx, b); err != nil {
 		return err
 	}
@@ -265,33 +255,70 @@ func (a *App) rejectBag(ctx context.Context, tx *sql.Tx, b *bagRow, reason strin
 		WHERE o.id = $1`, b.OrderID).Scan(&storeID, &lat, &lng); err != nil {
 		return err
 	}
+	// 1. choose where each line goes, without locks: another live copy in the store, at a shop that hasn't turned
+	// this order down, with enough stock
+	type move struct {
+		l                      storeOrderLine
+		pid, shopID, catalogID int64
+	}
+	var moves []move
+	pids := []int64{}
 	for _, l := range b.Lines {
-		// another live copy in the store, at a shop that hasn't turned this order down, with enough stock
-		var pid, shopID int64
-		var catalogID int64
+		m := move{l: l}
 		err := tx.QueryRowContext(ctx, `SELECT p.id, p.shop_id, p.catalog_id FROM products p JOIN shops s ON s.id = p.shop_id JOIN users u ON u.id = s.owner_id
 			JOIN catalog_items c ON c.id = p.catalog_id
-			WHERE c.public_id = $2 AND s.store_id = $1 AND s.status = 'active' AND s.is_open AND NOT u.paused
+			WHERE c.public_id = $2 AND c.status = 'active' AND s.store_id = $1 AND s.id <> $7 AND s.status = 'active' AND s.is_open AND NOT u.paused
 			  AND p.status = 'active' AND p.in_stock AND (p.stock IS NULL OR p.stock >= $3)
 			  AND NOT EXISTS (SELECT 1 FROM store_bags x WHERE x.order_id = $4 AND x.shop_id = s.id AND x.status IN ('rejected', 'picked'))
 			ORDER BY EXISTS (SELECT 1 FROM store_bags x WHERE x.order_id = $4 AND x.shop_id = s.id) DESC,
 				ST_Distance(s.loc, ST_SetSRID(ST_MakePoint($6, $5), 4326)::geography), p.id
-			LIMIT 1 FOR UPDATE OF p`, storeID, l.CatalogPub, l.Qty, b.OrderID, lat, lng).Scan(&pid, &shopID, &catalogID)
+			LIMIT 1`, storeID, l.CatalogPub, l.Qty, b.OrderID, lat, lng, b.ShopID).Scan(&m.pid, &m.shopID, &m.catalogID)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue // dropped: the customer isn't charged for it
 		}
 		if err != nil {
 			return err
 		}
-		var bagID int64
-		var owner int64
+		moves = append(moves, m)
+		pids = append(pids, m.pid)
+	}
+	// 2. lock this bag's copies and the chosen ones together in id order (placing locks in the same order)
+	if _, err := tx.ExecContext(ctx, `SELECT id FROM products WHERE id = ANY($1) OR id IN (SELECT product_id FROM store_order_items WHERE bag_id = $2)
+		ORDER BY id FOR UPDATE`, pq.Array(pids), b.ID); err != nil {
+		return err
+	}
+	if err := restoreBagStock(ctx, tx, b.OrderID, b.ID); err != nil {
+		return err
+	}
+	if markOut {
+		if _, err := tx.ExecContext(ctx, `UPDATE products SET in_stock = false, updated_at = now()
+			WHERE id IN (SELECT product_id FROM store_order_items WHERE bag_id = $1)`, b.ID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE store_bags SET status = 'rejected', reject_reason = $2, closed_at = now(), updated_at = now() WHERE id = $1`,
+		b.ID, reason); err != nil {
+		return err
+	}
+	// 3. move each line whose copy still qualifies now that it is locked
+	for _, m := range moves {
+		var still bool
+		if err := tx.QueryRowContext(ctx, `SELECT p.status = 'active' AND p.in_stock AND (p.stock IS NULL OR p.stock >= $2) FROM products p WHERE p.id = $1`,
+			m.pid, m.l.Qty).Scan(&still); err != nil {
+			return err
+		}
+		if !still {
+			continue
+		}
+		var bagID, owner int64
 		var fresh bool
 		if err := tx.QueryRowContext(ctx, `WITH ins AS (INSERT INTO store_bags (order_id, shop_id, pickup_code) VALUES ($1, $2, $3)
 				ON CONFLICT (order_id, shop_id) DO UPDATE SET status = 'placed', packed_at = NULL, updated_at = now() RETURNING id, (xmax = 0) AS fresh)
-			SELECT ins.id, ins.fresh, s.owner_id FROM ins, shops s WHERE s.id = $2`, b.OrderID, shopID, randomDigits(4)).Scan(&bagID, &fresh, &owner); err != nil {
+			SELECT ins.id, ins.fresh, s.owner_id FROM ins, shops s WHERE s.id = $2`, b.OrderID, m.shopID, randomDigits(4)).Scan(&bagID, &fresh, &owner); err != nil {
 			return err
 		}
-		line := &storeLine{CatalogID: catalogID, ProductID: pid, Name: l.Name, Unit: l.Unit, Photo: l.Photo, Price: l.Price, ShopPrice: l.ShopPrice, Qty: l.Qty}
+		l := m.l
+		line := &storeLine{CatalogID: m.catalogID, ProductID: m.pid, Name: l.Name, Unit: l.Unit, Photo: l.Photo, Price: l.Price, ShopPrice: l.ShopPrice, Qty: l.Qty}
 		if err := addBagLine(ctx, tx, b.OrderID, bagID, line); err != nil {
 			return err
 		}
@@ -305,6 +332,83 @@ func (a *App) rejectBag(ctx context.Context, tx *sql.Tx, b *bagRow, reason strin
 		}
 	}
 	return refreshBagShares(ctx, tx, b.OrderID)
+}
+
+// bagPackTimeout: a bag nobody packed this long after its last item arrived counts as "can't supply".
+const bagPackTimeout = 20 * time.Minute
+
+const bagStale = `b.status = 'placed' AND b.closed_at IS NULL
+	AND GREATEST(b.created_at, (SELECT max(i.created_at) FROM store_order_items i WHERE i.bag_id = b.id)) < now() - $1::interval`
+
+// expireStoreBags (sweep): the items of a bag nobody packed in time go to another shop of the store, or drop, so an
+// order never waits for ever on one shop. The slow shop keeps its stock switches and gets a push.
+func (a *App) expireStoreBags(ctx context.Context) error {
+	interval := fmt.Sprintf("%d seconds", int(bagPackTimeout.Seconds()))
+	rows, err := a.db.QueryContext(ctx, `SELECT b.id, b.order_id FROM store_bags b WHERE `+bagStale+` ORDER BY b.id LIMIT 50`, interval)
+	if err != nil {
+		return err
+	}
+	type stale struct{ bag, order int64 }
+	var list []stale
+	for rows.Next() {
+		var x stale
+		if err := rows.Scan(&x.bag, &x.order); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, x := range list {
+		if err := a.expireStoreBag(ctx, x.bag, x.order, interval); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *App) expireStoreBag(ctx context.Context, bagID, orderID int64, interval string) error {
+	tx, err := a.begin(ctx, "sweep")
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	o, err := a.loadStoreOrder(ctx, tx, orderID, true) // the order first, like every store-order change
+	if err != nil {
+		return err
+	}
+	b, err := scanBag(tx.QueryRowContext(ctx, `SELECT `+bagCols+` WHERE b.id = $2 AND `+bagStale+` FOR UPDATE OF b`, interval, bagID))
+	if errors.Is(err, errNotFound) || (err == nil && (!o.open() || b.OrderStatus == "cancelled")) {
+		return nil // packed, re-filled or cancelled meanwhile
+	}
+	if err != nil {
+		return err
+	}
+	if err := a.rejectBag(ctx, tx, b, "Not packed in time", false); err != nil {
+		return err
+	}
+	var owner int64
+	if err := tx.QueryRowContext(ctx, `SELECT owner_id FROM shops WHERE id = $1`, b.ShopID).Scan(&owner); err != nil {
+		return err
+	}
+	if err := a.enqueuePushTx(ctx, tx, []int64{owner}, pushNote{Kind: "deal", Tag: "bag-" + b.ref(), Title: "Bag " + b.ref() + " went to another shop",
+		Body: "It wasn't packed within 20 minutes. Keep your shop open only when you can pack.", Data: map[string]string{"type": "bag", "order": b.ref(), "side": "shop"}}); err != nil {
+		return err
+	}
+	if o, err = a.loadStoreOrder(ctx, tx, orderID, false); err != nil {
+		return err
+	}
+	if o, err = a.advanceStoreOrder(ctx, tx, o); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	a.storeOrderChanged(ctx, o)
+	return nil
 }
 
 // advanceStoreOrder moves a locked order on after a bag changed: nothing left → cancelled; some bags packed →

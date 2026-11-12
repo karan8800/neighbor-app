@@ -5432,11 +5432,13 @@ function adminStoreOrdersHTML() {
     <div id="admRows" aria-live="polite"></div><div id="admPager"></div>`;
 }
 function adminStoreOrderRow(o) {
-  const pay = o.payment || {}, can = { cancel: adminCan("manage_orders") && ["placed", "packing", "ready"].includes(o.status), paid: adminCan("manage_finance") && o.open === true && pay.method === "upi" && pay.state !== "paid" };
+  const pay = o.payment || {}, collected = Array.isArray(o.bags) && o.bags.some(b => b && b.status === "picked"),
+    can = { cancel: adminCan("manage_orders") && ["placed", "packing", "ready"].includes(o.status) && pay.state !== "paid" && !collected,
+      paid: adminCan("manage_finance") && o.open === true && pay.method === "upi" && pay.state !== "paid" && ["ready", "picked"].includes(o.status) };
   const bags = bzArr(o.bags).map(b => `<li><span class="pill shop-code num">${esc(str(b.shop, 12))}</span> ${esc(str(b.name, 60))} · ${Math.round(numIn(b.items, 0, 999, 0))} items <span class="pill ${bagTone(b.status)}">${esc(bagStatusLabel(b))}</span></li>`).join("");
   return `<article class="card admin-record"><div class="admin-record-head"><b class="num">${esc(o.id)}</b><span class="pill ${orderTone(o.status)}">${esc(storeStatusLabel(o))}</span></div>
     <p class="num"><b>${inr(rupeesIn(o.total))}</b> · ${esc(payLabel(pay))} · ${esc(str(o.customer?.name, 40) || "Customer")} · ${esc(str(o.store?.code, 12))}</p>
-    <p class="muted num">Shops ${inr(rupeesIn(o.shopsShare))} · captain ${inr(rupeesIn(o.riderFee))} · NeighborDoor ${inr(rupeesIn(o.margin))}${o.rider ? ` · ${esc(str(o.rider.number, 12))} ${esc(str(o.rider.name, 30))}` : ""}${o.job ? ` · job ${esc(str(o.job, 12))}` : ""}</p>
+    <p class="muted num">${o.margin != null ? `Shops ${inr(rupeesIn(o.shopsShare))} · captain ${inr(rupeesIn(o.riderFee))} · NeighborDoor ${inr(rupeesIn(o.margin))}` : `${(o.bags || []).length} bag${(o.bags || []).length === 1 ? "" : "s"}`}${o.rider ? ` · ${esc(str(o.rider.number, 12))} ${esc(str(o.rider.name, 30))}` : ""}${o.job ? ` · job ${esc(str(o.job, 12))}` : ""}</p>
     ${bags ? `<ul class="adm-bags">${bags}</ul>` : ""}
     <p class="muted">${esc(itemsSummary(o.items, 90))} · ${esc(fmtDT(o.createdAt))}</p>
     ${o.status === "cancelled" && o.cancelReason ? `<p class="muted">Cancelled: ${esc(str(o.cancelReason, 200))}</p>` : ""}
@@ -7016,9 +7018,9 @@ function routeSVG(start, pickup, drop, pickupLabel = "Pickup") {
 // ---------- admin policy helpers ----------
 function adminTabs(access) {
   const allowed = new Set(access?.permissions || []);
-  return [['dashboard', null], ['customers', 'view_users'], ['orders', 'view_orders'], ['stores', 'view_orders'], ['catalog', 'view_orders'], ['storeorders', 'view_orders'],
+  return [['dashboard', null], ['customers', 'view_users'], ['orders', 'view_orders'], ['stores', 'view_orders'], ['catalog', 'view_orders'], ['storeorders', ['view_orders', 'view_finance']],
     ['payments', 'view_finance'], ['accounts', 'view_finance'], ['staff', 'manage_staff'], ['activity', 'view_audit'], ['settings', 'manage_settings']]
-    .filter(([, permission]) => !permission || allowed.has(permission)).map(([tab]) => tab);
+    .filter(([, permission]) => !permission || [].concat(permission).some(p => allowed.has(p))).map(([tab]) => tab);
 }
 function adminPageQuery(state) {
   const q = new URLSearchParams({ limit: '25', offset: String(Math.max(0, Math.floor(Number(state.offset) || 0))) });

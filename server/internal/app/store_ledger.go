@@ -212,18 +212,26 @@ func (a *App) adminLedgerSettle(w http.ResponseWriter, r *http.Request) error {
 
 // ---------- admin: store orders ----------
 
-func (o *storeOrderRow) adminJSON(ctx context.Context, a *App) map[string]any {
+// adminJSON: the order for staff. NeighborDoor's money split (shops' share, margin, rider fee) only for finance.
+func (o *storeOrderRow) adminJSON(ctx context.Context, a *App, finance bool) map[string]any {
 	m := a.storeOrderCustomerJSON(ctx, o)
 	delete(m, "otp")
 	m["customer"] = map[string]any{"name": o.CustomerName}
-	m["shopsShare"], m["margin"], m["riderFee"] = o.ShopsShare, o.Margin, o.RiderFee
+	if finance {
+		m["shopsShare"], m["margin"], m["riderFee"] = o.ShopsShare, o.Margin, o.RiderFee
+	}
 	return m
 }
 
-// adminStoreOrders: GET /v1/admin/store-orders?open=1 — newest first, with each order's bags.
+// adminStoreOrders: GET /v1/admin/store-orders?open=1 — newest first, with each order's bags. Operations and
+// support see the orders (view_orders); finance sees them too, to mark UPI received, plus the money split.
 func (a *App) adminStoreOrders(w http.ResponseWriter, r *http.Request) error {
-	if err := a.requireAdminPermission(r, "view_orders"); err != nil {
-		return err
+	me := currentUser(r)
+	finance := a.hasAdminPermission(me, "view_finance")
+	if !finance {
+		if err := a.requireAdminPermission(r, "view_orders"); err != nil {
+			return err
+		}
 	}
 	ctx := r.Context()
 	open := r.URL.Query().Get("open") == "1"
@@ -250,7 +258,7 @@ func (a *App) adminStoreOrders(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		m := o.adminJSON(ctx, a)
+		m := o.adminJSON(ctx, a, finance)
 		bags, err := a.jobBags(ctx, a.db, o.ID)
 		if err != nil {
 			return err
@@ -305,15 +313,27 @@ func (a *App) adminStoreOrderAction(w http.ResponseWriter, r *http.Request) erro
 	}
 	switch in.Action {
 	case "cancel":
-		if !o.open() || o.Status == "picked" {
+		var collected bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM store_bags WHERE order_id = $1 AND status = 'picked')`, o.ID).Scan(&collected); err != nil {
+			return err
+		}
+		if !o.open() || o.Status == "picked" || collected {
 			return conflict("too_late", "The captain already has this order, or it is finished. It can't be cancelled now.")
 		}
-		if err := a.closeStoreOrder(ctx, tx, o, "admin", "Cancelled by NeighborDoor: "+reason); err != nil {
+		if o.PayState == "paid" {
+			return conflict("paid", "This order is already paid, so it can't be cancelled here. Refund the customer first, then message Support.")
+		}
+		// the staff reason stays in the audit log; the customer gets a plain message
+		if err := a.closeStoreOrder(ctx, tx, o, "admin", "NeighborDoor cancelled this order. You won't be charged."); err != nil {
 			return err
 		}
 	case "paid":
 		if o.PayMethod != "upi" || o.PayState == "paid" || o.Status == "cancelled" {
 			return conflict("wrong_step", "Only an unpaid UPI order can be marked as paid.")
+		}
+		if o.Status == "placed" || o.Status == "packing" {
+			// a shop can still drop items and lower the bill; take the money once the bill is final
+			return conflict("bill_open", "Mark the UPI payment once every shop has packed. The bill can still change until then.")
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE store_orders SET payment_state = 'paid', paid_at = now(), updated_at = now() WHERE id = $1`, o.ID); err != nil {
 			return err
@@ -329,5 +349,5 @@ func (a *App) adminStoreOrderAction(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	a.storeOrderChanged(ctx, o)
-	return ok(w, o.adminJSON(ctx, a))
+	return ok(w, o.adminJSON(ctx, a, a.hasAdminPermission(currentUser(r), "view_finance")))
 }
