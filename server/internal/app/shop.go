@@ -37,6 +37,7 @@ var searchWord = regexp.MustCompile(`[\p{L}\p{N}]+`)
 // ---------- seller: my shop ----------
 
 type shopIn struct {
+	Type     string  `json:"type"` // shop type code (shop_types.go); apps before shop codes send only Category
 	Name     string  `json:"name"`
 	About    string  `json:"about"`
 	Category string  `json:"category"`
@@ -50,7 +51,7 @@ type shopIn struct {
 }
 
 const shopCols = `s.id, s.public_id, s.owner_id, s.name, s.about, s.category, s.area, s.address, ST_Y(s.loc::geometry), ST_X(s.loc::geometry),
-	s.hours, s.logo, s.is_open, s.status, s.verification, s.created_at`
+	s.hours, s.logo, s.is_open, s.status, s.verification, s.created_at, s.shop_type, s.shop_no`
 
 type shopRow struct {
 	ID, OwnerID                                    int64
@@ -59,19 +60,22 @@ type shopRow struct {
 	Hours, Logo, Status, Verification              string
 	IsOpen                                         bool
 	CreatedAt                                      time.Time
+	Type                                           string // shop type code, e.g. "G"
+	No                                             int64  // the shop's number: unique, never changes
 }
 
 func scanShop(sc rowScanner, extra ...any) (*shopRow, error) {
 	s := &shopRow{}
 	err := sc.Scan(append([]any{&s.ID, &s.PublicID, &s.OwnerID, &s.Name, &s.About, &s.Category, &s.Area, &s.Address, &s.Lat, &s.Lng,
-		&s.Hours, &s.Logo, &s.IsOpen, &s.Status, &s.Verification, &s.CreatedAt}, extra...)...)
+		&s.Hours, &s.Logo, &s.IsOpen, &s.Status, &s.Verification, &s.CreatedAt, &s.Type, &s.No}, extra...)...)
 	return s, err
 }
 
 func (s *shopRow) json() map[string]any {
 	return map[string]any{"id": s.PublicID, "name": s.Name, "about": s.About, "category": s.Category, "area": s.Area,
 		"address": s.Address, "hours": s.Hours, "logo": s.Logo, "isOpen": s.IsOpen, "status": s.Status,
-		"verification": s.Verification, "createdAt": s.CreatedAt.UnixMilli()}
+		"verification": s.Verification, "createdAt": s.CreatedAt.UnixMilli(),
+		"type": s.Type, "number": s.No, "code": shopCode(s.Type, s.No)}
 }
 
 func (a *App) myShop(ctx context.Context, q queryer, uid int64) (*shopRow, error) {
@@ -112,11 +116,23 @@ func (a *App) putMyShop(w http.ResponseWriter, r *http.Request) error {
 		return errPaused
 	}
 	name, about, address, hours, area := clean(in.Name, 60), clean(in.About, 300), clean(in.Address, 200), clean(in.Hours, 60), clean(in.Area, 80)
+	// The type decides the shop's code and its products' default category. An app from before shop codes
+	// sends only the category: a new shop then gets the matching type, an existing one keeps its type.
+	typ, setType := strings.ToUpper(strings.TrimSpace(in.Type)), in.Type != ""
+	category := in.Category
+	if setType {
+		if _, known := shopTypes[typ]; !known {
+			return badRequest("Pick what kind of shop this is.")
+		}
+		category = shopTypes[typ]
+	} else {
+		typ = categoryShopType[category]
+	}
 	switch {
 	case utf8.RuneCountInString(name) < 2:
 		return badRequest("Give your shop a name.")
-	case !shopCategories[in.Category]:
-		return badRequest("Pick what your shop sells.")
+	case !shopCategories[category]:
+		return badRequest("Pick what kind of shop this is.")
 	case !okLatLng(in.Lat, in.Lng):
 		return badRequest("Set your shop's location on the map.")
 	case address == "":
@@ -136,13 +152,61 @@ func (a *App) putMyShop(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO shops (public_id, owner_id, name, about, category, area, address, loc, hours, logo, is_open)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, ST_SetSRID(ST_MakePoint($9, $8), 4326)::geography, $10, $11, $12)
-		ON CONFLICT (owner_id) DO UPDATE SET name = $3, about = $4, category = $5, area = $6, address = $7,
-		  loc = ST_SetSRID(ST_MakePoint($9, $8), 4326)::geography, hours = $10, logo = $11, is_open = $12, updated_at = now()`,
-		newPublicID('s'), me.ID, name, about, in.Category, area, address, in.Lat, in.Lng, hours, in.Logo, isOpen)
+	// A shop in a NeighborDoor store keeps its code (written on the rider's bags) and stays within 1 km of the
+	// store's centre. The shop row is locked first; the store is only read, so this never waits on a store change
+	// in the other lock order (store, then shops).
+	var oldType string
+	var storeID sql.NullInt64
+	err = tx.QueryRowContext(ctx, `SELECT shop_type, store_id FROM shops WHERE owner_id = $1 FOR NO KEY UPDATE`, me.ID).Scan(&oldType, &storeID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if storeID.Valid && setType && typ != oldType {
+		return conflict("store_type", "Your shop is part of a NeighborDoor store, and riders know it by its code. Ask NeighborDoor support to change your shop type.")
+	}
+	// shop_no comes from its sequence on the first save and is never written again. An edit is a plain
+	// UPDATE: an upsert would draw (and waste) a sequence number on every save, leaving gaps between shops.
+	update := func() (int64, error) {
+		res, err := tx.ExecContext(ctx, `UPDATE shops SET name = $2, about = $3, category = $4, area = $5, address = $6,
+			  loc = ST_SetSRID(ST_MakePoint($8, $7), 4326)::geography, hours = $9, logo = $10, is_open = $11,
+			  shop_type = CASE WHEN $13 THEN $12 ELSE shop_type END, updated_at = now()
+			WHERE owner_id = $1`,
+			me.ID, name, about, category, area, address, in.Lat, in.Lng, hours, in.Logo, isOpen, typ, setType)
+		if err != nil {
+			return 0, err
+		}
+		return res.RowsAffected()
+	}
+	n, err := update()
 	if err != nil {
 		return err
+	}
+	if n == 0 {
+		res, err := tx.ExecContext(ctx, `INSERT INTO shops (public_id, owner_id, name, about, category, area, address, loc, hours, logo, is_open, shop_type)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, ST_SetSRID(ST_MakePoint($9, $8), 4326)::geography, $10, $11, $12, $13)
+			ON CONFLICT (owner_id) DO NOTHING`,
+			newPublicID('s'), me.ID, name, about, category, area, address, in.Lat, in.Lng, hours, in.Logo, isOpen, typ)
+		if err != nil {
+			return err
+		}
+		// a parallel first save won the insert: apply this save to that shop instead
+		if n, err = res.RowsAffected(); err == nil && n == 0 {
+			_, err = update()
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if storeID.Valid {
+		var storeNo int64
+		var dist float64
+		if err := tx.QueryRowContext(ctx, `SELECT st.number, ST_Distance(s.loc, st.loc) FROM shops s JOIN stores st ON st.id = s.store_id
+			WHERE s.owner_id = $1`, me.ID).Scan(&storeNo, &dist); err != nil {
+			return err
+		}
+		if dist > storeShopMaxM {
+			return conflict("store_far", fmt.Sprintf("Your shop is part of NeighborDoor store %s, and that spot is %s from it. Ask NeighborDoor support before you move your shop.", storeCode(storeNo), kmText(dist)))
+		}
 	}
 	if in.Logo != "" {
 		if err := markUsed(ctx, tx, me.ID, []string{in.Logo}, true); err != nil {
@@ -179,14 +243,17 @@ type productRow struct {
 	Photos                                         []string
 	Status                                         string
 	UpdatedAt                                      time.Time
+	Catalog                                        bool          // a copy of a NeighborDoor catalogue item
+	ShopPrice                                      sql.NullInt64 // the shop's share (catalogue items)
 }
 
-const productCols = `p.id, p.shop_id, p.public_id, p.name, p.brand, p.details, p.category, p.unit, p.price, p.mrp, p.stock, p.in_stock, p.photos, p.status, p.updated_at`
+const productCols = `p.id, p.shop_id, p.public_id, p.name, p.brand, p.details, p.category, p.unit, p.price, p.mrp, p.stock, p.in_stock, p.photos, p.status, p.updated_at,
+	p.catalog_id IS NOT NULL, p.shop_price`
 
 func scanProduct(sc rowScanner, extra ...any) (*productRow, error) {
 	p := &productRow{}
 	err := sc.Scan(append([]any{&p.ID, &p.ShopID, &p.PublicID, &p.Name, &p.Brand, &p.Details, &p.Category, &p.Unit, &p.Price, &p.MRP,
-		&p.Stock, &p.InStock, pq.Array(&p.Photos), &p.Status, &p.UpdatedAt}, extra...)...)
+		&p.Stock, &p.InStock, pq.Array(&p.Photos), &p.Status, &p.UpdatedAt, &p.Catalog, &p.ShopPrice}, extra...)...)
 	return p, err
 }
 
@@ -208,7 +275,10 @@ func (p *productRow) json() map[string]any {
 // sellerJSON adds what only the seller sees: details, stock count, the on/off switch and status.
 func (p *productRow) sellerJSON() map[string]any {
 	m := p.json()
-	m["details"], m["switch"], m["status"], m["stock"] = p.Details, p.InStock, p.Status, nil
+	m["details"], m["switch"], m["status"], m["stock"], m["catalog"], m["shopPrice"] = p.Details, p.InStock, p.Status, nil, p.Catalog, nil
+	if p.ShopPrice.Valid {
+		m["shopPrice"] = p.ShopPrice.Int64
+	}
 	if p.Stock.Valid {
 		m["stock"] = p.Stock.Int64
 	}
@@ -325,16 +395,19 @@ func (a *App) editProduct(w http.ResponseWriter, r *http.Request) error {
 	if !a.rl.allow(fmt.Sprintf("product:%d", me.ID), 30, 30) {
 		return errRate
 	}
-	in, err := a.cleanProduct(ctx, me.ID, in)
-	if err != nil {
-		return err
-	}
 	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	old, err := a.loadMyProduct(ctx, tx, me.ID, chi.URLParam(r, "id"))
+	if err != nil {
+		return err
+	}
+	if old.Catalog { // before the field checks, so the seller hears why
+		return errCatalogItem
+	}
+	in, err = a.cleanProduct(ctx, me.ID, in)
 	if err != nil {
 		return err
 	}
@@ -409,6 +482,9 @@ func (a *App) removeProduct(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if p.Catalog {
+		return errCatalogItem
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE products SET status = 'removed', updated_at = now() WHERE id = $1`, p.ID); err != nil {
 		return err
 	}
@@ -456,15 +532,15 @@ func bazaarCenter(r *http.Request) (float64, float64, string, bool) {
 
 // the shops a customer can buy from: open for business, owner not paused, within the radius.
 const liveShopsCTE = `near AS (
-	SELECT s.id, s.public_id, s.name, s.category, s.area, s.logo, s.is_open, s.verification,
+	SELECT s.id, s.public_id, s.name, s.category, s.area, s.logo, s.is_open, s.verification, s.shop_type || '-' || s.shop_no AS code, s.shop_no,
 	       ST_Distance(s.loc, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography) AS dist
 	FROM shops s JOIN users o ON o.id = s.owner_id
 	WHERE s.status = 'active' AND NOT o.paused
 	  AND ST_DWithin(s.loc, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography, $3, false))`
 
-func shopCard(pub, name, category, area, logo string, open bool, verification string, dist float64) map[string]any {
+func shopCard(pub, name, category, area, logo string, open bool, verification string, dist float64, code string) map[string]any {
 	return map[string]any{"id": pub, "name": name, "category": category, "area": area, "logo": logo, "isOpen": open,
-		"verified": verification == "verified", "distanceM": int(math.Round(dist))}
+		"verified": verification == "verified", "distanceM": int(math.Round(dist)), "code": code}
 }
 
 // bazaarHome: GET /v1/bazaar — categories, nearby shops and fresh products around the customer.
@@ -510,7 +586,7 @@ func (a *App) bazaarHome(w http.ResponseWriter, r *http.Request) error {
 
 func (a *App) nearShops(ctx context.Context, lat, lng, radius float64) ([]map[string]any, error) {
 	rows, err := a.db.QueryContext(ctx, `WITH `+liveShopsCTE+`
-		SELECT n.public_id, n.name, n.category, n.area, n.logo, n.is_open, n.verification, n.dist,
+		SELECT n.public_id, n.name, n.category, n.area, n.logo, n.is_open, n.verification, n.dist, n.code,
 		       (SELECT count(*) FROM products p WHERE p.shop_id = n.id AND p.status = 'active' AND p.in_stock)
 		FROM near n ORDER BY n.is_open DESC, n.dist ASC LIMIT 50`, lat, lng, radius)
 	if err != nil {
@@ -519,17 +595,17 @@ func (a *App) nearShops(ctx context.Context, lat, lng, radius float64) ([]map[st
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		var pub, name, cat, area, logo, ver string
+		var pub, name, cat, area, logo, ver, code string
 		var open bool
 		var dist float64
 		var count int
-		if err := rows.Scan(&pub, &name, &cat, &area, &logo, &open, &ver, &dist, &count); err != nil {
+		if err := rows.Scan(&pub, &name, &cat, &area, &logo, &open, &ver, &dist, &code, &count); err != nil {
 			return nil, err
 		}
 		if count == 0 {
 			continue // an empty shop isn't worth a customer's tap yet
 		}
-		s := shopCard(pub, name, cat, area, logo, open, ver, dist)
+		s := shopCard(pub, name, cat, area, logo, open, ver, dist, code)
 		s["products"] = count
 		out = append(out, s)
 	}
@@ -608,7 +684,7 @@ func (a *App) bazaarProducts(ctx context.Context, lat, lng, radius float64, q, c
 		order = "p.id DESC"
 	}
 	rows, err := a.db.QueryContext(ctx, `WITH `+liveShopsCTE+`
-		SELECT `+productCols+`, n.public_id, n.name, n.category, n.area, n.logo, n.is_open, n.verification, n.dist,
+		SELECT `+productCols+`, n.public_id, n.name, n.category, n.area, n.logo, n.is_open, n.verification, n.dist, n.code,
 		       CASE WHEN $4 = '' THEN 0 ELSE ts_rank_cd(p.search, to_tsquery('simple', $4)) * 2 + ts_rank_cd(p.skey, to_tsquery('simple', $9))
 			+ similarity(lower(p.name), $5) + similarity(p.search_key, $10) END AS rank
 		FROM products p JOIN near n ON n.id = p.shop_id
@@ -623,15 +699,15 @@ func (a *App) bazaarProducts(ctx context.Context, lat, lng, radius float64, q, c
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		var spub, sname, scat, sarea, slogo, sver string
+		var spub, sname, scat, sarea, slogo, sver, scode string
 		var sopen bool
 		var dist, rank float64
-		p, err := scanProduct(rows, &spub, &sname, &scat, &sarea, &slogo, &sopen, &sver, &dist, &rank)
+		p, err := scanProduct(rows, &spub, &sname, &scat, &sarea, &slogo, &sopen, &sver, &dist, &scode, &rank)
 		if err != nil {
 			return nil, err
 		}
 		m := p.json()
-		m["shop"] = shopCard(spub, sname, scat, sarea, slogo, sopen, sver, dist)
+		m["shop"] = shopCard(spub, sname, scat, sarea, slogo, sopen, sver, dist, scode)
 		out = append(out, m)
 	}
 	return out, rows.Err()
@@ -668,10 +744,56 @@ func (a *App) bazaarSearch(w http.ResponseWriter, r *http.Request) error {
 	if qv.Get("wide") == "1" {
 		radius = bazaarWideRadius
 	}
-	items, err := a.bazaarProducts(ctx, lat, lng, radius, q, cat, sort, page*shopPageSize, shopPageSize+1)
-	if err == nil && len(items) == 0 && page == 0 && radius == bazaarRadius {
-		radius = bazaarWideRadius
-		items, err = a.bazaarProducts(ctx, lat, lng, radius, q, cat, sort, 0, shopPageSize+1)
+	// shops whose name matches, for "Did you mean the shop?"; a shop code ("G-1001") or number ("1001")
+	// written on a shop's board puts that shop first
+	code, no, _ := parseShopCode(q)
+	isCode := code != "" // a bare number ("5000") may still be a product, like a 5000 mAh power bank
+	words := searchTerms(q)
+	findShops := func(radius float64) ([]map[string]any, error) {
+		shops := []map[string]any{}
+		if len(words) == 0 || page != 0 {
+			return shops, nil
+		}
+		rows, err := a.db.QueryContext(ctx, `WITH `+liveShopsCTE+`
+			SELECT n.public_id, n.name, n.category, n.area, n.logo, n.is_open, n.verification, n.dist, n.code
+			FROM near n WHERE ($5 <> '' AND n.code = $5) OR ($5 = '' AND $6 > 0 AND n.shop_no = $6)
+			   OR lower(n.name) % $4 OR $4 <% lower(n.name) OR lower(n.name) LIKE '%' || $4 || '%'
+			ORDER BY (($5 <> '' AND n.code = $5) OR ($5 = '' AND $6 > 0 AND n.shop_no = $6)) DESC,
+			         similarity(lower(n.name), $4) DESC, n.dist LIMIT 5`, lat, lng, radius, strings.Join(words, " "), code, no)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var pub, name, scat, area, logo, ver, scode string
+			var open bool
+			var dist float64
+			if err := rows.Scan(&pub, &name, &scat, &area, &logo, &open, &ver, &dist, &scode); err != nil {
+				return nil, err
+			}
+			shops = append(shops, shopCard(pub, name, scat, area, logo, open, ver, dist, scode))
+		}
+		return shops, rows.Err()
+	}
+	var items, shops []map[string]any
+	var err error
+	if isCode {
+		// a code from a shop's board names a shop, not a product: look 5 km out only when no shop has it nearby
+		items = []map[string]any{}
+		shops, err = findShops(radius)
+		if err == nil && len(shops) == 0 && page == 0 && radius == bazaarRadius {
+			radius = bazaarWideRadius
+			shops, err = findShops(radius)
+		}
+	} else {
+		items, err = a.bazaarProducts(ctx, lat, lng, radius, q, cat, sort, page*shopPageSize, shopPageSize+1)
+		if err == nil && len(items) == 0 && page == 0 && radius == bazaarRadius {
+			radius = bazaarWideRadius
+			items, err = a.bazaarProducts(ctx, lat, lng, radius, q, cat, sort, 0, shopPageSize+1)
+		}
+		if err == nil {
+			shops, err = findShops(radius)
+		}
 	}
 	if err != nil {
 		return err
@@ -679,28 +801,6 @@ func (a *App) bazaarSearch(w http.ResponseWriter, r *http.Request) error {
 	more := len(items) > shopPageSize
 	if more {
 		items = items[:shopPageSize]
-	}
-	// shops whose name matches, for "Did you mean the shop?"
-	shops := []map[string]any{}
-	if words := searchTerms(q); len(words) > 0 && page == 0 {
-		rows, err := a.db.QueryContext(ctx, `WITH `+liveShopsCTE+`
-			SELECT n.public_id, n.name, n.category, n.area, n.logo, n.is_open, n.verification, n.dist
-			FROM near n WHERE lower(n.name) % $4 OR $4 <% lower(n.name) OR lower(n.name) LIKE '%' || $4 || '%'
-			ORDER BY similarity(lower(n.name), $4) DESC, n.dist LIMIT 5`, lat, lng, radius, strings.Join(words, " "))
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var pub, name, scat, area, logo, ver string
-			var open bool
-			var dist float64
-			if err := rows.Scan(&pub, &name, &scat, &area, &logo, &open, &ver, &dist); err != nil {
-				rows.Close()
-				return err
-			}
-			shops = append(shops, shopCard(pub, name, scat, area, logo, open, ver, dist))
-		}
-		rows.Close()
 	}
 	out := map[string]any{"items": items, "shops": shops, "more": more, "page": page,
 		"radiusKm": radius / 1000, "wider": radius > bazaarRadius}
@@ -757,14 +857,14 @@ func (a *App) shopPage(w http.ResponseWriter, r *http.Request) error {
 // productPage: GET /v1/products/{id} — one product with its shop.
 func (a *App) productPage(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
-	var spub, sname, scat, sarea, slogo, sver, sstatus string
+	var spub, sname, scat, sarea, slogo, sver, sstatus, scode string
 	var sopen, paused bool
 	var owner int64
 	var slat, slng float64
 	p, err := scanProduct(a.db.QueryRowContext(ctx, `SELECT `+productCols+`, s.public_id, s.name, s.category, s.area, s.logo, s.is_open, s.verification,
-			s.status, o.paused, s.owner_id, ST_Y(s.loc::geometry), ST_X(s.loc::geometry)
+			s.status, o.paused, s.owner_id, ST_Y(s.loc::geometry), ST_X(s.loc::geometry), s.shop_type || '-' || s.shop_no
 		FROM products p JOIN shops s ON s.id = p.shop_id JOIN users o ON o.id = s.owner_id WHERE p.public_id = $1`, chi.URLParam(r, "id")),
-		&spub, &sname, &scat, &sarea, &slogo, &sopen, &sver, &sstatus, &paused, &owner, &slat, &slng)
+		&spub, &sname, &scat, &sarea, &slogo, &sopen, &sver, &sstatus, &paused, &owner, &slat, &slng, &scode)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errNotFound
 	}
@@ -777,7 +877,7 @@ func (a *App) productPage(w http.ResponseWriter, r *http.Request) error {
 	}
 	m := p.json()
 	m["details"] = p.Details
-	card := shopCard(spub, sname, scat, sarea, slogo, sopen, sver, 0)
+	card := shopCard(spub, sname, scat, sarea, slogo, sopen, sver, 0, scode)
 	delete(card, "distanceM") // unknown without the customer's point
 	if lat, lng, _, okc := bazaarCenter(r); okc {
 		card["distanceM"] = int(math.Round(haversineKm(lat, lng, slat, slng) * 1000))

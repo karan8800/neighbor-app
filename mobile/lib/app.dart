@@ -4,6 +4,7 @@ import 'core/store.dart';
 import 'features/accounts/seller_hub.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/profile_screen.dart';
+import 'features/captain/captain_screen.dart';
 import 'features/updates/app_update_host.dart';
 import 'ui/nav.dart';
 import 'ui/shell.dart';
@@ -101,38 +102,49 @@ class _Splash extends StatelessWidget {
   }
 }
 
-/// One login, two halves: the customer app (the six tabs) or, on the shop side, only the Seller
-/// Hub. Switching sides closes every page and sheet of the side that was open.
+/// One login, three sides: the customer app (the six tabs), on the shop side only the Seller Hub,
+/// and on the captain side only the Captain screen. Switching sides closes every page and sheet
+/// of the side that was open.
 class AppSides extends StatefulWidget {
-  const AppSides({super.key, this.customer, this.shop});
+  const AppSides({super.key, this.customer, this.shop, this.captain});
 
-  /// Stand-ins for tests; the real app uses [Shell] and [SellerHub].
-  final Widget? customer, shop;
+  /// Stand-ins for tests; the real app uses [Shell], [SellerHub] and [CaptainScreen].
+  final Widget? customer, shop, captain;
 
   @override
   State<AppSides> createState() => _AppSidesState();
 }
 
 class _AppSidesState extends State<AppSides> {
-  bool? _shop;
+  String? _side;
 
   @override
   Widget build(BuildContext context) {
-    final shop = context.store.me.isShop;
-    if (_shop != null && _shop != shop) {
+    final me = context.store.me;
+    final side = me.isShop
+        ? 'shop'
+        : me.isCaptain
+        ? 'captain'
+        : 'customer';
+    if (_side != null && _side != side) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         navigatorKey.currentState?.popUntil((r) => r.isFirst);
       });
     }
-    _shop = shop;
-    return shop
-        ? KeyedSubtree(
-            key: const ValueKey('side-shop'),
-            child: widget.shop ?? const SellerHub(),
-          )
-        : KeyedSubtree(
-            key: const ValueKey('side-customer'),
-            child: widget.customer ?? const Shell(),
-          );
+    _side = side;
+    return switch (side) {
+      'shop' => KeyedSubtree(
+        key: const ValueKey('side-shop'),
+        child: widget.shop ?? const SellerHub(),
+      ),
+      'captain' => KeyedSubtree(
+        key: const ValueKey('side-captain'),
+        child: widget.captain ?? const CaptainScreen(),
+      ),
+      _ => KeyedSubtree(
+        key: const ValueKey('side-customer'),
+        child: widget.customer ?? const Shell(),
+      ),
+    };
   }
 }

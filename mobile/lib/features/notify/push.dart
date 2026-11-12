@@ -13,7 +13,9 @@ import '../../ui/widgets.dart';
 import '../accounts/accounts.dart';
 import '../accounts/hub_orders.dart';
 import '../bazaar/order_screen.dart';
+import '../captain/captain_jobs.dart';
 import '../chats/chat_screen.dart';
+import '../store/store_bags.dart';
 import '../support/support_screen.dart';
 
 import 'push_registration.dart';
@@ -159,6 +161,14 @@ class PushService with WidgetsBindingObserver {
       await _openOrder(d);
       return;
     }
+    if (type == 'bag') {
+      await _openBags(d);
+      return;
+    }
+    if (type == 'job') {
+      await _openJobs();
+      return;
+    }
     final postId = asId(d['post']);
     if (postId == null) return;
     if (s.post(postId) == null) await s.refresh();
@@ -221,6 +231,38 @@ Future<void> _openOrder(Map<String, String> d) async {
   }
   final c = navigatorKey.currentContext;
   if (c != null && c.mounted && !AppStore.instance.me.isShop) await openOrder(c, id);
+}
+
+/// A NeighborDoor store bag to pack (`{type: bag, order, side: shop}`): the Seller Hub's Bags tab,
+/// switching to the shop side first when needed.
+Future<void> _openBags(Map<String, String> d) async {
+  final nav = navigatorKey.currentState;
+  final ctx = navigatorKey.currentContext;
+  if (nav == null || ctx == null || !ctx.mounted) return;
+  nav.popUntil((r) => r.isFirst);
+  // "Order was cancelled" also reaches the captain who had it: refresh their jobs instead
+  if (d['side'] != 'shop' && AppStore.instance.me.isCaptain) {
+    captainJobsPing.value++;
+    return;
+  }
+  // set twice so a repeat still rings the hub's listener
+  hubOpenBags.value = false;
+  hubOpenBags.value = true;
+  if (!AppStore.instance.me.isShop && !await switchSide(ctx, 'shop')) hubOpenBags.value = false;
+}
+
+/// A delivery near the captain (`{type: job, side: captain}`): the Captain screen's jobs, switching
+/// to the captain side first when needed.
+Future<void> _openJobs() async {
+  final nav = navigatorKey.currentState;
+  final ctx = navigatorKey.currentContext;
+  if (nav == null || ctx == null || !ctx.mounted) return;
+  nav.popUntil((r) => r.isFirst);
+  if (AppStore.instance.me.isCaptain) {
+    captainJobsPing.value++;
+    return;
+  }
+  await switchSide(ctx, 'captain');
 }
 
 class _FirebaseRegistrationClient implements PushRegistrationClient {

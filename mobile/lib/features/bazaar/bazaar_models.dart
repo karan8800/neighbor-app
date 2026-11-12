@@ -1,3 +1,4 @@
+import '../../core/format.dart';
 import '../../core/json.dart';
 import '../../core/prefs.dart';
 
@@ -37,6 +38,58 @@ bool isBazaarCat(String id) => _catIds.contains(id);
 /// The category for an id; anything unknown shows as "Other".
 BazaarCat bazaarCat(String id) => bazaarCats.firstWhere((c) => c.id == id, orElse: () => bazaarCats.last);
 
+/// A NeighborDoor shop type. Its code letters and the shop's number make the shop's code (G-1001),
+/// written on the board outside the shop and on riders' bags.
+class ShopType {
+  const ShopType(this.code, this.label, this.emoji);
+  final String code, label, emoji;
+}
+
+/// Same list and order as the server's `shopTypes` (shop_types.go) and the website's SHOP_TYPES.
+const shopTypes = <ShopType>[
+  ShopType('G', 'Grocery & Kirana', '🛒'),
+  ShopType('F', 'Fruits', '🍎'),
+  ShopType('V', 'Vegetables (Sabzi)', '🥦'),
+  ShopType('D', 'Dairy', '🥛'),
+  ShopType('B', 'Bakery', '🍞'),
+  ShopType('SW', 'Sweets & Mithai', '🍬'),
+  ShopType('M', 'Meat, Fish & Eggs', '🍗'),
+  ShopType('C', 'Chemist (Medical store)', '💊'),
+  ShopType('BT', 'Beauty & Cosmetics', '💄'),
+  ShopType('AP', 'Apparel (Clothes)', '👕'),
+  ShopType('FW', 'Footwear', '👟'),
+  ShopType('H', 'Hardware & Paint', '🔧'),
+  ShopType('HK', 'Home & Kitchen', '🍳'),
+  ShopType('EL', 'Electricals & Electronics', '💡'),
+  ShopType('MB', 'Mobiles & Accessories', '📱'),
+  ShopType('ST', 'Stationery & Books', '✏️'),
+  ShopType('GT', 'Gifts & Toys', '🎁'),
+  ShopType('PT', 'Pet Supplies', '🐾'),
+  ShopType('R', 'Restaurant & Food', '🍽️'),
+  ShopType('O', 'Other', '🛍️'),
+];
+
+/// The type for a code, or null for anything unknown.
+ShopType? shopTypeOf(String? code) {
+  for (final t in shopTypes) {
+    if (t.code == code) return t;
+  }
+  return null;
+}
+
+final _shopCodeRe = RegExp(r'^[A-Z]{1,2}-\d{4,7}$');
+
+/// A shop code from the server ("G-1001"), checked before it is shown; '' otherwise.
+String shopCodeOf(Object? v) => v is String && _shopCodeRe.hasMatch(v) ? v : '';
+
+/// The line under the shop-type choice in the shop form (same words as the website).
+String shopCodePreview(String? type, int number) {
+  final t = shopTypeOf(type);
+  if (t == null) return 'The letters of your NeighborDoor code show your shop type.';
+  if (number > 0) return 'Your NeighborDoor code: ${t.code}-$number';
+  return 'Your NeighborDoor code will be ${t.code}-<number>. You get your number when you open.';
+}
+
 /// "800 m" under a kilometre, else "1.2 km".
 String fmtDistance(int metres) {
   if (metres < 0) metres = 0;
@@ -67,11 +120,15 @@ class ShopCard {
     this.verified = false,
     this.distanceM,
     this.products = 0,
+    this.code = '',
   });
   final String id, name, category, area, logo;
   final bool isOpen, verified;
   final int? distanceM;
   final int products;
+
+  /// The shop's NeighborDoor code ("G-1001"), or '' when the server sent none.
+  final String code;
 
   /// "S" for "Sharma Kirana": shown when there's no logo.
   String get initial => name.isEmpty ? '?' : name.characters1.toUpperCase();
@@ -92,6 +149,7 @@ class ShopCard {
       verified: asBool(m['verified']),
       distanceM: m['distanceM'] is num ? asInt(m['distanceM'], 0, 0) : null,
       products: asInt(m['products'], 0, 0),
+      code: shopCodeOf(m['code']),
     );
   }
 }
@@ -161,7 +219,7 @@ List<ShopCard> shopList(Object? v) => asList(v).map(ShopCard.parse).whereType<Sh
 
 /// The seller's view of one product: the card plus details, the on/off switch, stock and status.
 class SellerProduct {
-  const SellerProduct({required this.card, this.details = '', this.switchOn = true, this.stock, this.status = 'active'});
+  const SellerProduct({required this.card, this.details = '', this.switchOn = true, this.stock, this.status = 'active', this.catalog = false, this.shopPrice});
   final ProductCard card;
   final String details, status;
 
@@ -170,6 +228,10 @@ class SellerProduct {
 
   /// Null = not tracked.
   final int? stock;
+
+  /// A copy of a NeighborDoor catalogue product: the seller only switches its stock; [shopPrice] is the shop's share.
+  final bool catalog;
+  final int? shopPrice;
 
   String get id => card.id;
 
@@ -183,10 +245,19 @@ class SellerProduct {
       switchOn: m['switch'] != false,
       stock: m['stock'] is num ? asInt(m['stock'], 0, 0) : null,
       status: asStr(m['status'], 20),
+      catalog: m['catalog'] == true,
+      shopPrice: m['shopPrice'] is int && (m['shopPrice'] as int) > 0 ? m['shopPrice'] as int : null,
     );
   }
 
   static List<SellerProduct> list(Object? v) => asList(v).map(parse).whereType<SellerProduct>().toList();
+}
+
+/// Where a catalogue product comes from and the shop's share; '' for the seller's own products (same words as web).
+String catalogNote(SellerProduct p) {
+  if (!p.catalog) return '';
+  final share = p.shopPrice;
+  return 'From the NeighborDoor catalogue${share != null ? ' · You get ${inr(share)}' : ''}';
 }
 
 /// The account's own shop (GET /me/shop), or a shop page's header (GET /shops/{id}).
@@ -208,12 +279,19 @@ class ShopInfo {
     this.products = 0,
     this.live = 0,
     this.distanceM,
+    this.type = '',
+    this.number = 0,
+    this.code = '',
   });
   final String id, name, about, category, area, address, hours, logo, status;
   final bool isOpen, verified;
   final double? lat, lng;
   final int products, live;
   final int? distanceM;
+
+  /// The shop type code ('' when unknown), its number (0 when unknown) and the NeighborDoor code ("G-1001").
+  final String type, code;
+  final int number;
 
   String get initial => name.isEmpty ? '?' : name.characters1.toUpperCase();
 
@@ -240,6 +318,9 @@ class ShopInfo {
       products: asInt(m['products'], 0, 0),
       live: asInt(m['live'], 0, 0),
       distanceM: m['distanceM'] is num ? asInt(m['distanceM'], 0, 0) : null,
+      type: shopTypeOf(asStr(m['type'], 2))?.code ?? '',
+      number: asInt(m['number'], 0, 0),
+      code: shopCodeOf(m['code']),
     );
   }
 }
@@ -402,16 +483,18 @@ class ProductDraft {
 
 /// What the shop form sends.
 class ShopDraft {
-  ShopDraft({this.name = '', this.category, this.about = '', this.address = '', this.area = '', this.hours = '', this.logo = '', this.lat, this.lng, this.isOpen = true});
+  ShopDraft({this.name = '', this.type, this.about = '', this.address = '', this.area = '', this.hours = '', this.logo = '', this.lat, this.lng, this.isOpen = true});
   String name, about, address, area, hours, logo;
-  String? category;
+
+  /// The shop type code (see [shopTypes]); the server derives the shop's category from it.
+  String? type;
   double? lat, lng;
   bool isOpen;
 
   String? check() {
     if (_len(name) < 2) return 'Give your shop a name.';
     if (_len(name) > 60) return 'Keep the shop name under 60 letters.';
-    if (category == null || !isBazaarCat(category!)) return 'Pick what your shop sells.';
+    if (shopTypeOf(type) == null) return 'Pick what kind of shop this is.';
     if (lat == null || lng == null || lat!.abs() > 90 || lng!.abs() > 180 || (lat == 0 && lng == 0)) return "Set your shop's location on the map.";
     if (address.trim().isEmpty) return "Add your shop's address, so riders and customers can find it.";
     if (_len(address) > 200) return 'Keep the address under 200 letters.';
@@ -422,7 +505,7 @@ class ShopDraft {
 
   Map<String, dynamic> toJson() => {
         'name': name.trim(),
-        'category': category,
+        'type': type,
         'about': about.trim(),
         'address': address.trim(),
         'area': area.trim(),

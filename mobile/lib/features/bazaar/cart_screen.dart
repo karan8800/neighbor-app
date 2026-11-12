@@ -213,7 +213,9 @@ class _CartScreenState extends State<CartScreen> {
       return;
     }
     try {
-      final o = await _client.placeOrder(_body());
+      // with the subtotal of the quote on screen: if prices changed meanwhile, the server refuses (cart_changed)
+      final q = _quote;
+      final o = await _client.placeOrder({..._body(), if (q != null && q.ok && q.subtotal > 0) 'expectSubtotal': q.subtotal});
       if (!mounted) return;
       _cart.clear();
       showToast(context, 'Order placed · ${o.id}');

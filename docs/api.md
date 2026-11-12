@@ -207,8 +207,26 @@ The clients show only that side's interface, and the server refuses the other si
 
 | Method | Path | Body | Result |
 |---|---|---|---|
-| GET | `/me/accounts` | — | `{mode, accounts:[{mode:"customer", name, ready}, {mode:"shop", name, id, ready, status, logo}], start:[{mode, available, soon?}]}`; `start` lists what the "Start a business" screen can offer (`shop` until one exists; `kitchen` and `captain` are `soon`). |
-| PUT | `/me/mode` | `{mode}` | Moves this session to `customer` or `shop` and returns `/me`. 409 `not_registered` "Open your shop first." (or "This is coming soon." for `kitchen`/`captain`); 400 for anything else. Only this session changes; other devices stay on their side. 10 burst / 20 per min. |
+| GET | `/me/accounts` | — | `{mode, accounts:[{mode:"customer", name, ready}, {mode:"shop", name, id, ready, status, logo}, {mode:"captain", name:"Captain CPT-1001", id:"CPT-1001", ready, status, online}], start:[{mode, available, soon?, pending?}]}`; `start` lists what the "Start a business" screen can offer (`shop` until one exists; `captain` until applied, `pending: true` while the application waits; `kitchen` is `soon`). The captain row appears once approved (`ready: true`) or suspended (`ready: false`). |
+| PUT | `/me/mode` | `{mode}` | Moves this session to `customer`, `shop` or `captain` and returns `/me`. 409 `not_registered` "Open your shop first." / "Apply as a captain first." / "Your application is still being checked." (or "This is coming soon." for `kitchen`); 409 `suspended` for a suspended captain; 400 for anything else. Only this session changes; other devices stay on their side. 10 burst / 20 per min. |
+
+## Captains (delivery partners, PR 1: onboarding and the captain side)
+
+Design: `docs/designs/delivery-captains.md`. A captain is a user with an approved application; approved captains get a
+number shown as `CPT-1001`. The captain side (`sessions.mode = captain`) answers 403 `switch_to_captain` "Switch to
+your captain account to do this." from any other side. A captain's location is stored only while online, for job
+offers near a shop (PR 2); it is never shown to other users and never prices anything. Captain json:
+`{id (user public id), nick, area, number ("" until approved), status pending|approved|suspended, vehicle
+bike|scooter|cycle|walk, note, online, strikes, appliedAt, approvedAt, lastSeen}`.
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| POST | `/me/captain/apply` | `{vehicle, note?}` | Customer side. Creates a `pending` application → captain json. 400 for an unknown vehicle; 409 `already_applied`; 409 `suspended` "Your captain account is suspended. Message Support if you think that's wrong."; 403 `paused`. 3 per 3 min. |
+| GET | `/me/captain` | — | Captain side. Captain json + `today:{drops, earned}` (0 until PR 2); a suspended captain still gets their profile (`status: suspended`) so the screen can show the pause banner. 409 `not_registered` while pending. |
+| PUT | `/me/captain/online` | `{online, lat, lng}` | Captain side. Go online (location required: 400 "We need your location to offer deliveries near you.") or offline (location forgotten). Returns captain json; writes a `captain_events` row on each change. 409 `suspended`. 6 burst / 12 per min shared with `/loc`. |
+| PUT | `/me/captain/loc` | `{lat, lng}` | Captain side. Refreshes the location while online (clients ping every 60 s in the foreground). |
+| GET | `/admin/captains?view=` | — | `view`: `pending` (default), `approved` (online first), `suspended`, `all`. `{view, items:[captain json], counts:{pending, approved, online}}`. Permission `view_users`. |
+| POST | `/admin/captains/{id}` | `{action, reason}` | `{id}` = the user's public id. `approve` (pending → approved, assigns the next `CPT-` number), `suspend` (approved → suspended, forced offline), `reinstate` (suspended → approved, strikes reset). Reason 3–300 chars; audited as `admin.captain.<action>` in the same transaction; the captain gets a push. 409 `wrong_step` otherwise. Permission `manage_users`. |
 
 ## Bazaar: shops and products (phase 1, no buying yet)
 
@@ -220,20 +238,20 @@ clients show the bazaar as the home page; sellers can list before that. Categori
 
 | Method | Path | Body | Result |
 |---|---|---|---|
-| GET | `/me/shop` | — | `{shop}` (null before opening). Shop: `{id, name, about, category, area, address, hours, logo, isOpen, status, verification, createdAt, lat, lng, products, live}`. `verification` is `unverified` for now. |
-| PUT | `/me/shop` | `{name (2–60), about (≤300), category, address (1–200), area?, hours? (≤60), logo? (own upload id), lat, lng, isOpen?}` | Opens or edits the account's shop; same shape as GET. Paused accounts 403. 10 burst / 10 per min. |
-| GET | `/me/shop/products` | — | `{items}` own products (not removed), newest first. Seller item = product card + `details, switch (seller on/off), status, stock`. |
+| GET | `/me/shop` | — | `{shop}` (null before opening). Shop: `{id, name, about, category, type, number, code, area, address, hours, logo, isOpen, status, verification, createdAt, lat, lng, products, live}`. `type` is the shop-type code (G, F, V, D, B, SW, M, C, BT, AP, FW, H, HK, EL, MB, ST, GT, PT, R, O; list in `shop_types.go`), `number` is unique and given on the first save (from 1001, never changes), `code` = `type-number` (e.g. `C-1001`). `verification` is `unverified` for now. |
+| PUT | `/me/shop` | `{name (2–60), about (≤300), type, address (1–200), area?, hours? (≤60), logo? (own upload id), lat, lng, isOpen?}` | Opens or edits the account's shop; same shape as GET. `type` sets the category too; unknown → 400 "Pick what kind of shop this is." Apps from before shop codes send `category` instead: a new shop gets the matching type, an existing shop keeps its type. Editing never changes the number. A shop in a NeighborDoor store can't change its type (409 `store_type`) or move more than 1 km from the store's centre (409 `store_far`); NeighborDoor removes it from the store first. Paused accounts 403. 10 burst / 10 per min. |
+| GET | `/me/shop/products` | — | `{items}` own products (not removed), newest first. Seller item = product card + `details, switch (seller on/off), status, stock, catalog (true for a NeighborDoor catalogue product), shopPrice (the shop's share; catalogue products only, never sent to customers)`. |
 | POST | `/me/shop/products` | `{name (2–80), brand? (≤40), details? (≤600), category, unit? (≤24), price (₹1–5,00,000), mrp? (≥ price), stock? (0–1,00,000 or null = not tracked), inStock?, photos (1–6 own upload ids)}` | Seller item. 409 `no_shop` before opening a shop; 409 `too_many` past 2,000 products. 30 burst / 30 per min. |
-| PUT | `/me/shop/products/{id}` | same as POST | Replaces the product. Someone else's product is 404. |
+| PUT | `/me/shop/products/{id}` | same as POST | Replaces the product. Someone else's product is 404. A catalogue product is 409 `catalog_item` (only its stock switch is the seller's); DELETE too. |
 | POST | `/me/shop/products/{id}/stock` | `{inStock, stock?}` | Quick in/out-of-stock switch. |
 | DELETE | `/me/shop/products/{id}` | — | Removes it from the shop (`status = removed`; never hard-deleted). |
-| GET | `/bazaar?lat&lng` | — | `{radiusKm, wider, area, categories:[{id, count}], shops:[shop card + products], fresh:[product cards, newest 20]}`. Shops with no in-stock product are left out. 409 `no_location` without a point. |
-| GET | `/bazaar/search?q&cat&sort&page&lat&lng` | — | `{items:[product cards], shops:[shop cards whose name matches], more, page, radiusKm, wider}`. 40 per page, pages 0–50. After a page-0 answer with `wider: true`, send `wide=1` with later pages so they use 5 km too. `sort`: `relevance` (default), `price_low`, `price_high`, `nearest`, `new`. In-stock and open shops first. `q` ≤ 80 characters, 30 burst / 120 per min. |
+| GET | `/bazaar?lat&lng` | — | `{radiusKm, wider, area, categories:[{id, count}], shops:[shop card + products], fresh:[product cards, newest 20]}`. Shops with no in-stock product are left out. 409 `no_location` without a point. 60 burst / 120 per min. |
+| GET | `/bazaar/search?q&cat&sort&page&lat&lng` | — | `{items:[product cards], shops:[shop cards whose name matches], more, page, radiusKm, wider}`. A shop code (`C-1001`, `c1001`, `C 1001`) finds that shop first and is not searched as a product (5 km only when no shop within 3 km has it); a bare number (`1001`) puts the shop with that number first and still searches products. 40 per page, pages 0–50. After a page-0 answer with `wider: true`, send `wide=1` with later pages so they use 5 km too. `sort`: `relevance` (default), `price_low`, `price_high`, `nearest`, `new`. In-stock and open shops first. `q` ≤ 80 characters, 30 burst / 120 per min. |
 | GET | `/shops/{id}` | — | `{shop (+ distanceM), products, mine}`; a hidden/closed shop or a paused owner is 404 (except to the owner). |
 | GET | `/products/{id}` | — | Product card + `details, mine` and `shop`. |
 
 Product card: `{id, name, brand, category, unit, price, mrp (only when above price), inStock, photo, photos, updatedAt, shop}`.
-Shop card: `{id, name, category, area, logo, isOpen, verified, distanceM}`. Photos are public uploads (`/v1/uploads/{id}`).
+Shop card: `{id, name, category, code, area, logo, isOpen, verified, distanceM}`. Photos are public uploads (`/v1/uploads/{id}`).
 No phone numbers or exact addresses of customers appear anywhere in the bazaar.
 
 **Search:** each query word must match as a prefix of the name, brand, category or details (`aash` → Aashirvaad), or
@@ -276,12 +294,12 @@ Customer side (403 `switch_to_customer` on the shop side):
 | Method | Path | Body | Result |
 |---|---|---|---|
 | POST | `/orders/quote` | cart body | `{shop:{id, name, isOpen, live}, items:[product card + qty, available, lineTotal, problem?], subtotal, deliveryFee, appFee, total, ok}`. `problem`: `out_of_stock`, `only_N_left`, `removed`. `ok` is false when any line can't be bought or the shop is closed. 30 burst / 60 per min. |
-| POST | `/orders` | cart body | The order (customer view). Inside one transaction with the product rows locked: shop live and open, not the customer's own shop (409 `own_shop`), every line available (409 `cart_changed`), delivery point within 5 km of the shop (409 `too_far`), stock reserved. 409 `shop_closed` when the seller switched the shop off. 10 burst / 10 per min. |
+| POST | `/orders` | cart body | The order (customer view). Inside one transaction with the product rows locked: shop live and open, not the customer's own shop (409 `own_shop`), every line available (409 `cart_changed`), the server subtotal equal to `expectSubtotal` when the app sends it (the subtotal of the quote the customer saw; otherwise 409 `cart_changed` "Prices changed since you opened your cart…"; apps from before 1.15.0 leave it out), delivery point within 5 km of the shop (409 `too_far`), stock reserved. 409 `shop_closed` when the seller switched the shop off. 10 burst / 10 per min. |
 | GET | `/orders` | — | `{items}`: the customer's orders, newest first (100). |
 | GET | `/orders/{ND-…}` | — | Customer view. 404 for anyone else's order. |
 | POST | `/orders/{ND-…}/cancel` | `{reason?}` | Allowed while `placed`, or within 2 minutes of `accepted` (`canCancel`); 409 `too_late` after that, 409 `closed` when finished. Stock is restored; the seller is notified. |
 
-Customer view = order + `shop{id, name, logo, area, address}`, `address`, `landmark`, `otp` (4 digits, delivery orders
+Customer view = order + `shop{id, name, code, logo, area, address}`, `address`, `landmark`, `otp` (4 digits, delivery orders
 while open: "Share this code when your order arrives"), `payTo` (the shop's UPI id, for unpaid UPI orders), `canCancel`.
 
 Shop side (403 `switch_to_shop` elsewhere):
@@ -312,6 +330,55 @@ timeout or lost response: it returns the original order and total, without takin
 This also works after the listing sells out or closes. Changing the body with that key returns
 409 `request_conflict`. A separate intended purchase needs a new key. The key remains optional
 for older clients, whose requests do not have this retry guarantee.
+
+## NeighborDoor stores: store home, store orders, bags, captain jobs and the ledger (Phase 2)
+
+Design: `docs/designs/store-orders.md` (migration `0028_store_orders`). A store (`SP1`, made by staff in
+Admin → Stores) groups nearby shops; customers see one catalogue at one price and never see the shops. The store
+home shows only when `SHOP_HOME=true` and an active store's range covers the customer's point; otherwise these
+endpoints answer with no store and the bazaar home stays as before. Refs are `ND-…` (the same number sequence as
+bazaar orders); a bag is `ND-100234 · G-1001`; a job id is `j_…`.
+
+**Customer side**
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/store?lat=&lng=&q=&cat=&offset=&limit=` | — | `{store:{code, name, area, serveKm}|null, items:[{id (c_…), name, brand, unit, category, photo, details, price, mrp, maxQty}], categories:[{id, count}], total, offset, limit (1–60, default 40), deliveryFee}`. Only items that an open shop of the store has in stock. `q` (≤80) matches names, brands and word starts with typo tolerance ("aata" finds Atta). 409 `no_location` without a point. |
+| POST | `/store/quote` | `{items:[{item, qty}], lat, lng}` | Live prices: `{store, items:[{item, name, unit, photo, price, qty, lineTotal, available, problem?}], subtotal, deliveryFee, total, ok}`. `problem`: `removed`, `out_of_stock`, `only_N_left`. 409 `too_far` "NeighborDoor doesn't deliver to this spot yet." 30 burst / 60 per min. |
+| POST | `/store/orders` | `{items:[{item, qty 1–50}] (≤30 lines), payment: cash\|upi, address (5–200), landmark?, note?, lat, lng, expectSubtotal?}` | Places the order in one transaction: each line goes to an open shop of the store that has it (fewest shops), stock is reserved, one bag per shop, every shop gets a push. Returns the order json, including the 4-digit delivery `otp`. 409 `cart_changed` (an item is gone, or `expectSubtotal` differs from the server price), 409 `too_far`. Prices always come from the server. 10 burst / 10 per min. |
+| GET | `/store/orders` | — | `{items:[order]}`, newest first. |
+| GET | `/store/orders/{ND-…}` | — | Order json: `{id, kind:"store", status: placed\|packing\|ready\|picked\|delivered\|cancelled, open, store{code, name}, items:[{item, name, unit, photo, price, qty, lineTotal, unavailable? (no shop could supply it; not charged)}], subtotal, deliveryFee, total, payment{method, state, paidAt}, address, landmark, note, otp, rider{number, name}\|null, canCancel, cancelReason, cancelledBy, createdAt, readyAt, pickedAt, deliveredAt, closedAt}`. Another customer's order is 404. |
+| POST | `/store/orders/{ND-…}/cancel` | `{reason?}` | Only while no bag is packed; 409 `too_late` after that. Stock goes back; the shops are told. |
+
+**Shop side** (`sessions.mode = shop`)
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/me/shop/bags` | — | `{items:[bag], toPack}`. Bags to pack first (oldest first), then packed bags waiting for a captain, then the last finished ones; at most 60. `toPack` counts every bag still to pack. Bag: `{order, code, status: placed\|packed\|picked\|rejected\|cancelled, items:[{name, unit, photo, qty, share}], share, pickupCode (until picked), rejectReason, actions, rider, createdAt, packedAt, pickedAt, closedAt}`. No customer details and no other shops. |
+| POST | `/me/shop/bags/{ND-…}` | `{action: packed\|cant_supply, reason?}` | `cant_supply` (reason 3–200) moves the lines to another shop of the store that has them; lines nobody has are dropped and not charged; if nothing is left the order is cancelled. When every bag is packed the order is `ready` and a job is offered to captains. 409 `wrong_step` "This bag is already done." 30 burst / 60 per min. A bag nobody packs within 20 minutes of its last item is treated as can't-supply by the sweep (reason "Not packed in time"; the shop's stock switches are left alone and the shop gets a push). |
+| GET | `/me/shop/ledger` | — | `{balance, items:[{kind, amount, order, note, at}]}`. `+` NeighborDoor owes the shop, `−` the shop owes NeighborDoor. |
+
+**Captain side** (`sessions.mode = captain`, approved)
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/me/captain/jobs` | — | `{active: job\|null, offers:[job]}`. Offers (while online and without an active job): jobs offered within 3 km of the captain, oldest first, at most 20, never the captain's own order. Job: `{id, status: offered\|assigned\|picked\|delivered, order, pay, payment, collect? (cash to collect), store{code, name, area, lat, lng}, dropKm, bagCount, offeredAt}`; the active job adds `bags:[{code, shopCode, shop, address, lat, lng, status, items}]`, `drop{name, address, landmark, note, lat, lng}` only after every bag is picked, and `lockedUntil` after too many wrong codes. |
+| POST | `/me/captain/jobs/{j_…}` | `{action: accept}` · `{action: pickup, shop, code}` · `{action: deliver, otp}` | `accept`: first captain wins (409 `taken`), 409 `busy` with an active job (two accepts by one captain run one after the other), 403 `paused` for a paused account (offers are hidden too), 409 `offline`, 409 `own_order`, 409 `too_far`. `pickup` with the shop's 4-digit code (404 `no_bag`, 409 `wrong_step`); when every bag is picked the customer is pushed. `deliver` with the customer's OTP writes the ledger rows in the same transaction. Wrong codes/OTPs: 5 tries, then a 10-minute lock. 20 burst / 60 per min. |
+| GET | `/me/captain/ledger` | — | `{balance, items}`: earnings (`rider_fee`) minus cash held (`cash_collected`). |
+| PUT | `/me/captain/online` | `{online:false}` | Now refused with 409 `has_job` "Finish delivery ND-… before you go offline." while a job is active. |
+
+The sweep re-offers a job nobody took every 5 minutes, up to 12 offers (about an hour); after that it waits in the list without pushes. Suspending a captain gives an assigned (not yet picked)
+job back to the others; with a picked job the suspend is refused with 409 `has_job`.
+
+**Admin**
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/admin/store-orders?open=1` | `view_orders` or `view_finance`. Newest first, each with its bags and job. The money split (`shopsShare, margin, riderFee`) is included only for `view_finance`. |
+| POST | `/admin/store-orders/{ND-…}` | `{action: cancel\|paid, reason}`. `cancel` (`manage_orders`) before the captain collects any bag, else 409 `too_late`; a paid order answers 409 `paid` (no refund flow yet). The customer sees "NeighborDoor cancelled this order. You won't be charged."; the staff reason stays in the audit log. `paid` (`manage_finance`) for an unpaid UPI order once every bag is packed (409 `bill_open` while a shop can still drop items), else 409 `wrong_step`. Audited in the same transaction. |
+| GET | `/admin/ledger` | `view_finance`. Every shop and captain with a balance, largest first. |
+| GET | `/admin/ledger/{G-1001\|CPT-1001}` | `view_finance`. `{party, code, name, balance, items}`; 404 `no_party`. |
+| POST | `/admin/ledger/{code}` | `manage_finance`. `{direction: paid_to\|received_from, amount, note (the payment reference), reason}` adds a `settlement` row (append-only), audited in the same transaction. |
 
 ## Payment lifecycle
 
@@ -377,9 +444,19 @@ Permission checks are server-side. Explicit `OWNER_EMAILS` / `OWNER_PHONES` iden
 | GET | `/admin/audit` | `q,limit,offset`; actor/action/target/reason/before-after/time |
 | PUT | `/admin/config` | `{adminName,notice,fee,adminUpi,reason}`; Owner only |
 | POST | `/admin/push` | `{title,body,reason}`; Owner only; returns `{people}`; existing broadcast limit |
+| GET | `/admin/stores` | `view_orders`. `{items:[store], shopMaxKm: 1}`, newest first. Store: `{code (SP1), name, area, lat, lng, serveKm, status: active|paused, shops, openShops, createdAt}` |
+| POST | `/admin/stores` | `manage_orders`. `{name (2–60, a letter or digit), area? (≤80), lat, lng, serveKm (1–5, rounded to 0.5), reason}` → `{store}` |
+| GET | `/admin/stores/{SP1}` | `view_orders`. `{store, shops:[{id, code, name, type, area, status, isOpen, ownerPaused, distanceM, products}], nearby:[same, shops in no store within 1 km of the centre], shopMaxKm}`; unknown code 404 |
+| POST | `/admin/stores/{SP1}` | `manage_orders`. `{action: edit|pause|activate|add-shop|remove-shop, reason, …}`. `edit` takes the create fields; 409 `too_far` if the new centre leaves a shop over 1 km away. `add-shop`/`remove-shop` take `shop` (a shop code in any spelling, e.g. `g 1001`): 404 `no_shop`, 409 `too_far` (over 1 km from the centre), `in_store`, `in_other_store`, `shop_closed`, `not_in_store`. Pause/activate twice 409 `same_status`. 30 burst / 60 per min per staff member |
+| GET | `/admin/catalog?q&cat&status&limit&offset` | `view_orders`. The NeighborDoor catalogue, newest first; `q` matches name/brand and forgives Hinglish spellings (`aata` finds Atta); `cat` a shop category; `status` active|hidden. `{items:[item], total, limit, offset}`. Item: `{id (c_…), name, brand, details, category, unit, price, shopPrice, mrp|null, photos, photo, status, shops (shops that list it), createdAt, updatedAt}` |
+| POST | `/admin/catalog` | `manage_orders`. `{name (2–80), brand? (≤40), details? (≤600), category, unit? (≤24), price (₹1–5,00,000, what customers pay), shopPrice (₹1–price, the shop's share), mrp? (0 or ≥ price), photos (1–6 own uploads), reason}` → `{item}`. 60 burst / 120 per min per staff member for every catalogue write |
+| GET | `/admin/catalog/{id}` | `view_orders`. `{item, shops:[{code, name, area, store (SP1 or ""), inStock, status}]}` |
+| POST | `/admin/catalog/{id}` | `manage_orders`. `{action: edit|hide|unhide, reason, …}`. `edit` takes the create fields plus `updatedAt` (the item's `updatedAt` when the screen loaded it; 409 `stale` if someone changed it since); every shop's copy changes in the same transaction. Photos already on the item may stay (whoever uploaded them); new photos must be the editor's own. `hide` hides every shop's copy; `unhide` shows them again (copies taken off a shop stay off). Twice 409 `same_status` |
+| GET | `/admin/shops/{code}/catalog` | `view_orders`. `{shop, items:[{id (catalogue id), name, unit, price, inStock, status, photo}]}` — the catalogue products a shop lists; unknown code 404 |
+| POST | `/admin/shops/{code}/catalog` | `manage_orders`. `{action: add|remove, items: [catalogue ids, 1–100], reason}` → `{shop, changed}`. `add` puts an in-stock copy in the shop's products at the catalogue price (giving it twice changes nothing; after a remove the same product comes back); `remove` takes it off (`status = removed`). 404 `no_shop`/`no_item` (also for ids that aren't catalogue ids); 409 `shop_closed`, `item_hidden`, `too_many` (over 2,000 products, counting only products the shop doesn't list yet). A revived copy comes back in stock with no stock count. Copies get product ids like sellers' own (`g_…`) |
 
 Default page size 25; accepted range 1–100, non-negative offset; search up to 100 characters. Full contacts in customer profiles are returned only to Owner and access is audited. Other customer-capable staff receive masked profile contacts, cannot search the hidden phone/email values, and receive no raw UPI in admin order/history payloads. Ordinary payer-to-payee UPI access and the Finance ledger retain their separate authorized behavior. JSON responses use Cache-Control:no-store.
 
 Payment ledger provider references are included only for a paid Razorpay checkout matching the recorded method, post, payer, payee and canonical payment reference. Cash/direct-UPI payments have empty online checkout references even if a checkout was previously attempted. Searches accept full matched provider order/payment IDs.
 
-Mutation reasons must be 3–300 characters. Audits and mutations are atomic. `delete` returns 409 archive_required. Paid/claimed/unresolved-online orders cannot be cancelled/closed/edited; completed records remain history. Multi-leg admin cancellation returns 409 ride_plan instead of partially changing an itinerary. Changing roles and resetting PINs revoke sessions and pending authentication challenges. Customer contact/payout fields cannot be overwritten through admin edit.
+Mutation reasons must be 3–300 characters (control characters become spaces). Audits and mutations are atomic. `delete` returns 409 archive_required. Paid/claimed/unresolved-online orders cannot be cancelled/closed/edited; completed records remain history. Multi-leg admin cancellation returns 409 ride_plan instead of partially changing an itinerary. Changing roles and resetting PINs revoke sessions and pending authentication challenges. Customer contact/payout fields cannot be overwritten through admin edit.

@@ -179,6 +179,7 @@ class _ShopCardRow extends StatelessWidget {
     final c = context.c;
     final s = shop;
     final sub = [
+      if (s.code.isNotEmpty) s.code,
       bazaarCat(s.category).label,
       if (s.area.isNotEmpty) s.area,
       if (s.distanceM != null) fmtDistance(s.distanceM!),

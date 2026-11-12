@@ -32,6 +32,7 @@ class ApiException implements Exception {
 bool isWrongSideCode(String code) =>
     code == 'switch_to_customer' ||
     code == 'switch_to_shop' ||
+    code == 'switch_to_captain' ||
     code == 'switch_account';
 
 /// Friendly words for error codes the server sends without a message.

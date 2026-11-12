@@ -16,6 +16,22 @@ for this repo. Keep it short and current: when a decision changes, edit the line
 
 ## Decisions (newest first)
 
+- **2026-11-12 — Phase 2 answers (Karan chose all four recommended options).** (1) NeighborDoor staff form the
+  stores ("SP1") by hand; each customer is served by their nearest active store and sees only its stock. (2) The
+  master catalogue sets one fixed customer price per product, plus the shop's share (NeighborDoor keeps the rest).
+  (3) NeighborDoor keeps the accounts: the shop's share goes to the ledger and is settled daily/weekly.
+  (4) Captains (riders, `feat/captains`) are finished before multi-shop store orders go live. Built so far: shop
+  codes (0024), stores (0025), catalogue (0026), captains part 1 (0027) and store orders (0028: store home,
+  one bag per shop with pickup codes, captain jobs, the NeighborDoor ledger; `feat/phase2`, app 1.16.0). Next:
+  online payment for store orders, surge (Captains PR 3), automatic payouts.
+- **2026-11-12 — Shop codes, no QR (Karan's design).** Every shop picks its type when it opens and gets a
+  unique number that never changes: the NeighborDoor code (`C-1001`, `G-1002`), written on a board outside
+  the shop. Karan named G, H, C, AP, F, V; the rest follow the biggest quick-commerce categories (list in
+  `server/internal/app/shop_types.go`, same order on web and Android). QR codes were rejected. Phase 2 (not built):
+  nearby shops (≈200 m–1 km) grouped into a virtual dark store ("Store P1"/"SP1"); customers browse the cluster's
+  products, one rider collects from each shop in bags labelled by shop code. Shops only list the shop; NeighborDoor
+  lists the products from a master catalogue. Open questions before Phase 2: who forms clusters (admin or
+  automatic), radius, shops outside clusters, multi-shop orders and cash split, and riders (`feat/captains`).
 - **2026-11-04 — Ola Maps first.** Karan's debit card failed Google Cloud billing (RBI e-mandate), so search and
   addresses try **Ola Maps** first (`OLA_MAPS_KEY`, prepaid, generous free allowance, Indian data), then Google if
   its key is ever set, then OpenStreetMap. Map tiles are still OpenStreetMap.

@@ -77,6 +77,7 @@ class _ShopScreenState extends State<ShopScreen> {
     final cat = cats.contains(_cat) ? _cat : '';
     final list = pg.products.where((p) => cat.isEmpty || p.category == cat).toList();
     final sub = [
+      if (s.code.isNotEmpty) s.code,
       bazaarCat(s.category).label,
       if (s.area.isNotEmpty) s.area,
       if (s.distanceM != null) fmtDistance(s.distanceM!),

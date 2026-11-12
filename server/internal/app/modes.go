@@ -16,6 +16,8 @@ func errWrongSide(mode string) error {
 	switch mode {
 	case "shop":
 		return errf(http.StatusForbidden, "switch_to_shop", "Switch to your shop account to do this.")
+	case "captain":
+		return errf(http.StatusForbidden, "switch_to_captain", "Switch to your captain account to do this.")
 	default:
 		return errf(http.StatusForbidden, "switch_account", "Switch to the right account to do this.")
 	}
@@ -64,11 +66,20 @@ func (a *App) myAccounts(w http.ResponseWriter, r *http.Request) error {
 		accounts = append(accounts, map[string]any{"mode": "shop", "name": s.Name, "id": s.PublicID, "ready": true,
 			"status": s.Status, "logo": s.Logo})
 	}
+	// a captain (delivery partner) account appears once approved; a pending application shows in Start
+	c, err := a.myCaptain(ctx, a.db, me.ID)
+	if err != nil {
+		return err
+	}
+	if c != nil && c.Status != "pending" {
+		accounts = append(accounts, map[string]any{"mode": "captain", "name": "Captain " + c.ref(), "id": c.ref(), "ready": c.Status == "approved",
+			"status": c.Status, "online": c.Online})
+	}
 	// what can still be started from the "Start a business" screen
 	start := []map[string]any{
 		{"mode": "shop", "available": s == nil},
 		{"mode": "kitchen", "available": false, "soon": true},
-		{"mode": "captain", "available": false, "soon": true},
+		{"mode": "captain", "available": c == nil, "pending": c != nil && c.Status == "pending"},
 	}
 	return ok(w, map[string]any{"mode": sessionMode(r), "accounts": accounts, "start": start})
 }
@@ -92,7 +103,11 @@ func (a *App) switchMode(w http.ResponseWriter, r *http.Request) error {
 		if s == nil {
 			return conflict("not_registered", "Open your shop first.")
 		}
-	case "kitchen", "captain":
+	case "captain":
+		if _, err := a.approvedCaptain(ctx, a.db, me); err != nil {
+			return err // not_registered (never applied / still pending) or suspended, with a plain message
+		}
+	case "kitchen":
 		return conflict("not_registered", "This is coming soon.")
 	default:
 		return badRequest("Pick an account.")

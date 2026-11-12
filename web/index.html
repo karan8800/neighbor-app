@@ -922,7 +922,28 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .biz-go{font-size:1.6rem;color:var(--k);font-weight:700;flex:none}
 .biz .pill{white-space:nowrap;flex:none}
 .hub-on .app > .top{display:none}
-.hub-on .nav .in{grid-template-columns:repeat(3,1fr)}
+.hub-on .nav .in{grid-template-columns:repeat(4,1fr)}
+/* captain side: one tab (Jobs) until delivery jobs arrive */
+.cap-on .nav .in{grid-template-columns:1fr}
+#capBody{display:flex;flex-direction:column;gap:12px}
+#capBody .sys{display:block;margin:30px auto}
+.cap-av{background:color-mix(in srgb,var(--bike) 16%,var(--surface));color:var(--bike)}
+.pill.cap-pill{background:color-mix(in srgb,var(--bike) 16%,var(--surface));color:var(--bike)}
+.cap-card{padding:18px 16px;display:flex;flex-direction:column;gap:8px;border-left:4px solid var(--bike)}
+.cap-card .muted{font-size:.85rem}
+.cap-sw{font-size:1.05rem;gap:14px;align-items:center}
+.cap-sw .sw{width:56px;min-width:56px;height:32px}
+.cap-sw .sw::after{width:26px;height:26px}
+.cap-sw .sw:checked::after{transform:translateX(24px)}
+.cap-sw .sw:checked{background:var(--bike)}
+.cap-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cap-stats .hub-stat b{margin-top:auto}
+.cap .banner{margin:0}
+.sh-head .biz-ic{width:40px;height:40px;font-size:1.2rem}
+.adm-cap .chips{margin:6px 0 2px}
+.adm-cap .r{align-items:flex-start;flex-wrap:wrap}
+.adm-cap .r .meta{margin-top:4px}
+.adm-cap .r .acts{flex:none}
 .hub{padding-bottom:8px}
 .hub-top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);display:flex;align-items:center;gap:10px;padding-block:12px 10px}
 .hub-top .bz-logo{width:40px;height:40px;font-size:1.1rem}
@@ -937,6 +958,31 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .hub-stat{padding:10px;display:flex;flex-direction:column;gap:4px;min-width:0}
 .hub-stat small{font-size:.74rem;color:var(--muted);font-weight:600;line-height:1.2}
 .hub-stat b{font-size:1.25rem;font-family:var(--display);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-head{display:flex;align-items:center;gap:10px;padding:12px 14px;margin-bottom:6px}
+.st-head .mid{display:flex;flex-direction:column;min-width:0;flex:1}
+.st-head small{color:var(--muted);font-size:.8rem}
+.st-bolt{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:10px;background:color-mix(in srgb,var(--sell) 16%,var(--surface));font-size:1.2rem}
+.bill-row.gone .l{color:var(--muted)}
+.bag-card,.job-card{display:flex;flex-direction:column;gap:8px;padding:12px 14px}
+.bag-items,.job-bags,.ledger-rows,.adm-bags{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.bag-items li,.ledger-rows li{display:flex;gap:8px;justify-content:space-between;align-items:baseline;min-width:0}
+.bag-items li>span:last-child,.ledger-rows li b{flex:none}
+.bag-items .bi-n{flex:1;min-width:0;text-align:left}
+.job-bag .shop-code{align-self:flex-start}
+.bag-code{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px;border-radius:12px;border:2px dashed var(--sell);text-align:center}
+.bag-code b{font-family:var(--display);font-size:1.8rem;letter-spacing:.25em;color:var(--sell);line-height:1.1}
+.bag-code small{font-size:.8rem;font-weight:600}
+.bag-acts .acts{display:flex;gap:8px;flex-wrap:wrap}
+.bag-acts .acts .btn{flex:1 1 140px}
+.hub-ledger{display:flex;flex-direction:column;gap:4px;padding:12px 14px;margin-bottom:10px}
+.hub-ledger small{font-size:.74rem;color:var(--muted);font-weight:700}
+.hub-ledger>b{font-family:var(--display);font-size:1.15rem}
+.hub-ledger b.bad,.admin-record b.bad{color:var(--bad,#c0392b)}
+.job-bag{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.job-bag>div:first-child{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 180px}
+.job-code{display:flex;gap:6px;align-items:center}
+.job-code input{width:110px}
+.job-next{margin:0}
 .hub-seg{grid-template-columns:repeat(4,minmax(0,1fr));margin:2px 0 0}
 .hub-seg button{font-size:.84rem;padding:9px 2px}
 .hub-seg .num{color:var(--sell)}
@@ -952,6 +998,26 @@ details.ref summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .hub-shop-top .mid{min-width:0}
 .hub-shop-top h2{font-size:1.2rem;overflow-wrap:anywhere}
 .hub-about{font-size:.92rem;overflow-wrap:anywhere}
+.hub-code{border:2px dashed var(--sell);border-radius:12px;padding:10px 12px;text-align:center;background:color-mix(in srgb,var(--sell) 8%,var(--surface))}
+.hub-code small{display:block;font-size:.7rem;font-weight:700;letter-spacing:.08em;color:var(--muted)}
+.hub-code b{display:block;font-size:2rem;letter-spacing:.06em;color:var(--sell);line-height:1.2}
+.hub-code p{font-size:.82rem;margin-top:4px}
+.pill.shop-code{font-weight:700;letter-spacing:.04em;border:1px solid color-mix(in srgb,var(--sell) 45%,transparent);background:transparent;color:var(--sell)}
+.cat-note{display:block;margin-top:4px;font-size:.78rem;font-weight:600;color:var(--sell)}
+/* admin: NeighborDoor stores ("SP1") */
+.store-code{flex:none;display:inline-grid;place-items:center;min-width:46px;height:34px;padding:0 8px;border-radius:10px;font-weight:800;letter-spacing:.04em;background:var(--ink);color:var(--surface)}
+.store-head{display:flex;align-items:center;gap:10px;min-width:0}.store-head b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.store-shops{display:flex;flex-direction:column;gap:8px;margin:8px 0 14px}
+.store-shop{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.store-shop .pill{flex:none}.store-shop .mid{flex:1;min-width:0;display:flex;flex-direction:column}
+.store-shop .mid b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.store-shop small{color:var(--muted);font-size:.8rem}
+.store-shop .btn{flex:none}.store-shop{flex-wrap:wrap}.store-shop .mid{flex:1 1 140px}.row-acts{display:flex;gap:6px;margin-left:auto}.row-acts:empty{display:none}
+.store-add{display:flex;align-items:flex-end;gap:8px;margin:12px 0}.store-add .field{flex:1;margin:0}
+.cat-ph{flex:none;width:48px;height:48px;border-radius:10px;overflow:hidden;background:var(--sunk);display:grid;place-items:center;font-size:1.3rem}
+.cat-ph img{width:100%;height:100%;object-fit:cover}.cat-ph.sm{width:40px;height:40px;font-size:1.1rem}
+.cat-row{display:flex;align-items:center;gap:10px}.cat-row .mid{flex:1;min-width:0;display:flex;flex-direction:column}
+.cat-row .mid b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cat-row small{color:var(--muted);font-size:.8rem}.cat-rec p{margin:6px 0 0}
+.store-shop input[type=checkbox]{flex:none;width:22px;height:22px;accent-color:var(--accent)}
 .hub-dl{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0;font-size:.92rem}
 .hub-dl dt{color:var(--muted);font-weight:600}
 .hub-dl dd{margin:0;min-width:0;overflow-wrap:anywhere}
@@ -1614,6 +1680,7 @@ let feedTimer = null, feedBusy = false, feedAgain = false;
 async function loadFeed() {
   if (accountRestarting) return;
   if (hubOn()) return hubLoad(); // the Seller Hub never loads the customer feed
+  if (capOn()) return capLoad(); // nor does the Captain screen
   if (feedBusy) { feedAgain = true; return; }
   const generation = authGeneration, epoch = sideEpoch;
   feedBusy = true;
@@ -1672,8 +1739,8 @@ function applyFeed(f) {
   srMerge(); // keep the open search's farther-away results reachable (see SR)
   if (S.mode !== "live") { S.mode = "live"; closeLoginIfOpen(); renderView(); connectWS(); if (S.isAdmin) loadPin().then(() => { if (adminRequested && S.isAdmin && S.mode === 'live') { adminRequested = false; go('admin'); } }); else if (adminRequested) { adminRequested = false; toast('This account does not have admin access.'); } pushSync(); setTimeout(pushOpenPending, 0); }
   else refresh();
-  if (S.view === "bike" && bikeTab === "seg" && !hubOn()) loadRides();
-  if (hubOn()) { void nearbyController.sync(); return; }
+  if (S.view === "bike" && bikeTab === "seg" && !bizOn()) loadRides();
+  if (bizOn()) { void nearbyController.sync(); return; }
   if (!canDismiss() && !$(".scrim")) openLocSheet(true);
   else if (sharePending && canDismiss()) setTimeout(openSharedPending, 0);
   else if (supportPending && canDismiss()) setTimeout(openSupportPending, 0);
@@ -1693,7 +1760,7 @@ function connectWS() {
     if (ev && ev.type === "message") msgListeners.forEach(fn => { try { fn(ev); } catch {} });
     if (ev && ev.type === "support") { if (SUP.open) loadSupport(); return; }
     if (ev && ev.type === "order") { onOrderEvent(ev.post); return; } // a bazaar order changed (customer app or Seller Hub)
-    if (ev && ev.type === "ride" && !hubOn()) { toast("🛵 A neighbor just shared a trip going your way. Open Bike → Segmented ride."); if (S.view === "bike") loadRides(); }
+    if (ev && ev.type === "ride" && !bizOn()) { toast("🛵 A neighbor just shared a trip going your way. Open Bike → Segmented ride."); if (S.view === "bike") loadRides(); }
     scheduleFeed();
     if (S.view === "admin") scheduleAdmin();
   };
@@ -1765,12 +1832,14 @@ function renderShell() {
   $("#locBtn").innerHTML = `${ic("pin")}<span>${esc(S.me.area || "Set your area")}</span>`;
   const mb = $("#meBtn"); mb.hidden = !S.me.id || S.mode !== "live"; mb.classList.toggle("due", feeDue() > 0); mb.textContent = (S.me.nick || "?").trim().charAt(0).toUpperCase() || "?";
   const ab = $("#admBtn"); ab.hidden = !S.isAdmin; ab.innerHTML = `${ic("shield")}Admin`; if (S.view === "admin") ab.setAttribute("aria-current", "page"); else ab.removeAttribute("aria-current");
-  const hub = hubOn();
-  document.body.classList.toggle("hub-on", hub);
-  if (hub) $("#nav").innerHTML = HUB_TABS.map(([t, l, i]) => `<button data-act="hub-tab" data-t="${t}" ${HUB.tab === t ? 'aria-current="page"' : ""} style="--k:var(--sell)">${ic(i)}${l}</button>`).join("");
+  const hub = hubOn(), cap = capOn();
+  document.body.classList.toggle("hub-on", hub || cap); // both business sides hide the customer top bar
+  document.body.classList.toggle("cap-on", cap);
+  if (hub) $("#nav").innerHTML = HUB_TABS.map(([t, l, i]) => `<button data-act="hub-tab" data-t="${t}" ${HUB.tab === t ? 'aria-current="page"' : ""} style="--k:var(--sell)">${ic(i)}${l}${t === "bags" && BAGS.toPack ? `<span class="badge num" aria-label="${BAGS.toPack} to pack">${BAGS.toPack}</span>` : ""}</button>`).join("");
+  else if (cap) $("#nav").innerHTML = `<button data-act="cap-tab" aria-current="page" style="--k:var(--bike)">${ic("bike")}Jobs</button>`; // one tab until jobs arrive (PR 2)
   const tabs = [["home","Home","home"],["bike","Bike","bike"],["food","Food","food"],["rent","Rent","rent"],["sell","Market","sell"],["chats","Chats","chat"]];
   const unread = unreadCount();
-  if (!hub) $("#nav").innerHTML = tabs.map(([v, l, i]) =>
+  if (!hub && !cap) $("#nav").innerHTML = tabs.map(([v, l, i]) =>
     `<button data-go="${v}" ${S.view === v ? 'aria-current="page"' : ""} style="--k:${KINDS[v] ? kc(v) : "var(--accent)"}">${ic(i)}${l}${v === "chats" && unread ? `<span class="badge num">${unread > 9 ? "9+" : unread}</span>` : ""}</button>`).join("");
   let b = "";
   if (S.conn === "lost") b = `<div class="banner warn"><b>Connection lost.</b> New requests and messages aren't arriving. <button class="btn sm" data-act="reconnect">Reconnect</button></div>`;
@@ -1798,6 +1867,13 @@ function renderView() {
     drawCartBar(); $("#cartAsk").innerHTML = "";
     el.innerHTML = hubHTML(); bindHub(); hubPaint(true); renderShell();
     if (!HUB.loaded) hubLoad();
+    return;
+  }
+  if (capOn()) { // captain side: only the Captain screen
+    $(".app")?.classList.remove("admin-wide");
+    drawCartBar(); $("#cartAsk").innerHTML = "";
+    el.innerHTML = capHTML(); bindCap(); capPaint(); renderShell();
+    if (!CAP.loaded) capLoad();
     return;
   }
   if (v === "admin" && !S.isAdmin) S.view = "home";
@@ -3252,6 +3328,30 @@ const SHOP_CATS = [
 const SHOP_CAT = Object.fromEntries(SHOP_CATS.map(c => [c.id, c]));
 const isShopCat = id => typeof id === "string" && Object.prototype.hasOwnProperty.call(SHOP_CAT, id);
 const shopCat = id => isShopCat(id) ? SHOP_CAT[id] : SHOP_CAT.other;
+// NeighborDoor shop types. The code letters and the shop's number make its code (G-1001), written on the board
+// outside the shop and on riders' bags. Same list and order as the server (shop_types.go) and the Android app.
+const SHOP_TYPES = [
+  ["G", "🛒", "Grocery & Kirana"], ["F", "🍎", "Fruits"], ["V", "🥦", "Vegetables (Sabzi)"], ["D", "🥛", "Dairy"], ["B", "🍞", "Bakery"],
+  ["SW", "🍬", "Sweets & Mithai"], ["M", "🍗", "Meat, Fish & Eggs"], ["C", "💊", "Chemist (Medical store)"], ["BT", "💄", "Beauty & Cosmetics"],
+  ["AP", "👕", "Apparel (Clothes)"], ["FW", "👟", "Footwear"], ["H", "🔧", "Hardware & Paint"], ["HK", "🍳", "Home & Kitchen"],
+  ["EL", "💡", "Electricals & Electronics"], ["MB", "📱", "Mobiles & Accessories"], ["ST", "✏️", "Stationery & Books"],
+  ["GT", "🎁", "Gifts & Toys"], ["PT", "🐾", "Pet Supplies"], ["R", "🍽️", "Restaurant & Food"], ["O", "🛍️", "Other"]
+].map(([code, e, label]) => ({ code, e, label }));
+const SHOP_TYPE = Object.fromEntries(SHOP_TYPES.map(t => [t.code, t]));
+const shopType = code => typeof code === "string" && Object.prototype.hasOwnProperty.call(SHOP_TYPE, code) ? SHOP_TYPE[code] : null;
+// The shop's code from the server ("G-1001"), checked before it is shown; "" otherwise.
+const shopCodeOf = s => s && typeof s.code === "string" && /^[A-Z]{1,2}-\d{4,7}$/.test(s.code) ? s.code : "";
+// A shop code typed by staff ("g 1001", "AP1002") in its standard form ("G-1001"); "" when it isn't one.
+function shopCodeInput(raw) {
+  const m = typeof raw === "string" ? /^\s*([A-Za-z]{1,2})\s*-?\s*(\d{4,7})\s*$/.exec(raw) : null;
+  return m && shopType(m[1].toUpperCase()) ? `${m[1].toUpperCase()}-${m[2]}` : "";
+}
+// A seller's catalogue product: where it comes from and the shop's share (the seller may only switch its stock).
+function catalogNote(p) {
+  if (p?.catalog !== true) return "";
+  const share = Number.isInteger(p.shopPrice) && p.shopPrice > 0 ? ` · You get ₹${p.shopPrice.toLocaleString("en-IN")}` : "";
+  return "From the NeighborDoor catalogue" + share;
+}
 const BZ_SORTS = [["relevance", "Relevance"], ["price_low", "Price: low to high"], ["price_high", "Price: high to low"], ["nearest", "Nearest"], ["new", "Newest"]];
 // 850 → "850 m", 1234 → "1.2 km"; nothing for a missing or bad distance
 function fmtDist(m) {
@@ -3297,7 +3397,7 @@ function productFormError(d) {
 function shopFormError(d) {
   const t = v => typeof v === "string" ? v.trim() : "";
   if ([...t(d?.name)].length < 2) return "Give your shop a name.";
-  if (!isShopCat(d.category)) return "Pick what your shop sells.";
+  if (!shopType(d.type)) return "Pick what kind of shop this is.";
   const okPt = typeof d.lat === "number" && typeof d.lng === "number" && Number.isFinite(d.lat) && Number.isFinite(d.lng) &&
     Math.abs(d.lat) <= 90 && Math.abs(d.lng) <= 180 && !(d.lat === 0 && d.lng === 0);
   if (!okPt) return "Set your shop's location on the map.";
@@ -3597,7 +3697,8 @@ function bzCard(p, shopFor) {
 function bzShopCard(s) {
   if (!s || !okId(s.id)) return "";
   const d = fmtDist(s.distanceM);
-  return `<button class="bz-shop card" data-act="bz-shop" data-id="${esc(s.id)}">${bzLogo(s)}<b>${esc(s.name)}</b><small>${esc(shopCat(s.category).label)}</small>${d ? `<small class="num">${esc(d)}</small>` : ""}${s.isOpen === false ? `<span class="pill shut">Closed now</span>` : ""}</button>`;
+  const code = shopCodeOf(s);
+  return `<button class="bz-shop card" data-act="bz-shop" data-id="${esc(s.id)}">${bzLogo(s)}<b>${esc(s.name)}</b><small>${esc(shopCat(s.category).label)}</small>${code ? `<span class="pill shop-code num">${esc(code)}</span>` : ""}${d ? `<small class="num">${esc(d)}</small>` : ""}${s.isOpen === false ? `<span class="pill shut">Closed now</span>` : ""}</button>`;
 }
 function bazaarHTML() {
   return `<div id="bzRoot">
@@ -3645,6 +3746,8 @@ function drawBazaar() {
 }
 function drawBzMain() {
   const el = $("#bzMain"); if (!el) return;
+  if (stOn()) return drawStoreMain(el);
+  if (ST.loading && ST.key !== bzKey()) { el.innerHTML = emptyHTML("Finding shops near you…", ""); return; }
   const d = BZ.data;
   if (!d) {
     el.innerHTML = BZ.errCode === "no_location" ? `<div class="empty"><b>Set your area</b>Set your area to see shops near you.<div class="acts" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="loc">Set your area</button></div></div>`
@@ -3664,19 +3767,19 @@ function drawBzMain() {
 }
 function drawBzResults() {
   const el = $("#bzResults"); if (!el) return;
-  const have = new Set((BZ.data?.categories || []).filter(c => c.count > 0).map(c => c.id)); if (BZ.cat) have.add(BZ.cat);
+  const have = new Set((stOn() ? ST.cats : BZ.data?.categories || []).filter(c => c.count > 0).map(c => c.id)); if (BZ.cat) have.add(BZ.cat);
   const cats = have.size ? SHOP_CATS.filter(c => have.has(c.id)) : SHOP_CATS;
   const bar = `<div class="mk-tools"><button class="btn sm ghost" data-act="bz-back" style="justify-self:start">← Back</button>
-    <select id="bzSort" aria-label="Sort">${BZ_SORTS.map(([v, l]) => `<option value="${v}" ${BZ.sort === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    <select id="bzSort" aria-label="Sort" ${stOn() ? "hidden" : ""}>${BZ_SORTS.map(([v, l]) => `<option value="${v}" ${BZ.sort === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     <div class="chips" role="group" aria-label="Category"><button class="chip" data-act="bz-fcat" data-c="" aria-pressed="${!BZ.cat}">All</button>${cats.map(c => `<button class="chip" data-act="bz-fcat" data-c="${c.id}" aria-pressed="${BZ.cat === c.id}">${c.e} ${esc(c.label)}</button>`).join("")}</div>`;
   let body;
   if (BZ.sErr) body = `<div class="empty"><b>Couldn't search</b>${esc(BZ.sErr)}</div>`;
   else if (!BZ.items.length && !BZ.shops.length) body = BZ.searching ? emptyHTML("Searching…", "")
     : BZ.searched ? `<div class="empty"><b>${esc(nothingFoundText(BZ.searched))}</b>Try another spelling or a simpler word.${BZ.dym ? `<div class="acts" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="srch-dym" data-q="${esc(BZ.dym)}">${esc(didYouMeanText(BZ.dym))}</button></div>` : ""}</div>`
-    : `<div class="empty"><b>Nothing here yet</b>No shop near you has listed this yet.</div>`;
+    : `<div class="empty"><b>Nothing here yet</b>${stOn() ? "NeighborDoor doesn't deliver this here yet." : "No shop near you has listed this yet."}</div>`;
   else body = `${BZ.searching ? `<p class="muted" role="status">Searching…</p>` : ""}${BZ.wider ? `<p class="muted bz-note">No shops within 3 km — showing up to 5 km.</p>` : ""}
     ${BZ.shops.length ? `<h2>Shops</h2><div class="bz-row">${BZ.shops.map(bzShopCard).join("")}</div>` : ""}
-    ${BZ.items.length ? `<h2>Products</h2><div class="mk-grid">${BZ.items.map(bzCard).join("")}</div>` : `<p class="muted">No products match. Try another spelling.</p>`}
+    ${BZ.items.length ? `<h2>Products</h2><div class="mk-grid">${BZ.items.map(it => stOn() ? stCard(it) : bzCard(it)).join("")}</div>` : ""}
     ${BZ.more ? `<button class="btn full ghost" style="margin-top:12px" data-act="bz-more" ${BZ.searching ? "disabled" : ""}>Load more</button>` : ""}`;
   el.innerHTML = bar + body;
 }
@@ -3691,6 +3794,7 @@ async function loadBazaar() {
   if (S.mode !== "live" || !$("#bzRoot")) return;
   const my = ++BZ.seq, key = bzKey(), generation = authGeneration;
   BZ.loading = true;
+  loadStore();
   if (BZ.key !== key) { BZ.data = null; BZ.err = ""; BZ.errCode = ""; drawBzMain(); }
   try {
     const r = await http("GET", "/bazaar" + bzPtQ());
@@ -3710,6 +3814,7 @@ async function bzSearch(page = 0) {
   clearTimeout(BZ.timer);
   if (!$("#bzRoot")) return;
   if (!bzSearching()) return bzReset();
+  if (stOn()) return storeSearch(page);
   const my = ++BZ.sseq, generation = authGeneration;
   BZ.searching = true; BZ.sErr = "";
   drawBazaar();
@@ -3749,7 +3854,7 @@ async function bzProductSheet(id) {
   const off = discountPct(p.price, p.mrp), out = p.inStock !== true, cat = shopCat(p.category);
   BZ.photos = photos;
   const gal = photos.length ? `<div class="mk-gal" id="bzGal">${photos.map((ph, i) => `<button type="button" data-act="bz-photo" data-i="${i}" aria-label="Open photo ${i + 1}"><img src="/v1/uploads/${esc(ph)}" alt="${esc(p.name)}, photo ${i + 1}" ${i ? 'loading="lazy"' : ""}></button>`).join("")}</div>${photos.length > 1 ? `<div class="gal-dots" id="bzDots">${photos.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}</div>` : ""}` : "";
-  const shopLine = s ? [shopCat(s.category).label, str(s.area, 80), fmtDist(s.distanceM), s.isOpen === false ? "Closed now" : ""].filter(Boolean).join(" · ") : "";
+  const shopLine = s ? [shopCodeOf(s), shopCat(s.category).label, str(s.area, 80), fmtDist(s.distanceM), s.isOpen === false ? "Closed now" : ""].filter(Boolean).join(" · ") : "";
   showSheet(`<div class="sh-head" style="--k:var(--sell)"><div class="mid"><h3>${esc(p.name)}</h3><p>${cat.e} ${esc(cat.label)}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body" id="bzSheet" data-t="${tok}" style="--k:var(--sell)">
       ${gal}
@@ -3774,7 +3879,7 @@ async function bzShopSheet(id) {
   BZ.shop = { s, items: bzArr(r.products) }; BZ.shopCat = "";
   showSheet(`<div class="sh-head" style="--k:var(--sell)">${bzLogo(s)}<div class="mid"><h3>${esc(s.name)}</h3><p>${cat.e} ${esc(cat.label)}${s.area ? " · " + esc(s.area) : ""}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body" id="bzSheet" data-t="${tok}" style="--k:var(--sell)">
-      <div class="meta"><span class="pill ${s.isOpen ? "ok" : "shut"}">${s.isOpen ? "Open now" : "Closed now"}</span>${dist ? `<span class="pill num">${esc(dist)} away</span>` : ""}${s.hours ? `<span class="pill">🕘 ${esc(s.hours)}</span>` : ""}</div>
+      <div class="meta">${shopCodeOf(s) ? `<span class="pill shop-code num" title="NeighborDoor shop code">${esc(shopCodeOf(s))}</span>` : ""}<span class="pill ${s.isOpen ? "ok" : "shut"}">${s.isOpen ? "Open now" : "Closed now"}</span>${dist ? `<span class="pill num">${esc(dist)} away</span>` : ""}${s.hours ? `<span class="pill">🕘 ${esc(s.hours)}</span>` : ""}</div>
       ${s.about ? `<p class="mk-desc">${esc(s.about)}</p>` : ""}
       ${r.mine === true ? `<button class="btn full ghost" data-act="my-shop">Manage it in your seller account</button>` : ""}
       <div class="chips" id="bzShopCats" role="group" aria-label="Category"></div>
@@ -3842,6 +3947,12 @@ function cartBody(cart, o) {
   const b = { shop: cart.shop ? cart.shop.id : "", items: cart.items.map(x => ({ product: x.product, qty: x.qty })),
     fulfilment: o?.fulfilment === "pickup" ? "pickup" : "delivery", payment: o?.payment === "upi" ? "upi" : "cash", note: t(o?.note, 200) };
   if (b.fulfilment === "delivery") Object.assign(b, { address: t(o?.address, 200), landmark: t(o?.landmark, 80), lat: Number(o?.lat), lng: Number(o?.lng) });
+  return b;
+}
+// POST /v1/orders also sends the subtotal of the last good quote: if prices changed since, the server refuses (cart_changed).
+function placeBody(cart, o, quote) {
+  const b = cartBody(cart, o);
+  if (quote && quote.ok === true && Number.isInteger(quote.subtotal) && quote.subtotal > 0) b.expectSubtotal = quote.subtotal;
   return b;
 }
 // What's wrong with a quoted line, in words ("" when it can be bought as it is).
@@ -3926,6 +4037,117 @@ function orderTimeline(o) {
 }
 // ---------- end order helpers ----------
 
+// ---------- store helpers ----------
+// Pure rules for NeighborDoor store orders (tools/test_store.cjs): one store near the customer, shops never shown,
+// the order split into one bag per shop, a captain collecting the bags. The server decides; these shape the screens.
+const STORE_MAX_LINES = 30, STORE_MAX_QTY = 50; // the same limits as the server (store.go)
+const STORE_ITEM_ID = /^c_[a-z2-7]{16}$/, JOB_ID = /^j_[a-z2-7]{16}$/, STORE_CODE = /^SP[1-9]\d{0,5}$/;
+const okStoreItem = v => typeof v === "string" && STORE_ITEM_ID.test(v);
+const okJobId = v => typeof v === "string" && JOB_ID.test(v);
+const emptyStoreCart = () => ({ store: "", items: [] });
+const storeWhole = (v, hi) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? Math.round(Math.min(hi, x)) : 0; };
+// A saved store cart is untrusted (localStorage): keep only well-formed lines for one store with sane quantities.
+function storeCartNormalize(c) {
+  const t = (v, n) => typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, n) : "";
+  const out = emptyStoreCart(), store = c && typeof c === "object" ? t(c.store, 12) : "";
+  if (!STORE_CODE.test(store)) return out;
+  for (const it of Array.isArray(c.items) ? c.items : []) {
+    if (!it || typeof it !== "object" || !okStoreItem(it.item) || !Number.isInteger(it.qty) || it.qty < 1 || out.items.some(x => x.item === it.item)) continue;
+    const max = Number.isInteger(it.max) && it.max >= 1 ? Math.min(STORE_MAX_QTY, it.max) : STORE_MAX_QTY;
+    out.items.push({ item: it.item, name: t(it.name, 80) || "Item", unit: t(it.unit, 24), photo: t(it.photo, 200), price: storeWhole(it.price, 1e7), qty: Math.min(max, it.qty), max });
+    if (out.items.length >= STORE_MAX_LINES) break;
+  }
+  if (out.items.length) out.store = store;
+  return out;
+}
+const storeCartQty = (cart, id) => cart.items.find(x => x.item === id)?.qty || 0;
+const storeCartCount = cart => cart.items.reduce((t, x) => t + x.qty, 0);
+const storeCartTotal = cart => cart.items.reduce((t, x) => t + x.price * x.qty, 0);
+// Set one item's quantity (0 removes it). A cart from another store (the customer moved) starts over.
+// Returns {cart, full, capped}; capped = asked for more than the store has (maxQty) or the per-item limit.
+function storeCartSet(cart, store, it, qty) {
+  const base = storeCartNormalize(cart).store === store ? storeCartNormalize(cart) : emptyStoreCart();
+  const max = Number.isInteger(it?.maxQty) && it.maxQty >= 1 ? Math.min(STORE_MAX_QTY, it.maxQty) : STORE_MAX_QTY;
+  const asked = Math.max(0, Math.round(Number(qty) || 0)), want = Math.min(max, asked);
+  const had = base.items.findIndex(x => x.item === it?.id);
+  const r = { cart: base, full: false, capped: asked > want };
+  if (!okStoreItem(it?.id) || !STORE_CODE.test(String(store))) return { ...r, capped: false };
+  if (want > 0 && had < 0 && base.items.length >= STORE_MAX_LINES) return { ...r, full: true, capped: false };
+  const items = base.items.filter(x => x.item !== it.id);
+  const line = { item: it.id, name: typeof it.name === "string" && it.name.trim() ? it.name.trim().slice(0, 80) : "Item", unit: typeof it.unit === "string" ? it.unit.slice(0, 24) : "",
+    photo: typeof it.photo === "string" ? it.photo.slice(0, 200) : "", price: storeWhole(it.price, 1e7), qty: want, max };
+  if (want > 0) items.splice(had < 0 ? items.length : had, 0, line);
+  r.cart = items.length ? { store, items } : emptyStoreCart();
+  return r;
+}
+// The body for POST /v1/store/quote and POST /v1/store/orders (delivery only; shops are picked by the server).
+function storeCartBody(cart, o) {
+  const t = (v, n) => typeof v === "string" ? v.trim().slice(0, n) : "";
+  return { items: cart.items.map(x => ({ item: x.item, qty: x.qty })), payment: o?.payment === "upi" ? "upi" : "cash",
+    address: t(o?.address, 200), landmark: t(o?.landmark, 80), note: t(o?.note, 200), lat: Number(o?.lat), lng: Number(o?.lng) };
+}
+function storePlaceBody(cart, o, quote) {
+  const b = storeCartBody(cart, o);
+  if (quote && quote.ok === true && Number.isInteger(quote.subtotal) && quote.subtotal > 0) b.expectSubtotal = quote.subtotal;
+  return b;
+}
+// Follow the server's quote: live names and prices; with fix=true drop what can't be bought and trim to what's left.
+function storeSyncCart(cart, quote, fix) {
+  const qi = Array.isArray(quote?.items) ? quote.items : [], items = [];
+  for (const line of cart.items) {
+    const q = qi.find(x => x && typeof x === "object" && x.item === line.item);
+    if (!q) { items.push(line); continue; }
+    const m = /^only_(\d+)_left$/.exec(String(q.problem || ""));
+    const qty = !fix || !q.problem ? line.qty : m ? Math.min(line.qty, Number(m[1])) : 0;
+    if (qty > 0) items.push({ ...line, qty, name: typeof q.name === "string" && q.name.trim() ? q.name.trim().slice(0, 80) : line.name, price: Number.isFinite(Number(q.price)) ? storeWhole(q.price, 1e7) : line.price });
+  }
+  return items.length ? { store: cart.store, items } : emptyStoreCart();
+}
+// A store order's progress: the shops pack, a captain collects every bag, then brings it.
+const STORE_STEPS = [["placed", "Placed"], ["packing", "Packing"], ["ready", "Packed"], ["picked", "On the way"], ["delivered", "Delivered"]];
+const storeStep = o => STORE_STEPS.findIndex(([s]) => s === o?.status);
+function storeStatusLabel(o) {
+  if (o?.status === "cancelled") return "Cancelled";
+  const i = storeStep(o);
+  if (i < 0) return "Order";
+  if (o.status === "ready" && o.rider) return "Captain collecting";
+  return STORE_STEPS[i][1];
+}
+// Who cancelled, in words for the customer.
+function storeCancelText(o) {
+  if (o?.cancelledBy === "customer") return "You cancelled this order";
+  if (o?.cancelledBy === "system") return "Shops near you couldn't supply anything in this order";
+  return "NeighborDoor cancelled this order";
+}
+// The shop's bag: status words and its buttons.
+const BAG_STATUS = new Map([["placed", "To pack"], ["packed", "Packed · waiting for captain"], ["picked", "Picked up"], ["rejected", "Couldn't supply"], ["cancelled", "Cancelled"]]);
+const bagStatusLabel = b => BAG_STATUS.get(b?.status) || "Bag";
+const bagTone = s => s === "picked" ? "ok" : s === "rejected" || s === "cancelled" ? "bad" : "";
+const BAG_ACTIONS = new Map([["packed", "Packed"], ["cant_supply", "Can't supply"]]);
+const bagActionLabel = a => BAG_ACTIONS.get(a) || "";
+// What the captain should do next on their active job.
+function jobNextText(job) {
+  if (!job || typeof job !== "object") return "";
+  if (job.status === "assigned") {
+    const bags = Array.isArray(job.bags) ? job.bags : [], left = bags.filter(b => b && b.status !== "picked").length;
+    if (!left) return "All bags picked up.";
+    return `Collect ${left} ${left === 1 ? "bag" : "bags"}. Ask each shop for its pickup code.`;
+  }
+  if (job.status === "picked") return "Deliver it. Ask the customer for their 4-digit code.";
+  if (job.status === "delivered") return "Delivered. Nice work!";
+  return "";
+}
+// The ledger: + means NeighborDoor owes the party, − means the party owes NeighborDoor.
+const LEDGER_KINDS = new Map([["shop_share", "Order share"], ["rider_fee", "Delivery fee"], ["cash_collected", "Cash collected"], ["settlement", "Settlement"]]);
+const ledgerKindLabel = k => LEDGER_KINDS.get(k) || "Entry";
+function ledgerBalanceText(balance, who = "you") {
+  const n = Math.round(Number(balance) || 0), you = who === "you";
+  if (n > 0) return you ? `NeighborDoor owes you ₹${n.toLocaleString("en-IN")}` : `NeighborDoor owes ₹${n.toLocaleString("en-IN")}`;
+  if (n < 0) return you ? `You owe NeighborDoor ₹${(-n).toLocaleString("en-IN")}` : `Owes NeighborDoor ₹${(-n).toLocaleString("en-IN")}`;
+  return "All settled";
+}
+// ---------- end store helpers ----------
+
 // ---------- cart and checkout (customer side; one shop per cart, saved in this browser) ----------
 let cart = cartNormalize(LS.get("cart", null));
 const CART_SEEN = new Map(); // product id → { p, shop } for every product card drawn, so Add / + / − know the line
@@ -3975,7 +4197,13 @@ function cartNew(id, qty) {
 // The sticky "3 items · ₹273 · View cart" bar above the nav, only on the bazaar home while the cart has items.
 function drawCartBar() {
   const el = $("#cartBar"); if (!el) return;
-  const n = cartCount(cart), show = n > 0 && S.mode === "live" && !hubOn() && !!$("#bzRoot");
+  if (stOn() && $("#bzRoot")) {
+    const k = storeCartCount(scart), on = k > 0;
+    document.body.classList.toggle("cart-on", on);
+    el.innerHTML = on ? `<button class="cart-bar" data-act="st-cart" aria-label="View cart: ${k} items, ${inr(storeCartTotal(scart))}"><span class="mid"><b class="num">${k} ${k === 1 ? "item" : "items"} · ${inr(storeCartTotal(scart))}</b><small>NeighborDoor delivery</small></span><span class="go">View cart ›</span></button>` : "";
+    return;
+  }
+  const n = cartCount(cart), show = n > 0 && S.mode === "live" && !bizOn() && !!$("#bzRoot");
   document.body.classList.toggle("cart-on", show);
   el.innerHTML = show ? `<button class="cart-bar" data-act="cart" aria-label="View cart: ${n} items, ${inr(cartTotal(cart))}"><span class="mid"><b class="num">${n} ${n === 1 ? "item" : "items"} · ${inr(cartTotal(cart))}</b><small>${esc(cart.shop.name)}</small></span><span class="go">View cart ›</span></button>` : "";
 }
@@ -4019,7 +4247,7 @@ function cartSheet() {
   drawCartLoc(); drawCartItems(); drawCartBill(); cartQuote();
 }
 function readCartForm() {
-  const f = $("#cartSheet"); if (!f) return;
+  const f = $("#cartSheet") || $("#stSheet"); if (!f) return;
   CK.fulfilment = f.querySelector('input[name="cf"]:checked')?.value === "pickup" ? "pickup" : "delivery";
   CK.payment = f.querySelector('input[name="cp"]:checked')?.value === "upi" ? "upi" : "cash";
   CK.address = $("#cAddr").value; CK.landmark = $("#cLm").value; CK.note = $("#cNote").value;
@@ -4038,21 +4266,22 @@ function cartGPS(btn) {
     try {
       $("#cLocSt").innerHTML = "<span>Finding you…</span>";
       const g = await getGPS(), place = await geoReverse(g.lat, g.lng);
-      if (my !== CK.sel || !$("#cartSheet")) return;
+      if (my !== CK.sel || !$("#cartSheet, #stSheet")) return;
       cartSetLoc(g.lat, g.lng, place?.label || "Current location"); $("#cPlace").value = "";
+      if ($("#stSheet")) storeQuote();
       const a = $("#cAddr"); if (a && !a.value.trim() && place?.full) { a.value = str(place.full, 200); CK.address = a.value; }
     } catch (err) { if (my === CK.sel) { drawCartLoc(); toast(err.message); } }
   });
 }
 // The map picker is a sheet of its own, so the cart sheet closes and reopens with everything kept in CK.
-function cartMap() {
+function cartMap(back = cartSheet) {
   readCartForm();
   pinPicker({ title: "Pin your delivery spot", start: okLat(CK.lat) && okLng(CK.lng) ? { lat: CK.lat, lng: CK.lng } : null, maxKm: 10 }, async res => {
     const place = await geoReverse(res.lat, res.lng);
     CK.lat = res.lat; CK.lng = res.lng; CK.locLabel = str(place?.label, 80) || str(res.name, 80) || "Spot chosen on map";
     if (!CK.address.trim() && res.full) CK.address = str(res.full, 200);
-    cartSheet();
-  }, () => cartSheet());
+    back();
+  }, () => back());
 }
 function drawCartItems() {
   const el = $("#cartItems"); if (!el) return;
@@ -4116,7 +4345,7 @@ function placeOrder(btn) {
   const shopName = cart.shop.name;
   return busy(btn, async () => {
     let r;
-    try { r = await http("POST", "/orders", cartBody(cart, CK)); }
+    try { r = await http("POST", "/orders", placeBody(cart, CK, CK.quote)); }
     catch (e) {
       if (e.code === "signed_out_elsewhere") return showLogin(SIGNED_OUT_MSG);
       if (e.code === "unauthorized") return showLogin();
@@ -4136,13 +4365,14 @@ function placeOrder(btn) {
 // ---------- my orders (customer side): list and one order with its status stepper ----------
 const ORD = { list: null, at: 0, loading: false, seq: 0, sheet: 0, pending: "" };
 async function loadMyOrders() {
-  if (S.mode !== "live" || hubOn() || ORD.loading) return;
+  if (S.mode !== "live" || bizOn() || ORD.loading) return;
   const my = ++ORD.seq, generation = authGeneration;
   ORD.loading = true;
   try {
-    const r = await http("GET", "/orders");
+    const [r, st] = await Promise.all([http("GET", "/orders"), http("GET", "/store/orders").catch(() => null)]);
     if (my !== ORD.seq || generation !== authGeneration) return;
-    ORD.list = bzArr(r.items).filter(o => okOrderId(o.id)); ORD.at = Date.now();
+    ORD.list = [...bzArr(r.items), ...bzArr(st?.items).map(o => ({ ...o, kind: "store" }))].filter(o => okOrderId(o.id))
+      .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)); ORD.at = Date.now();
   } catch (e) {
     if (my !== ORD.seq || generation !== authGeneration) return;
     if (e.code === "signed_out_elsewhere") return showLogin(SIGNED_OUT_MSG);
@@ -4152,6 +4382,8 @@ async function loadMyOrders() {
   drawOrdersList(); drawBzOrders();
 }
 function orderRowHTML(o) {
+  if (o.kind === "store") return `<button class="card ord-row" data-act="order" data-id="${esc(o.id)}"><span class="pill ${orderTone(o.status)}">${esc(storeStatusLabel(o))}</span>
+    <span class="mid"><b>⚡ NeighborDoor</b><small>${esc(itemsSummary(o.items, 48) || o.id)} · ${inr(numIn(o.total, 0, 1e7, 0))}</small></span><small class="num">${esc(orderAgo(o.createdAt))}</small></button>`;
   const shop = o.shop && typeof o.shop === "object" ? o.shop : {};
   return `<button class="card ord-row" data-act="order" data-id="${esc(o.id)}"><span class="pill ${orderTone(o.status)}">${esc(orderStatusLabel(o))}</span>
     <span class="mid"><b>${esc(str(shop.name, 60) || "Shop")}</b><small>${esc(itemsSummary(o.items, 48) || o.id)} · ${inr(numIn(o.total, 0, 1e7, 0))}</small></span><small class="num">${esc(orderAgo(o.createdAt))}</small></button>`;
@@ -4180,8 +4412,13 @@ async function orderSheet(src) {
   showSheet(`<div class="sh-head" style="--k:var(--sell)"><div class="mid"><h3>Order ${esc(id)}</h3><p>Loading…</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body" id="ordSheet" data-id="${esc(id)}"><div class="sys">Loading…</div></div>`);
   let o;
-  try { o = await http("GET", `/orders/${encodeURIComponent(id)}`); }
-  catch (e) { if (tok === ORD.sheet && $("#ordSheet")) $("#ordSheet").innerHTML = bzSheetError(e, "order"); return; }
+  const store = (ORD.list || []).some(x => x.id === id && x.kind === "store");
+  try { o = await http("GET", `${store ? "/store/orders/" : "/orders/"}${encodeURIComponent(id)}`); }
+  catch (e) {
+    // an order number from a notification can be a store order this list hasn't loaded yet
+    if (!store && e.code === "not_found") { try { o = await http("GET", `/store/orders/${encodeURIComponent(id)}`); } catch {} }
+    if (!o) { if (tok === ORD.sheet && $("#ordSheet")) $("#ordSheet").innerHTML = bzSheetError(e, "order"); return; }
+  }
   if (tok === ORD.sheet && $("#ordSheet")?.dataset.id === id) drawOrderSheet(o);
 }
 function orderStepsHTML(o) {
@@ -4198,6 +4435,7 @@ function orderLinesHTML(o, head = "") {
 }
 function drawOrderSheet(o) {
   if (!okOrderId(o?.id)) return;
+  if (o.kind === "store") return drawStoreOrder(o);
   const shop = o.shop && typeof o.shop === "object" ? o.shop : {}, delivery = o.fulfilment === "delivery", pay = o.payment || {}, total = rupeesIn(o.total);
   const otp = delivery && o.open === true && /^\d{4}$/.test(String(o.otp || "")) ? `<div class="ord-otp"><b class="num" aria-label="Delivery code ${esc(String(o.otp).split("").join(" "))}">${esc(String(o.otp))}</b><small>Share this code when your order arrives</small></div>` : "";
   const upi = pay.method === "upi" && pay.state !== "paid" && o.open !== false
@@ -4213,7 +4451,7 @@ function drawOrderSheet(o) {
       ${delivery ? `<div class="ord-addr"><b>Delivering to</b><p>${esc(str(o.address, 200))}</p>${o.landmark ? `<small>${esc(str(o.landmark, 80))}</small>` : ""}</div>`
         : `<div class="ord-addr"><b>Pick up from ${esc(str(shop.name, 60))}</b><p>${esc(str(shop.address, 200) || str(shop.area, 80) || "Address on the shop page")}</p></div>`}
       ${o.note ? `<div class="ord-addr"><b>Your note</b><p>${esc(str(o.note, 200))}</p></div>` : ""}
-      ${okId(shop.id) ? `<button class="mk-seller" data-act="bz-shop" data-id="${esc(shop.id)}">${bzLogo(shop)}<span><b>${esc(str(shop.name, 60))}</b><small>${esc(str(shop.area, 80))}</small><small>Open the shop →</small></span></button>` : ""}
+      ${okId(shop.id) ? `<button class="mk-seller" data-act="bz-shop" data-id="${esc(shop.id)}">${bzLogo(shop)}<span><b>${esc(str(shop.name, 60))}</b><small>${esc([shopCodeOf(shop), str(shop.area, 80)].filter(Boolean).join(" · "))}</small><small>Open the shop →</small></span></button>` : ""}
       <div id="ordCancel">${o.canCancel === true ? `<button class="btn full ghost" data-act="ord-cancel-ask" data-id="${esc(o.id)}">Cancel order</button>` : ""}</div>
       <button class="btn full ghost" data-act="orders">All my orders</button>
     </div>`);
@@ -4228,7 +4466,8 @@ function orderCancel(btn) {
   const id = btn.dataset.id; if (!okOrderId(id)) return;
   const reason = str($("#ordReason")?.value, 200);
   return busy(btn, async () => {
-    const r = await safe(() => http("POST", `/orders/${encodeURIComponent(id)}/cancel`, { reason }), "cancel");
+    const path = $("#ordSheet")?.dataset.kind === "store" ? "/store/orders/" : "/orders/";
+    const r = await safe(() => http("POST", `${path}${encodeURIComponent(id)}/cancel`, { reason }), "cancel");
     if (r === undefined) { if ($("#ordSheet")?.dataset.id === id) orderSheet(id); return; } // too_late / closed: show the real state
     toast("Order cancelled.");
     ORD.at = 0; loadMyOrders();
@@ -4239,51 +4478,346 @@ function orderCancel(btn) {
 function onOrderEvent(id) {
   if (!okOrderId(id)) return;
   if (hubOn()) {
-    hubLoadOrders();
+    hubLoadOrders(); hubLoadBags();
     if ($("#hoSheet")?.dataset.id === id && !$("#hoSheet input")) hubOrderSheet(id);
     return;
   }
+  if (capOn()) return capLoadJobs();
   ORD.at = 0; loadMyOrders();
   if ($("#ordSheet")?.dataset.id === id && !$("#ordSheet input")) orderSheet(id);
 }
 
+// ---------- NeighborDoor store (customer side): the nearest store serves you, shops are never shown ----------
+// GET /v1/store answers {store: null} where no store covers the customer; then the bazaar home stays as it is.
+const ST = { store: null, key: "", at: 0, loading: false, seq: 0, items: [], cats: [], total: 0, fee: null, more: false, mseq: 0 };
+const STI = new Map(); // item id → the item as last drawn, so Add / + / − know its price and max
+let scart = storeCartNormalize(LS.get("storeCart", null));
+const SQ = { quote: null, err: "", code: "", quoting: false, seq: 0, timer: null };
+const stOn = () => !!ST.store && S.mode === "live" && !bizOn();
+async function loadStore() {
+  if (S.mode !== "live" || bizOn()) return;
+  const my = ++ST.seq, key = bzKey(), generation = authGeneration;
+  ST.loading = true;
+  try {
+    const r = await http("GET", "/store" + bzPtQ());
+    if (my !== ST.seq || generation !== authGeneration) return;
+    ST.store = r?.store && typeof r.store === "object" && STORE_CODE.test(r.store.code) ? r.store : null;
+    ST.items = bzArr(r?.items).filter(x => okStoreItem(x.id)); ST.cats = bzArr(r?.categories);
+    ST.total = Math.round(numIn(r?.total, 0, 1e6, 0)); ST.fee = Number.isFinite(Number(r?.deliveryFee)) ? rupeesIn(r.deliveryFee) : null;
+    ST.more = ST.items.length < ST.total;
+    if (ST.store && scart.items.length && scart.store !== ST.store.code) { scart = emptyStoreCart(); LS.set("storeCart", scart); toast("You're near a different NeighborDoor store now, so your cart was cleared."); }
+  } catch (e) {
+    if (my !== ST.seq || generation !== authGeneration) return;
+    ST.store = null; ST.items = []; // no store answer (old server, no area): the bazaar home works as before
+  } finally { if (my === ST.seq) ST.loading = false; }
+  ST.key = key; ST.at = Date.now();
+  if (!bzSearching()) drawBzMain();
+  drawCartBar();
+}
+async function storeMore(btn) {
+  const my = ++ST.mseq, generation = authGeneration;
+  return busy(btn, async () => {
+    let r;
+    try { r = await http("GET", `/store?offset=${ST.items.length}&limit=40${haveLoc() ? `&lat=${S.me.lat}&lng=${S.me.lng}` : ""}`); }
+    catch (e) { return toast(e.serverMessage || "Couldn't load more. Check your internet."); }
+    if (my !== ST.mseq || generation !== authGeneration) return;
+    const seen = new Set(ST.items.map(x => x.id));
+    ST.items = [...ST.items, ...bzArr(r?.items).filter(x => okStoreItem(x.id) && !seen.has(x.id))];
+    ST.more = ST.items.length < Math.round(numIn(r?.total, 0, 1e6, 0));
+    drawBzMain();
+  });
+}
+// search the store (the same search box and category chips as the bazaar)
+async function storeSearch(page = 0) {
+  const my = ++BZ.sseq, generation = authGeneration, offset = page > 0 ? BZ.items.length : 0;
+  BZ.searching = true; BZ.sErr = ""; drawBazaar();
+  try {
+    const qs = new URLSearchParams({ q: BZ.q.trim().slice(0, 80), cat: BZ.cat || "", offset: String(offset), limit: "40" });
+    if (haveLoc()) { qs.set("lat", S.me.lat); qs.set("lng", S.me.lng); }
+    const r = await http("GET", "/store?" + qs);
+    if (my !== BZ.sseq || generation !== authGeneration) return;
+    const items = bzArr(r?.items).filter(x => okStoreItem(x.id));
+    if (page === 0) { BZ.items = items; BZ.shops = []; BZ.wider = false; BZ.dym = ""; }
+    else { const seen = new Set(BZ.items.map(x => x.id)); BZ.items = [...BZ.items, ...items.filter(x => !seen.has(x.id))]; }
+    BZ.page = page; BZ.more = BZ.items.length < Math.round(numIn(r?.total, 0, 1e6, 0)); BZ.searched = BZ.q.trim();
+  } catch (e) {
+    if (my !== BZ.sseq || generation !== authGeneration) return;
+    BZ.sErr = e.serverMessage || "Search isn't working right now. Check your internet and try again.";
+  }
+  BZ.searching = false; BZ.skey = bzKey();
+  drawBazaar();
+}
+function stCard(it) {
+  if (!it || !okStoreItem(it.id)) return "";
+  STI.set(it.id, it);
+  const off = discountPct(it.price, it.mrp);
+  return `<article class="mkc bz-c card"><button class="mk-open" data-act="st-prod" data-id="${esc(it.id)}" aria-label="${esc(it.name)}, ${bzMoney(it.price)}">
+    <div class="mk-ph">${okUpload(it.photo) ? `<img src="/v1/uploads/${esc(it.photo)}" alt="" loading="lazy">` : `<span class="mk-noimg">${shopCat(it.category).e}</span>`}${off ? `<span class="drop-tag">${off}% off</span>` : ""}</div>
+    <div class="mk-bd"><span class="t">${esc(it.name)}</span>${it.unit ? `<span class="s">${esc(it.unit)}</span>` : ""}</div>
+  </button><div class="mk-foot"><span class="mk-pr num">${bzMoney(it.price)}${off ? ` <s>${bzMoney(it.mrp)}</s>` : ""}</span>${stCtl(it)}</div></article>`;
+}
+function stCtl(it, big = false) {
+  if (!it || !okStoreItem(it.id)) return "";
+  const q = storeCartQty(scart, it.id), id = esc(it.id), n = esc(it.name);
+  const step = `<div class="stepper cart-step"><button type="button" data-act="st-dec" data-id="${id}" aria-label="One less ${n}">−</button><b class="num" aria-live="polite">${q}</b><button type="button" data-act="st-inc" data-id="${id}" aria-label="One more ${n}">+</button></div>`;
+  if (big) return `<div class="cart-ctl big" data-st-p="${id}">${q ? `${step}<button type="button" class="btn k" data-act="st-cart">View cart · ${inr(storeCartTotal(scart))}</button>` : `<button type="button" class="btn full k" data-act="st-inc" data-id="${id}">Add to cart · ${bzMoney(it.price)}</button>`}</div>`;
+  return `<div class="cart-ctl" data-st-p="${id}">${q ? step : `<button type="button" class="cart-add" data-act="st-inc" data-id="${id}" aria-label="Add ${n} to cart">Add</button>`}</div>`;
+}
+function drawStoreCtls() {
+  document.querySelectorAll("[data-st-p]").forEach(el => {
+    const it = STI.get(el.dataset.stP) || (() => { const l = scart.items.find(x => x.item === el.dataset.stP); return l ? { id: l.item, name: l.name, price: l.price, maxQty: l.max } : null; })();
+    if (!it) return;
+    const t = document.createElement("div"); t.innerHTML = stCtl(it, el.classList.contains("big"));
+    if (t.firstElementChild) el.replaceWith(t.firstElementChild);
+  });
+}
+function saveStoreCart() { LS.set("storeCart", scart); drawStoreCtls(); drawCartBar(); if ($("#stSheet")) { drawStItems(); drawStBill(); } }
+function storeChange(id, delta) {
+  if (!okStoreItem(id) || !ST.store) return;
+  const line = scart.items.find(x => x.item === id), it = STI.get(id) || (line ? { id, name: line.name, unit: line.unit, photo: line.photo, price: line.price, maxQty: line.max } : null);
+  if (!it) return;
+  const want = storeCartQty(scart, id) + delta, r = storeCartSet(scart, ST.store.code, it, want);
+  if (r.full) return toast(`You can order up to ${STORE_MAX_LINES} different items at once.`);
+  if (r.capped && delta > 0) toast(it.maxQty && it.maxQty < STORE_MAX_QTY ? `Only ${it.maxQty} available right now.` : `You can add up to ${STORE_MAX_QTY} of one item.`);
+  scart = r.cart; saveStoreCart();
+  if ($("#stSheet")) storeQuote();
+}
+function drawStoreMain(el) {
+  const s = ST.store, cats = ST.cats.filter(c => isShopCat(c.id) && Number(c.count) > 0);
+  el.innerHTML = `<div class="card st-head"><span class="st-bolt" aria-hidden="true">⚡</span><span class="mid"><b>NeighborDoor delivery</b><small>${esc([str(s.area, 60) || str(s.name, 60), ST.fee === null ? "" : ST.fee ? `Delivery ${inr(ST.fee)}` : "Free delivery"].filter(Boolean).join(" · "))}</small></span><button class="linkish" data-act="orders">My orders</button></div>
+    ${cats.length ? `<h2>Shop by category</h2><div class="bz-cats">${cats.map(c => `<button class="bz-cat" data-act="bz-cat" data-c="${c.id}"><b aria-hidden="true">${shopCat(c.id).e}</b>${esc(shopCat(c.id).label)}</button>`).join("")}</div>` : ""}
+    ${ST.items.length ? `<h2>Everything we deliver</h2><div class="mk-grid">${ST.items.map(stCard).join("")}</div>${ST.more ? `<button class="btn full ghost" style="margin-top:12px" data-act="st-more">Load more</button>` : ""}`
+      : `<div class="empty"><b>Nothing to order right now</b>The shops of this store are closed or out of stock. Please check again a little later.</div>`}`;
+}
+function stProductSheet(id) {
+  const it = STI.get(id); if (!it) return;
+  const off = discountPct(it.price, it.mrp), cat = shopCat(it.category);
+  showSheet(`<div class="sh-head" style="--k:var(--sell)"><div class="mid"><h3>${esc(it.name)}</h3><p>${cat.e} ${esc(cat.label)}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" style="--k:var(--sell)">
+      ${okUpload(it.photo) ? `<div class="mk-gal"><button type="button" data-act="photo" data-img="${esc(it.photo)}" aria-label="Open photo"><img src="/v1/uploads/${esc(it.photo)}" alt="${esc(it.name)}"></button></div>` : ""}
+      <div class="mk-price"><b class="num">${bzMoney(it.price)}</b>${off ? `<s class="num">${bzMoney(it.mrp)}</s><span class="pill bad">${off}% off</span>` : ""}</div>
+      <div class="meta">${it.brand ? `<span class="pill">${esc(it.brand)}</span>` : ""}${it.unit ? `<span class="pill">${esc(it.unit)}</span>` : ""}<span class="pill ok">Delivered by NeighborDoor</span></div>
+      ${it.details ? `<p class="mk-desc">${esc(it.details)}</p>` : ""}
+      <div class="order-bar">${stCtl(it, true)}</div>
+    </div>`);
+}
+// ---------- the store cart sheet: lines, live quote, address, cash or UPI, Place order ----------
+function stCartSheet() {
+  if (!ST.store) return;
+  SQ.quote = null; SQ.err = "";
+  if (!okLat(CK.lat) && haveLoc()) { CK.lat = S.me.lat; CK.lng = S.me.lng; CK.locLabel = S.me.area ? `${S.me.area} (your area)` : "Your area"; }
+  const tok = ++CK.sel;
+  showSheet(`<div class="sh-head" style="--k:var(--sell)"><span class="st-bolt" aria-hidden="true">⚡</span><div class="mid"><h3>Your cart</h3><p>NeighborDoor delivery · ${esc(str(ST.store.area, 60) || str(ST.store.name, 60))}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <form class="sh-body" id="stSheet" style="--k:var(--sell)" novalidate>
+      <div id="stItems"></div>
+      <label class="field"><span>DELIVERY ADDRESS</span><input id="cAddr" maxlength="200" autocomplete="street-address" value="${esc(CK.address)}" placeholder="House no, building, street"></label>
+      <label class="field"><span>LANDMARK (OPTIONAL)</span><input id="cLm" maxlength="80" value="${esc(CK.landmark)}" placeholder="Near the temple, opposite the park"></label>
+      <div class="field"><span id="cLocLbl">DELIVERY LOCATION</span>
+        <button type="button" class="gps-btn" data-act="cart-gps">${ic("pin")} Use my current location</button>
+        <div class="combo"><input id="cPlace" maxlength="60" aria-labelledby="cLocLbl" placeholder="Or search a place or landmark"></div>
+        <button type="button" class="linkish" data-act="st-map">Choose on map</button>
+        <div class="gps-st" id="cLocSt"></div></div>
+      <div class="field"><span>HOW WILL YOU PAY</span><div class="pick-row">
+        <label><input type="radio" name="cp" value="cash" ${CK.payment === "upi" ? "" : "checked"}><span>💵 Cash<small>Pay the captain</small></span></label>
+        <label><input type="radio" name="cp" value="upi" ${CK.payment === "upi" ? "checked" : ""}><span>📲 UPI<small>To NeighborDoor's UPI ID</small></span></label></div></div>
+      <label class="field"><span>NOTE FOR THE CAPTAIN (OPTIONAL)</span><input id="cNote" maxlength="200" value="${esc(CK.note)}" placeholder="Call when you arrive"></label>
+      <div id="stBill"></div>
+      <div class="order-bar"><button class="btn full k" type="submit" id="stPlace" disabled>Place order</button></div>
+    </form>`, () => { if (tok === CK.sel) ++CK.sel; clearTimeout(SQ.timer); });
+  const f = $("#stSheet");
+  f.addEventListener("input", readCartForm);
+  f.addEventListener("change", readCartForm);
+  f.addEventListener("submit", e => { e.preventDefault(); placeStoreOrder($("#stPlace")); });
+  attachCombo($("#cPlace"), { near: () => haveLoc() ? { lat: S.me.lat, lng: S.me.lng } : null,
+    onPick: it => { ++CK.sel; cartSetLoc(it.lat, it.lng, it.label || it.n); $("#cPlace").value = it.n; storeQuote(); } });
+  drawCartLoc(); drawStItems(); drawStBill(); storeQuote();
+}
+function drawStItems() {
+  const el = $("#stItems"); if (!el) return;
+  if (!scart.items.length) { el.innerHTML = emptyHTML("Your cart is empty", "Add something from the store."); return; }
+  const qi = id => (Array.isArray(SQ.quote?.items) ? SQ.quote.items : []).find(x => x && x.item === id);
+  let problems = 0;
+  el.innerHTML = `<div class="cart-lines">${scart.items.map(line => {
+    const q = qi(line.item), prob = q ? quoteProblem(q.problem) : ""; if (prob) problems++;
+    const id = esc(line.item), n = esc(line.name);
+    return `<div class="cart-line${prob ? " bad" : ""}">${okUpload(line.photo) ? `<img src="/v1/uploads/${esc(line.photo)}" alt="" loading="lazy">` : `<span class="noimg">🛍️</span>`}
+      <div class="mid"><b>${n}</b><small class="muted num">${[line.unit, inr(line.price)].filter(Boolean).map(esc).join(" · ")}</small>${prob ? `<small class="cart-prob">${esc(prob)}</small>` : ""}<button type="button" class="cart-rm" data-act="st-rm" data-id="${id}">Remove</button></div>
+      <div class="right"><div class="stepper cart-step"><button type="button" data-act="st-dec" data-id="${id}" aria-label="One less ${n}">−</button><b class="num">${line.qty}</b><button type="button" data-act="st-inc" data-id="${id}" aria-label="One more ${n}">+</button></div><b class="num">${inr(line.price * line.qty)}</b></div></div>`;
+  }).join("")}</div>
+  ${problems ? `<button type="button" class="btn full ghost" data-act="st-fix">Fix cart · remove what's not available</button>` : ""}`;
+}
+function drawStBill() {
+  const el = $("#stBill"), btn = $("#stPlace"); if (!el) return;
+  const q = SQ.quote, n = storeCartCount(scart), sub = q ? rupeesIn(q.subtotal) : storeCartTotal(scart), fee = q ? rupeesIn(q.deliveryFee) : ST.fee, total = q ? rupeesIn(q.total) : sub + (fee || 0);
+  const row = (l, v, cls = "") => `<div class="bill-row${cls}"><span class="l">${l}</span><span class="v num">${v}</span></div>`;
+  el.innerHTML = !n ? "" : `<div class="bill">${row("Items", inr(sub))}${row("Delivery fee", fee === null ? "—" : fee ? inr(fee) : "Free")}${row("Total", inr(total), " tot")}</div>
+    ${SQ.err ? `<p class="cart-prob">${esc(SQ.err)} <button type="button" class="linkish" data-act="st-requote">Try again</button></p>` : ""}
+    ${SQ.quoting ? `<p class="muted" role="status">Checking prices and stock…</p>` : ""}`;
+  if (btn) { btn.disabled = !n || SQ.quoting || !q || q.ok !== true; btn.textContent = n ? `Place order · ${inr(total)}` : "Place order"; }
+}
+// POST /v1/store/quote (debounced): live prices, stock problems and the fee for the delivery spot. Late answers are ignored.
+function storeQuote() {
+  clearTimeout(SQ.timer);
+  if (!$("#stSheet")) return;
+  if (!scart.items.length) { SQ.quote = null; SQ.err = ""; SQ.quoting = false; drawStBill(); return; }
+  SQ.quoting = true; drawStBill();
+  SQ.timer = setTimeout(async () => {
+    if (!$("#stSheet") || !scart.items.length) return;
+    const my = ++SQ.seq, generation = authGeneration;
+    try {
+      const r = await http("POST", "/store/quote", storeCartBody(scart, CK));
+      if (my !== SQ.seq || generation !== authGeneration) return;
+      SQ.quote = r && typeof r === "object" ? r : null; SQ.err = ""; SQ.code = "";
+      scart = storeSyncCart(scart, r, false); LS.set("storeCart", scart);
+    } catch (e) {
+      if (my !== SQ.seq || generation !== authGeneration) return;
+      if (e.code === "signed_out_elsewhere") return showLogin(SIGNED_OUT_MSG);
+      if (e.code === "unauthorized") return showLogin();
+      SQ.quote = null; SQ.code = e.code || "";
+      SQ.err = e.serverMessage || MESSAGES[e.code] || "Couldn't check prices. Check your internet.";
+    }
+    SQ.quoting = false;
+    if ($("#stSheet")) { drawStItems(); drawStBill(); drawStoreCtls(); drawCartBar(); }
+  }, 350);
+}
+function placeStoreOrder(btn) {
+  readCartForm();
+  if (!scart.items.length) return toast("Your cart is empty.");
+  if ([...CK.address.trim()].length < 5) { $("#cAddr")?.focus(); return toast("Add your delivery address."); }
+  if (!okLat(CK.lat) || !okLng(CK.lng)) return toast("Set your delivery location.");
+  return busy(btn, async () => {
+    let r;
+    try { r = await http("POST", "/store/orders", storePlaceBody(scart, CK, SQ.quote)); }
+    catch (e) {
+      if (e.code === "signed_out_elsewhere") return showLogin(SIGNED_OUT_MSG);
+      if (e.code === "unauthorized") return showLogin();
+      toast(e.serverMessage || MESSAGES[e.code] || "The order didn't go through. Check your connection and try again.");
+      if (e.code === "cart_changed" || e.code === "too_far") storeQuote();
+      return;
+    }
+    if (!okOrderId(r?.id)) return;
+    scart = emptyStoreCart(); LS.set("storeCart", scart); SQ.quote = null; CK.note = "";
+    drawStoreCtls(); drawCartBar();
+    ORD.list = null; loadMyOrders();
+    toast("Order placed! Shops near you are packing it.");
+    orderSheet(r);
+  });
+}
+// One store order for the customer: progress, the delivery code, the captain, the bill (lines a shop couldn't
+// supply are shown as not charged), UPI to NeighborDoor, the address and Cancel while nothing is packed.
+function storeOrderLinesHTML(o) {
+  const row = (l, v, cls = "") => `<div class="bill-row${cls}"><span class="l">${l}</span><span class="v num">${v}</span></div>`;
+  const items = bzArr(o.items).map(it => it.unavailable === true
+    ? row(`<s><b class="num">${Math.round(numIn(it.qty, 0, 999, 0))}×</b> ${esc(str(it.name, 80))}</s><small class="cart-prob">Not available · not charged</small>`, inr(0), " gone")
+    : row(`<b class="num">${Math.round(numIn(it.qty, 0, 999, 0))}×</b> ${esc(str(it.name, 80))}${it.unit ? `<small>${esc(str(it.unit, 24))}</small>` : ""}`, inr(numIn(it.lineTotal, 0, 1e7, 0)))).join("");
+  const fee = rupeesIn(o.deliveryFee);
+  return `<div class="bill ord-lines">${items}${row("Items", inr(rupeesIn(o.subtotal)))}${row("Delivery fee", fee ? inr(fee) : "Free")}${row("Total", inr(rupeesIn(o.total)), " tot")}</div>`;
+}
+function drawStoreOrder(o) {
+  if (!okOrderId(o?.id)) return;
+  const pay = o.payment || {}, total = rupeesIn(o.total), open = o.open === true, rider = o.rider && typeof o.rider === "object" ? o.rider : null;
+  const steps = o.status === "cancelled" ? `<div class="ord-end bad"><b>${esc(storeCancelText(o))}</b>${o.cancelReason ? `<p>${esc(str(o.cancelReason, 200))}</p>` : ""}</div>`
+    : `<ol class="ord-steps" style="--n:${STORE_STEPS.length}" aria-label="Order progress">${STORE_STEPS.map(([, l], j) => { const i = storeStep(o); return `<li class="${j < i ? "done" : j === i ? "now" : ""}" ${j === i ? 'aria-current="step"' : ""}><i></i><span>${l}</span></li>`; }).join("")}</ol>`;
+  const otp = open && /^\d{4}$/.test(String(o.otp || "")) ? `<div class="ord-otp"><b class="num" aria-label="Delivery code ${esc(String(o.otp).split("").join(" "))}">${esc(String(o.otp))}</b><small>Share this code with the captain when your order arrives</small></div>` : "";
+  const upi = pay.method === "upi" && pay.state !== "paid" && open
+    ? okUpi(o.payTo) ? `<h4>Pay by UPI</h4><div class="vpa"><code>${esc(o.payTo)}</code>${copyBtn(o.payTo)}</div><a class="btn full ghost" href="${esc(upiLink(o.payTo, "NeighborDoor", total, "NeighborDoor " + o.id))}">Open UPI app (on your phone)</a><p class="muted" style="font-size:.85rem">Pay NeighborDoor. After you pay, we mark the order as paid.</p>`
+      : `<p class="muted">UPI isn't set up yet. Please pay the captain in cash.</p>` : "";
+  showSheet(`<div class="sh-head" style="--k:var(--sell)"><span class="st-bolt" aria-hidden="true">⚡</span><div class="mid"><h3>Order ${esc(o.id)}</h3><p>NeighborDoor · ${esc(storeStatusLabel(o))}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" id="ordSheet" data-id="${esc(o.id)}" data-kind="store" style="--k:var(--sell)">
+      ${steps}${otp}
+      ${rider && open ? `<div class="notice"><span aria-hidden="true">🛵</span><p><b>${esc(str(rider.name, 30) || "Your captain")}</b> (${esc(str(rider.number, 12))}) ${o.status === "picked" ? "is bringing your order." : "is collecting your order from the shops."}</p></div>` : ""}
+      <div class="meta"><span class="pill">🛵 Delivery</span><span class="pill ${pay.state === "paid" ? "ok" : ""}">${esc(payLabel(pay))}</span><span class="pill num">${esc(fmtDT(o.createdAt))}</span></div>
+      ${storeOrderLinesHTML(o)}
+      ${upi}
+      <div class="ord-addr"><b>Delivering to</b><p>${esc(str(o.address, 200))}</p>${o.landmark ? `<small>${esc(str(o.landmark, 80))}</small>` : ""}</div>
+      ${o.note ? `<div class="ord-addr"><b>Your note</b><p>${esc(str(o.note, 200))}</p></div>` : ""}
+      <div id="ordCancel">${o.canCancel === true ? `<button class="btn full ghost" data-act="ord-cancel-ask" data-id="${esc(o.id)}">Cancel order</button>` : ""}</div>
+      <button class="btn full ghost" data-act="orders">All my orders</button>
+    </div>`);
+}
+
 // ---------- account helpers ----------
 // Pure rules for account switching (customer side vs business side). The server decides; these only shape the screens.
-// Which interface a session's mode opens. Unknown or future modes fall back to the customer app.
-const sideOf = mode => mode === "shop" ? "shop" : "customer";
+// Which interface a session's mode opens: the Seller Hub, the Captain screen, or (unknown/future modes) the customer app.
+const SIDES = { customer: "Customer", shop: "Seller · Shop", captain: "Captain" };
+const sideOf = mode => mode === "shop" || mode === "captain" ? mode : "customer";
 // A 403 that says this session is on the other side: which side the server wants ("" = ask /me), or null.
 function wrongSideTarget(status, code) {
   if (status !== 403) return null;
   if (code === "switch_to_customer") return "customer";
   if (code === "switch_to_shop") return "shop";
+  if (code === "switch_to_captain") return "captain";
   if (code === "switch_account") return "";
   return null;
 }
 // GET /v1/me/accounts → rows for the "Switch account" sheet (customer first, one row per known side).
+// A suspended captain still has a row (so the person sees why) but the server refuses the switch.
 function accountRows(res, current) {
   const list = res && Array.isArray(res.accounts) ? res.accounts : [];
   const cur = sideOf(current), out = [];
   for (const a of list) {
-    if (!a || typeof a !== "object" || (a.mode !== "customer" && a.mode !== "shop") || out.some(x => x.mode === a.mode)) continue;
-    const name = typeof a.name === "string" && a.name.trim() ? a.name.trim().slice(0, 60) : a.mode === "shop" ? "My shop" : "Me";
-    out.push({ mode: a.mode, name, label: a.mode === "shop" ? "Seller · Shop" : "Customer", current: a.mode === cur, ready: a.ready !== false,
-      logo: a.mode === "shop" && typeof a.logo === "string" ? a.logo : "" });
+    if (!a || typeof a !== "object" || !SIDES[a.mode] || out.some(x => x.mode === a.mode)) continue;
+    const name = typeof a.name === "string" && a.name.trim() ? a.name.trim().slice(0, 60) : a.mode === "shop" ? "My shop" : a.mode === "captain" ? "Captain" : "Me";
+    out.push({ mode: a.mode, name, label: SIDES[a.mode], current: a.mode === cur, ready: a.ready !== false,
+      logo: a.mode === "shop" && typeof a.logo === "string" ? a.logo : "",
+      suspended: a.mode === "captain" && a.status === "suspended", online: a.mode === "captain" && a.online === true });
   }
-  if (!out.some(x => x.mode === "customer")) out.unshift({ mode: "customer", name: "Me", label: "Customer", current: cur === "customer", ready: true, logo: "" });
+  if (!out.some(x => x.mode === "customer")) out.unshift({ mode: "customer", name: "Me", label: "Customer", current: cur === "customer", ready: true, logo: "", suspended: false, online: false });
   return out.sort((a, b) => (a.mode === "customer" ? 0 : 1) - (b.mode === "customer" ? 0 : 1));
 }
 // Show "Start a business" only when the server offers something to start.
 const canStartBusiness = start => Array.isArray(start) && start.some(s => s && typeof s === "object" && typeof s.mode === "string");
-// The three "What would you like to do?" cards. Only the shop can be opened today; food and rider are coming soon.
+// ---- captains (delivery partners): pure text rules shared by the Start list, the Captain screen and the admin card ----
+const CAPTAIN_VEHICLES = [["bike", "Bike"], ["scooter", "Scooter"], ["cycle", "Cycle"], ["walk", "On foot"]];
+const captainVehicleLabel = v => (CAPTAIN_VEHICLES.find(([k]) => k === v) || ["", ""])[1];
+const CAPTAIN_STATUS = new Map([["pending", "Pending"], ["approved", "Approved"], ["suspended", "Suspended"]]); // a Map: no "constructor" lookups
+const captainStatusText = c => CAPTAIN_STATUS.get(c && typeof c === "object" ? c.status : "") || "";
+const captainOnlineText = online => online === true ? "You're online · getting deliveries near you" : "You're offline";
+// The "Deliver & Earn" card: apply (nobody applied yet), pending (waiting for approval) or hidden (already a captain, or an old server).
+function captainCardState(start) {
+  const s = (Array.isArray(start) ? start : []).find(x => x && typeof x === "object" && x.mode === "captain");
+  if (!s) return "hidden";
+  if (s.pending === true) return "pending";
+  return s.available === true ? "apply" : "hidden";
+}
+// "applied 2 h ago": same wording as the rest of the app; takes `now` so tests are stable.
+function captainAgeText(ms, now = Date.now()) {
+  const t = Number(ms); if (!Number.isFinite(t) || t <= 0) return "";
+  const m = Math.max(0, Math.floor((now - t) / 60000));
+  if (m < 1) return "just now"; if (m < 60) return `${m} min ago`;
+  const h = Math.floor(m / 60); if (h < 24) return `${h} h ago`;
+  const d = Math.floor(h / 24); return d === 1 ? "1 day ago" : `${d} days ago`;
+}
+// One admin row: "Ravi · HSR Layout · Bike · applied 2 h ago" (the caller escapes it for HTML).
+function captainAdminRowText(c, now = Date.now()) {
+  if (!c || typeof c !== "object") return "";
+  const name = typeof c.nick === "string" && c.nick.trim() ? c.nick.trim().slice(0, 30) : "New user";
+  const area = typeof c.area === "string" ? c.area.trim().slice(0, 60) : "";
+  const age = captainAgeText(c.appliedAt, now);
+  return [name, area, captainVehicleLabel(c.vehicle), age ? "applied " + age : ""].filter(Boolean).join(" · ");
+}
+// The apply sheet's body: a vehicle choice (radio-style chips), an optional note and the Apply button. Static text only.
+function captainApplyHTML(vehicle = "bike") {
+  const chosen = captainVehicleLabel(vehicle) ? vehicle : "bike";
+  return `<p>Deliver orders from nearby shops and earn per drop.</p>
+    <div class="field"><span>HOW WILL YOU DELIVER?</span><div class="chips wrap" role="radiogroup" aria-label="How will you deliver?" id="capVeh">${CAPTAIN_VEHICLES.map(([k, l]) =>
+      `<button type="button" class="chip" role="radio" data-act="cap-veh" data-v="${k}" aria-checked="${k === chosen}" aria-pressed="${k === chosen}">${l}</button>`).join("")}</div></div>
+    <label class="field"><span>NOTE (OPTIONAL)</span><input id="capNote" maxlength="200" placeholder="Evenings only, HSR Layout…" autocomplete="off"></label>
+    <p class="muted">We check every application. You'll get a notification when it's approved.</p>
+    <button type="button" class="btn full k" data-act="cap-apply-send">Apply</button>`;
+}
+// The "What would you like to do?" cards. The shop can be opened, a captain can apply; food is coming soon.
 function startCards(start, hasShop) {
   const offer = m => (Array.isArray(start) ? start : []).find(s => s && s.mode === m) || null;
-  const shop = offer("shop");
-  return [
+  const shop = offer("shop"), cap = captainCardState(start);
+  const cards = [
     { mode: "shop", title: "Sell products", text: hasShop ? "You already have a shop" : "Open your shop. Customers within 3 km can order from you.",
-      enabled: hasShop === true || shop?.available === true, soon: false, has: hasShop === true },
-    { mode: "kitchen", title: "Sell food", text: "Home cooks and restaurants", enabled: false, soon: true, has: false },
-    { mode: "captain", title: "Become a rider", text: "Deliver orders and give rides. Earn on your time.", enabled: false, soon: true, has: false }
+      enabled: hasShop === true || shop?.available === true, soon: false, has: hasShop === true, pending: false },
+    { mode: "kitchen", title: "Sell food", text: "Home cooks and restaurants", enabled: false, soon: true, has: false, pending: false }
   ];
+  if (cap !== "hidden") cards.push({ mode: "captain", title: "Deliver & Earn", text: cap === "pending" ? "Application pending" : "Deliver orders from nearby shops and earn per drop.",
+    enabled: cap === "apply", soon: false, has: false, pending: cap === "pending" });
+  return cards;
 }
 // Seller orders: four tabs, each one a server view (GET /v1/me/shop/orders?view=). The server groups and counts.
 const ORDER_TABS = [["new", "New"], ["preparing", "Preparing"], ["ready", "Ready"], ["done", "Done"]];
@@ -4300,12 +4834,15 @@ const shopBody = (s, extra = {}) => ({ name: s.name, about: s.about || "", categ
 Object.assign(ICON, {
   orders: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
   box: '<path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5l9 4.5 9-4.5M12 12v9"/>',
+  bag: '<path d="M5 8h14l-1 13H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
   store: '<path d="M4 10v10h16V10"/><path d="M3 10l2-6h14l2 6c0 1.7-1.3 3-3 3s-3-1.3-3-3c0 1.7-1.3 3-3 3s-3-1.3-3-3c0 1.7-1.3 3-3 3s-3-1.3-3-3z"/><path d="M10 20v-5h4v5"/>'
 });
 const hubOn = () => S.mode === "live" && sideOf(S.me.mode) === "shop";
+const capOn = () => S.mode === "live" && sideOf(S.me.mode) === "captain";
+const bizOn = () => hubOn() || capOn(); // any business side: no customer feed, cart, orders or location prompts
 const HUB = { tab: "orders", otab: "new", orders: [], oview: "", counts: {}, today: null, oloading: false, oerr: "", oseq: 0, osheet: 0, oOpen: null,
   loaded: false, loading: false, err: false, seq: 0, nextTab: "", nextOrder: "" };
-const HUB_TABS = [["orders", "Orders", "orders"], ["products", "Products", "box"], ["shop", "Shop", "store"]];
+const HUB_TABS = [["orders", "Orders", "orders"], ["bags", "Bags", "bag"], ["products", "Products", "box"], ["shop", "Shop", "store"]];
 // The session's side changed (this tab, another tab, or the server): show that side's interface.
 function setSide(mode) {
   const next = sideOf(mode), prev = S.me.mode;
@@ -4317,9 +4854,11 @@ function setSide(mode) {
 function reroute() {
   if (S.view === "admin") clearAdminState();
   closeSheet();
+  BAGS.list = null; BAGS.seq++; BAGS.open = "";
   HUB.seq++; HUB.oseq++; HUB.loaded = false; HUB.loading = false; HUB.err = false; HUB.oview = ""; HUB.orders = [];
+  capReset(); // the captain's location pings stop whenever this session leaves the captain side
   if (hubOn()) { HUB.tab = HUB.nextTab || "orders"; HUB.otab = "new"; MY.q = ""; }
-  else { S.view = "home"; homeMode = "bazaar"; ORD.list = null; try { history.replaceState(null, "", location.pathname); } catch {} scheduleFeed(); }
+  else if (!capOn()) { S.view = "home"; homeMode = "bazaar"; ORD.list = null; try { history.replaceState(null, "", location.pathname); } catch {} scheduleFeed(); }
   HUB.nextTab = "";
   renderView(); window.scrollTo(0, 0);
   // a tapped "order" notification for the side we just moved to
@@ -4333,7 +4872,7 @@ function recheckSide() {
   sideCheck = http("GET", "/me").then(me => {
     if (generation !== authGeneration || epoch !== sideEpoch || !me || !okId(me.id)) return;
     if (S.me.id && me.id !== S.me.id) return restartForSharedSession();
-    if (setSide(me.mode)) toast(sideOf(me.mode) === "shop" ? "Switched to your shop account." : "Switched to your customer account.");
+    if (setSide(me.mode)) toast(`Switched to your ${sideOf(me.mode)} account.`);
   }, () => {}).finally(() => { sideCheck = null; });
   return sideCheck;
 }
@@ -4354,13 +4893,15 @@ async function loadAccounts(btn) {
   return r && typeof r === "object" ? r : undefined;
 }
 const accAvatar = a => a.mode === "shop" ? bzLogo({ name: a.name, logo: a.logo })
+  : a.mode === "captain" ? `<span class="bz-logo acc-av cap-av" aria-hidden="true">🛵</span>`
   : `<span class="bz-logo acc-av" aria-hidden="true">${esc(([...str(S.me.nick || a.name, 30)][0] || "?").toUpperCase())}</span>`;
 async function accountsSheet(btn) {
   const r = await loadAccounts(btn); if (!r) return;
   const rows = accountRows(r, S.me.mode);
+  // a suspended captain row still goes to the server: its answer ("Your captain account is suspended…") is the toast
   showSheet(`<div class="sh-head"><div class="mid"><h3>Switch account</h3><p>One login for all your accounts</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body"><div class="menu acc-list">${rows.map(a => `<button data-act="${a.current ? "close-sheet" : "switch-side"}" data-mode="${a.mode}" data-name="${esc(a.name)}" ${a.current ? 'aria-current="true"' : ""}>${accAvatar(a)}
-      <span class="mid">${esc(a.mode === "customer" ? S.me.nick || a.name : a.name)}<small>${esc(a.label)}</small></span>${a.current ? `<span class="acc-tick" aria-label="Current account">✓</span>` : ""}</button>`).join("")}</div>
+      <span class="mid">${esc(a.mode === "customer" ? S.me.nick || a.name : a.name)}<small>${a.mode === "captain" ? (a.online ? "Online · getting deliveries" : "Delivery partner") : esc(a.label)}</small></span>${a.mode === "captain" ? `<span class="pill ${a.suspended ? "bad" : "cap-pill"}">${a.suspended ? "Suspended" : "Captain"}</span>` : ""}${a.current ? `<span class="acc-tick" aria-label="Current account">✓</span>` : ""}</button>`).join("")}</div>
       ${canStartBusiness(r.start) ?`<button class="btn full ghost" data-act="start-biz" style="margin-top:12px">＋ Start a business</button>` : ""}</div>`);
 }
 const BIZ_LOOK = { shop: ["🏪", "var(--sell)"], kitchen: ["🍲", "var(--food)"], captain: ["🛵", "var(--bike)"] };
@@ -4371,9 +4912,9 @@ async function startSheet(btn) {
   showSheet(`<div class="sh-head"><div class="mid"><h3>What would you like to do?</h3><p>Start a business on NeighborDoor</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <div class="sh-body"><div class="biz-list">${cards.map(c => {
       const [e, k] = BIZ_LOOK[c.mode];
-      const act = c.has ? `data-act="switch-side" data-mode="shop" data-name="${esc(shop.name)}"` : c.enabled ? `data-act="start-shop"` : "";
+      const act = c.has ? `data-act="switch-side" data-mode="shop" data-name="${esc(shop.name)}"` : !c.enabled ? "" : c.mode === "captain" ? `data-act="cap-apply"` : `data-act="start-shop"`;
       return `<button class="card biz" style="--k:${k}" ${act} ${c.enabled ? "" : "disabled"}><span class="biz-ic" aria-hidden="true">${e}</span>
-        <span class="mid"><b>${esc(c.title)}</b><small>${esc(c.text)}</small></span>${c.soon ? `<span class="pill">Coming soon</span>` : `<span class="biz-go" aria-hidden="true">›</span>`}</button>`;
+        <span class="mid"><b>${esc(c.title)}</b><small>${esc(c.text)}</small></span>${c.soon ? `<span class="pill">Coming soon</span>` : c.pending ? `<span class="pill">Pending</span>` : `<span class="biz-go" aria-hidden="true">›</span>`}</button>`;
     }).join("")}</div></div>`);
 }
 // Old "my shop" buttons (bazaar pages): open the seller side, or start a shop.
@@ -4410,7 +4951,7 @@ async function hubLoad() {
   MY.items = bzArr(list?.items).filter(p => okId(p.id));
   const first = !HUB.loaded; HUB.loaded = true; HUB.err = false; S.conn = "ok";
   renderShell(); hubPaint(first);
-  hubLoadOrders();
+  hubLoadOrders(); hubLoadBags();
   if (HUB.nextOrder) { const id = HUB.nextOrder; HUB.nextOrder = ""; hubOrderSheet(id); } // a tapped "new order" notification
 }
 // GET /v1/me/shop/orders?view=… for the open tab, plus the tab counts and today's numbers. Late answers are ignored.
@@ -4546,10 +5087,11 @@ function hubProductsHTML() {
     <div class="list" id="msList"></div>`;
 }
 function hubShopHTML() {
-  const sh = MY.shop, cat = shopCat(sh.category), n = MY.items.length, live = MY.items.filter(p => p.status === "active" && p.inStock === true).length;
-  const verified = sh.verification === "verified";
+  const sh = MY.shop, cat = shopType(sh.type) || shopCat(sh.category), n = MY.items.length, live = MY.items.filter(p => p.status === "active" && p.inStock === true).length;
+  const verified = sh.verification === "verified", code = shopCodeOf(sh);
   return `<div class="card hub-shop">
       <div class="hub-shop-top">${bzLogo(sh)}<div class="mid"><h2>${esc(sh.name)}</h2><p class="muted">${cat.e} ${esc(cat.label)}</p></div></div>
+      ${code ? `<div class="hub-code"><small>YOUR NEIGHBORDOOR CODE</small><b class="num">${esc(code)}</b><p class="muted">Write it on the board outside your shop. Riders find your shop by it, and customers can search it.</p></div>` : ""}
       ${sh.about ? `<p class="hub-about">${esc(sh.about)}</p>` : ""}
       <dl class="hub-dl"><dt>Address</dt><dd>${esc(sh.address || "Not set")}${sh.area ? `<small class="muted">${esc(sh.area)}</small>` : ""}</dd>
         <dt>Hours</dt><dd>${esc(sh.hours || "Not set")}</dd>
@@ -4575,6 +5117,7 @@ function hubPaint(full) {
     }
     return drawMyProducts();
   }
+  if (HUB.tab === "bags") { if (!$("#hubBody .bag-acts input")) body.innerHTML = hubBagsHTML(); if (BAGS.list === null && !BAGS.err) hubLoadBags(); return; }
   body.innerHTML = HUB.tab === "shop" ? hubShopHTML() : hubOrdersHTML();
 }
 function bindHub() {
@@ -4608,6 +5151,368 @@ function hubMenuSheet() {
       <button data-act="logout"><span>↩️</span><span class="mid">Log out<small>Log out of NeighborDoor on this device</small></span></button>
     </div></div>`);
 }
+// ---------- Captain screen (the whole screen while this session is on the captain side) ----------
+// PR 1 of docs/designs/delivery-captains.md: go online with a location, see today's numbers; jobs arrive in PR 2.
+// The location is sent only while online and only to match deliveries near the captain; it is never shown to anyone.
+const CAP = { me: null, loaded: false, loading: false, err: "", seq: 0, timer: null, loc: null, waiting: false };
+const CAP_PING_MS = 60000;
+function capReset() { capJobsReset(); clearInterval(CAP.timer); CAP.timer = null; CAP.me = null; CAP.loaded = false; CAP.loading = false; CAP.err = ""; CAP.seq++; CAP.loc = null; CAP.waiting = false; }
+async function capLoad() {
+  if (!capOn() || CAP.loading) return;
+  const my = ++CAP.seq, generation = authGeneration;
+  CAP.loading = true;
+  let me, c;
+  try { [me, c] = await Promise.all([http("GET", "/me"), http("GET", "/me/captain")]); }
+  catch (e) {
+    if (my !== CAP.seq || generation !== authGeneration) return;
+    CAP.loading = false;
+    if (e.code === "signed_out_elsewhere") return showLogin(SIGNED_OUT_MSG);
+    if (e.code === "unauthorized") return showLogin();
+    if (wrongSideTarget(e.status, e.code) !== null) return; // recheckSide() moves us to the right side
+    // suspended (or no longer registered): the server refuses the captain side's data; show why, with a way back
+    if (e.code === "suspended" || e.code === "not_registered") { CAP.me = { status: e.code === "suspended" ? "suspended" : "pending", online: false }; CAP.loaded = true; CAP.err = ""; renderShell(); capPaint(); return; }
+    CAP.err = e.serverMessage || "Check your internet and try again."; S.conn = "lost"; renderShell(); capPaint();
+    return;
+  }
+  if (my !== CAP.seq || generation !== authGeneration) return;
+  CAP.loading = false;
+  if (feedSessionChanged(me)) return restartForSharedSession();
+  acceptMe(me); S.paused = me.paused === true;
+  if (setSide(me.mode) || !capOn()) return;
+  CAP.me = c && typeof c === "object" ? c : { status: "approved", online: false };
+  CAP.loaded = true; CAP.err = ""; S.conn = "ok";
+  renderShell(); capPaint();
+  capPingSchedule(); capLoadJobs(); capJobsSchedule();
+}
+const capRef = () => str(CAP.me?.number, 12) || "";
+function capHTML() {
+  return `<div class="hub cap" id="capRoot" style="--k:var(--bike)"><header class="hub-top" id="capHead"></header><div id="capBody"></div></div>`;
+}
+function capHeadHTML() {
+  return `<span class="bz-logo acc-av cap-av" aria-hidden="true">${esc(([...str(S.me.nick, 30)][0] || "?").toUpperCase())}</span><div class="mid"><b>${esc(capRef() ? "Captain " + capRef() : "Captain")}</b><span class="pill hub-pill cap-pill">Captain</span></div>
+    <button class="me-btn hub-me" data-act="cap-menu" aria-label="Account menu">${esc(([...str(S.me.nick, 30)][0] || "?").toUpperCase())}</button>`;
+}
+function capBodyHTML() {
+  if (!CAP.loaded) return CAP.err ? `<div class="empty"><b>Couldn't load your captain account</b>${esc(CAP.err)}<div class="acts" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="cap-retry">Try again</button></div></div>` : `<div class="sys">Loading…</div>`;
+  const c = CAP.me || {}, t = c.today && typeof c.today === "object" ? c.today : {}, suspended = c.status === "suspended", pending = c.status === "pending";
+  const online = !suspended && c.online === true;
+  const stat = (l, v) => `<div class="card hub-stat"><small>${l}</small><b class="num">${v}</b></div>`;
+  return `${suspended ? `<div class="banner warn" role="alert"><b>Your captain account is paused.</b> Message Support from Chats if you think that's wrong.</div>` : ""}
+    ${pending ? `<div class="banner warn" role="alert"><b>Your application is still being checked.</b> We'll tell you when it's approved.</div>` : ""}
+    <div class="card cap-card"><label class="sw-l cap-sw"><input type="checkbox" class="sw" id="capOnline" ${online ? "checked" : ""} ${suspended || pending || CAP.waiting ? "disabled" : ""} aria-label="Online"><span id="capOnlineT">${esc(captainOnlineText(online))}</span></label>
+      <small class="muted">${suspended ? "You can't go online while your account is paused." : online ? "Keep the app open. Your location is shared only while you're online." : "Turn this on when you're free to deliver."}</small></div>
+    <div class="hub-stats cap-stats">${stat("Today's drops", Math.round(numIn(t.drops, 0, 1e6, 0)))}${stat("Today's earnings", inr(numIn(t.earned, 0, 1e9, 0)))}</div>
+    <div id="capJobs">${capJobsHTML()}</div>`;
+}
+function capPaint() {
+  const head = $("#capHead"), body = $("#capBody"); if (!head || !body) return;
+  head.innerHTML = capHeadHTML(); body.innerHTML = capBodyHTML();
+}
+function bindCap() {
+  $("#capRoot")?.addEventListener("change", e => { if (e.target.id === "capOnline") capToggle(e.target); });
+}
+// Where the captain is: the phone's GPS, else the saved home area (good enough to start; pings refine it).
+function capPosition() {
+  return new Promise(resolve => {
+    const saved = okLat(S.me.lat) && okLng(S.me.lng) ? { lat: S.me.lat, lng: S.me.lng } : CAP.loc;
+    if (!navigator.geolocation) return resolve(saved);
+    navigator.geolocation.getCurrentPosition(p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }), () => resolve(saved), { timeout: 10000, maximumAge: 60000 });
+  });
+}
+// The Online switch: PUT /v1/me/captain/online. The server answers with the captain row (online, number, status).
+async function capToggle(sw) {
+  const on = sw.checked; sw.disabled = true; CAP.waiting = true;
+  const label = $("#capOnlineT"); if (label && on) label.textContent = "Finding your location…";
+  const body = { online: on };
+  if (on) {
+    const at = await capPosition();
+    if (!at) { CAP.waiting = false; if (sw.isConnected) { sw.checked = false; sw.disabled = false; } if (label) label.textContent = captainOnlineText(false); return toast("We need your location to offer deliveries near you. Allow location and try again."); }
+    CAP.loc = at; body.lat = at.lat; body.lng = at.lng;
+  }
+  const r = await safe(() => http("PUT", "/me/captain/online", body), "captain");
+  CAP.waiting = false;
+  if (r === undefined) { if (sw.isConnected) { sw.checked = !on; sw.disabled = false; } if (label) label.textContent = captainOnlineText(!on); if (!on) capPingSchedule(); return; }
+  if (r && typeof r === "object") CAP.me = { ...CAP.me, ...r };
+  capPaint(); capPingSchedule(); capLoadJobs();
+  toast(CAP.me.online ? "You're online. Deliveries near you will show up here." : "You're offline.");
+}
+// While online, refresh the location every minute, only when the page is on screen (PUT /v1/me/captain/loc is rate-limited).
+function capPingSchedule() {
+  clearInterval(CAP.timer); CAP.timer = null;
+  if (!capOn() || CAP.me?.online !== true) return;
+  CAP.timer = setInterval(capPing, CAP_PING_MS);
+}
+async function capPing() {
+  if (!capOn() || CAP.me?.online !== true || document.visibilityState !== "visible" || CAP.waiting) return;
+  const at = await capPosition(); if (!at || !capOn() || CAP.me?.online !== true) return;
+  CAP.loc = at;
+  try { const r = await http("PUT", "/me/captain/loc", { lat: at.lat, lng: at.lng }); if (r && typeof r === "object" && capOn()) { CAP.me = { ...CAP.me, ...r }; if (!CAP.me.online) { capPaint(); capPingSchedule(); } } }
+  catch (e) { if (e.code === "suspended" || e.code === "not_registered") { CAP.loaded = false; capLoad(); } } // other errors: the next ping tries again
+}
+function capMenuSheet() {
+  showSheet(`<div class="sh-head"><span class="bz-logo acc-av cap-av" aria-hidden="true">🛵</span><div class="mid"><h3>${esc(capRef() ? "Captain " + capRef() : "Captain")}</h3><p>Captain account · ${esc(S.me.phone || S.me.email || "")}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body"><div class="menu">
+      <button data-act="accounts"><span>🔁</span><span class="mid">Switch account<small>Your customer and business accounts</small></span></button>
+      <button data-act="help"><span>❓</span><span class="mid">Help & contact<small>Questions, problems, write to us</small></span></button>
+      <button data-act="logout"><span>↩️</span><span class="mid">Log out<small>Log out of NeighborDoor on this device</small></span></button>
+    </div></div>`);
+}
+// "Deliver & Earn" (customer side): POST /v1/me/captain/apply {vehicle, note}. One application per login; the admin approves.
+function capApplySheet() {
+  showSheet(`<div class="sh-head" style="--k:var(--bike)"><span class="biz-ic" style="--k:var(--bike)" aria-hidden="true">🛵</span><div class="mid"><h3>Deliver & Earn</h3><p>Become a NeighborDoor captain</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" id="capApply">${captainApplyHTML("bike")}</div>`);
+}
+function capApplySend(btn) {
+  const vehicle = $('#capVeh [aria-checked="true"]')?.dataset.v || "", note = str($("#capNote")?.value, 200);
+  if (!captainVehicleLabel(vehicle)) return toast("Pick how you'll deliver: bike, scooter, cycle or on foot.");
+  return busy(btn, async () => {
+    const r = await safe(() => http("POST", "/me/captain/apply", { vehicle, note }), "captain");
+    if (r === undefined) return;
+    toast("Applied! We'll tell you when it's approved.");
+    startSheet(null); // the card now says "Application pending"
+  });
+}
+// ---------- Seller Hub: store bags (the shop's part of NeighborDoor store orders) and what NeighborDoor owes ----------
+// The bag never shows the customer, the address or the order total: only what to pack, the shop's share and the
+// pickup code the shop reads out to the captain.
+const BAGS = { list: null, toPack: 0, ledger: null, err: "", seq: 0, open: "" };
+async function hubLoadBags() {
+  if (!hubOn() || !MY.shop) return;
+  const my = ++BAGS.seq, generation = authGeneration, before = BAGS.toPack, had = BAGS.list !== null;
+  let r, l;
+  try { [r, l] = await Promise.all([http("GET", "/me/shop/bags"), http("GET", "/me/shop/ledger").catch(() => null)]); }
+  catch (e) {
+    if (my !== BAGS.seq || generation !== authGeneration) return;
+    if (e.code === "signed_out_elsewhere") return showLogin(SIGNED_OUT_MSG);
+    if (wrongSideTarget(e.status, e.code) !== null) return;
+    BAGS.err = e.serverMessage || "Check your internet and try again.";
+    if (HUB.tab === "bags") hubPaint(false);
+    return;
+  }
+  if (my !== BAGS.seq || generation !== authGeneration) return;
+  BAGS.list = bzArr(r?.items).filter(b => okOrderId(b.order)); BAGS.toPack = Math.round(numIn(r?.toPack, 0, 9999, 0)); BAGS.err = "";
+  BAGS.ledger = l && typeof l === "object" ? l : null;
+  if (had && BAGS.toPack > before) toast("📦 New NeighborDoor bag to pack! Open Bags.");
+  renderShell();
+  if (HUB.tab === "bags") hubPaint(false);
+}
+function bagCardHTML(b) {
+  const acts = (Array.isArray(b.actions) ? b.actions : []).filter(bagActionLabel), open = BAGS.open === b.order;
+  const items = bzArr(b.items).map(it => `<li><span class="bi-n"><b class="num">${Math.round(numIn(it.qty, 0, 999, 0))}×</b> ${esc(str(it.name, 80))}${it.unit ? ` <small class="muted">${esc(str(it.unit, 24))}</small>` : ""}</span><span class="num">${inr(numIn(it.share, 0, 1e7, 0))}</span></li>`).join("");
+  const code = /^\d{4}$/.test(String(b.pickupCode || "")) ? `<div class="bag-code"><small>PICKUP CODE</small><b class="num">${esc(String(b.pickupCode))}</b><small>Read it out to the NeighborDoor captain who shows order ${esc(b.order)}.</small></div>` : "";
+  return `<article class="card bag-card" data-bag="${esc(b.order)}"><div class="ho-top"><b class="num">${esc(str(b.code, 40))}</b><span class="pill ${bagTone(b.status)}">${esc(bagStatusLabel(b))}</span></div>
+    <ul class="bag-items">${items}</ul>
+    <div class="ho-foot"><small class="muted">${esc(orderAgo(b.createdAt))}${b.rider ? ` · Captain ${esc(str(b.rider, 12))}` : ""}</small><b class="num">Your share ${inr(numIn(b.share, 0, 1e7, 0))}</b></div>
+    ${b.status === "rejected" && b.rejectReason ? `<small class="muted">You said: “${esc(str(b.rejectReason, 200))}”</small>` : ""}
+    ${code}
+    <div class="bag-acts">${open ? `<div class="ord-ask"><label class="field"><span>WHAT CAN'T YOU SUPPLY?</span><input id="bagReason" maxlength="200" placeholder="Atta finished"></label>
+      <p class="muted">We'll try another shop for these items.</p><div class="acts"><button type="button" class="btn sm red" data-act="bag-send" data-a="cant_supply" data-id="${esc(b.order)}">Can't supply</button><button type="button" class="btn sm ghost" data-act="bag-back">Back</button></div></div>`
+      : acts.length ? `<div class="acts">${acts.includes("packed") ? `<button type="button" class="btn k" data-act="bag-send" data-a="packed" data-id="${esc(b.order)}">Packed</button>` : ""}${acts.includes("cant_supply") ? `<button type="button" class="btn ghost" data-act="bag-ask" data-id="${esc(b.order)}">Can't supply</button>` : ""}</div>` : ""}</div>
+  </article>`;
+}
+function hubBagsHTML() {
+  const l = BAGS.ledger, bal = l ? Math.round(numIn(l.balance, -1e9, 1e9, 0)) : null;
+  const rows = l ? bzArr(l.items).slice(0, 5) : [];
+  const ledger = l ? `<div class="card hub-ledger"><small>NEIGHBORDOOR ACCOUNT</small><b class="num ${bal < 0 ? "bad" : ""}">${esc(ledgerBalanceText(bal))}</b>
+      ${rows.length ? `<ul class="ledger-rows">${rows.map(x => `<li><span>${esc(ledgerKindLabel(x.kind))}${x.order ? ` · ${esc(str(x.order, 20))}` : ""}${x.note ? ` · ${esc(str(x.note, 60))}` : ""}</span><b class="num">${Number(x.amount) < 0 ? "−" : "+"}${inr(Math.abs(numIn(x.amount, -1e9, 1e9, 0)))}</b></li>`).join("")}</ul>` : `<p class="muted">Your share of every delivered bag is added here. NeighborDoor pays it out every week.</p>`}</div>` : "";
+  const body = BAGS.err ? `<div class="empty"><b>Couldn't load bags</b>${esc(BAGS.err)}<div class="acts" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="bag-retry">Try again</button></div></div>`
+    : BAGS.list === null ? `<div class="sys">Loading bags…</div>`
+    : BAGS.list.length ? BAGS.list.map(bagCardHTML).join("")
+    : emptyHTML("No bags yet", "When your shop is part of a NeighborDoor store, items customers order from the store show up here to pack.");
+  return `${ledger}<div class="list">${body}</div>`;
+}
+function bagSend(btn) {
+  const id = btn.dataset.id, a = btn.dataset.a; if (!okOrderId(id) || !bagActionLabel(a)) return;
+  const body = { action: a };
+  if (a === "cant_supply") { body.reason = str($("#bagReason")?.value, 200); if ([...body.reason].length < 3) { $("#bagReason")?.focus(); return toast("Say what you can't supply (for example: atta finished)."); } }
+  return busy(btn, async () => {
+    const r = await safe(() => http("POST", `/me/shop/bags/${encodeURIComponent(id)}`, body), "bag");
+    BAGS.open = "";
+    if (r === undefined) return hubLoadBags();
+    toast(a === "packed" ? "Packed. A captain will come for it with this order number." : "Okay. We'll try another shop for those items.");
+    hubLoadBags();
+  });
+}
+
+// ---------- Captain: delivery jobs and the captain's account ----------
+const JOBS = { data: null, ledger: null, err: "", seq: 0, timer: null };
+const CAP_JOBS_MS = 20000;
+async function capLoadJobs() {
+  if (!capOn() || CAP.me?.status !== "approved") return;
+  const my = ++JOBS.seq, generation = authGeneration;
+  let r, l;
+  try { [r, l] = await Promise.all([http("GET", "/me/captain/jobs"), http("GET", "/me/captain/ledger").catch(() => null)]); }
+  catch (e) {
+    if (my !== JOBS.seq || generation !== authGeneration) return;
+    if (e.code === "signed_out_elsewhere") return showLogin(SIGNED_OUT_MSG);
+    if (wrongSideTarget(e.status, e.code) !== null) return;
+    JOBS.err = e.serverMessage || "Check your internet and try again."; capPaintJobs(); return;
+  }
+  if (my !== JOBS.seq || generation !== authGeneration) return;
+  const hadOffers = (JOBS.data?.offers || []).length;
+  JOBS.data = { active: r?.active && okJobId(r.active.id) ? r.active : null, offers: bzArr(r?.offers).filter(j => okJobId(j.id)) };
+  JOBS.ledger = l && typeof l === "object" ? l : null; JOBS.err = "";
+  if (JOBS.data.offers.length > hadOffers && !JOBS.data.active) toast("🛵 New delivery near you!");
+  capPaintJobs();
+}
+function capJobsSchedule() {
+  clearInterval(JOBS.timer); JOBS.timer = null;
+  if (!capOn() || CAP.me?.status !== "approved") return;
+  JOBS.timer = setInterval(() => { if (document.visibilityState === "visible" && (CAP.me?.online === true || JOBS.data?.active)) capLoadJobs(); }, CAP_JOBS_MS);
+}
+function capJobsReset() { clearInterval(JOBS.timer); JOBS.timer = null; JOBS.data = null; JOBS.ledger = null; JOBS.err = ""; JOBS.seq++; }
+const mapsLink = (lat, lng) => okLat(lat) && okLng(lng) ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}` : "";
+function capActiveHTML(j) {
+  const bags = bzArr(j.bags), drop = j.drop && typeof j.drop === "object" ? j.drop : null, store = j.store || {}, locked = Number(j.lockedUntil) > Date.now();
+  const bag = b => {
+    const shop = str(b.shopCode, 12), link = mapsLink(b.lat, b.lng);
+    const ctl = b.status === "picked" ? `<span class="pill ok">✓ Picked up</span>`
+      : b.status !== "packed" ? `<span class="pill">Still packing</span>`
+      : j.status === "assigned" ? `<div class="job-code"><input class="ord-otp-in" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" aria-label="Pickup code from ${esc(str(b.shop, 60))}" data-code-for="${esc(shop)}" ${locked ? "disabled" : ""}><button type="button" class="btn sm k" data-act="job-pick" data-shop="${esc(shop)}" data-id="${esc(j.id)}" ${locked ? "disabled" : ""}>Picked up</button></div>` : "";
+    return `<li class="job-bag"><div><b>${esc(str(b.shop, 60))}</b> <span class="pill shop-code num">${esc(shop)}</span><small class="muted">${esc(str(b.address, 200))}</small><small class="muted num">Bag ${esc(str(b.code, 40))} · ${Math.round(numIn(b.items, 0, 999, 0))} items</small>${link ? `<a class="linkish" href="${esc(link)}" target="_blank" rel="noopener">Directions to the shop</a>` : ""}</div>${ctl}</li>`;
+  };
+  return `<article class="card job-card active"><div class="ho-top"><b class="num">${esc(str(j.order, 20))}</b><span class="pill ok num">Earn ${inr(numIn(j.pay, 0, 1e6, 0))}</span></div>
+    <p class="job-next"><b>${esc(jobNextText(j))}</b></p>
+    ${Number(j.collect) > 0 ? `<div class="banner warn"><b>Collect ${inr(numIn(j.collect, 0, 1e7, 0))} in cash</b> from the customer.</div>` : `<p class="muted">Already paid. Don't collect money.</p>`}
+    ${locked ? `<div class="banner warn" role="alert">Too many wrong codes. Try again after ${esc(clock(Number(j.lockedUntil)))}.</div>` : ""}
+    <small class="muted">From NeighborDoor store ${esc(str(store.code, 12))} · ${esc(str(store.area, 60) || str(store.name, 60))}</small>
+    <ul class="job-bags">${bags.map(bag).join("")}</ul>
+    ${drop ? `<div class="ord-addr"><b>Deliver to ${esc(str(drop.name, 30))}</b><p>${esc(str(drop.address, 200))}</p>${drop.landmark ? `<small>${esc(str(drop.landmark, 80))}</small>` : ""}${drop.note ? `<small>Note: ${esc(str(drop.note, 200))}</small>` : ""}${mapsLink(drop.lat, drop.lng) ? `<a class="btn sm ghost" href="${esc(mapsLink(drop.lat, drop.lng))}" target="_blank" rel="noopener">Open in Maps</a>` : ""}</div>` : ""}
+    ${j.status === "picked" ? `<div class="ord-ask"><label class="field"><span>CUSTOMER'S 4-DIGIT CODE</span><input id="jobOtp" class="ord-otp-in" inputmode="numeric" maxlength="4" autocomplete="one-time-code" placeholder="••••" ${locked ? "disabled" : ""}></label>
+      <button type="button" class="btn full k" data-act="job-deliver" data-id="${esc(j.id)}" ${locked ? "disabled" : ""}>Delivered</button></div>` : ""}
+  </article>`;
+}
+function capOfferHTML(j) {
+  const store = j.store || {};
+  return `<article class="card job-card"><div class="ho-top"><b>Earn <span class="num">${inr(numIn(j.pay, 0, 1e6, 0))}</span></b><small class="muted num">${esc(orderAgo(j.offeredAt))}</small></div>
+    <p class="muted">${Math.round(numIn(j.bagCount, 0, 99, 0))} ${Math.round(numIn(j.bagCount, 0, 99, 0)) === 1 ? "pickup" : "pickups"} at store ${esc(str(store.code, 12))} (${esc(str(store.area, 60) || str(store.name, 60))}) · drop about ${esc(String(numIn(j.dropKm, 0, 50, 0)))} km away</p>
+    ${Number(j.collect) > 0 ? `<p class="num"><b>Cash order:</b> collect ${inr(numIn(j.collect, 0, 1e7, 0))}</p>` : `<p class="muted">Paid order · no cash to collect</p>`}
+    <button type="button" class="btn full k" data-act="job-accept" data-id="${esc(j.id)}">Accept</button></article>`;
+}
+function capJobsHTML() {
+  if (CAP.me?.status !== "approved") return "";
+  const l = JOBS.ledger, bal = l ? Math.round(numIn(l.balance, -1e9, 1e9, 0)) : null;
+  const acct = l ? `<div class="card hub-ledger"><small>YOUR NEIGHBORDOOR ACCOUNT</small><b class="num ${bal < 0 ? "bad" : ""}">${esc(ledgerBalanceText(bal))}</b><p class="muted">Delivery fees are added; cash you collect is taken off. Settle with NeighborDoor every day.</p></div>` : "";
+  if (JOBS.err && !JOBS.data) return `${acct}<div class="empty"><b>Couldn't load deliveries</b>${esc(JOBS.err)}<div class="acts" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="job-retry">Try again</button></div></div>`;
+  if (!JOBS.data) return `<div class="sys">Loading deliveries…</div>`;
+  if (JOBS.data.active) return `<h2>Your delivery</h2>${capActiveHTML(JOBS.data.active)}${acct}`;
+  const offers = JOBS.data.offers;
+  return `${offers.length ? `<h2>Deliveries near you</h2><div class="list">${offers.map(capOfferHTML).join("")}</div>`
+    : CAP.me?.online === true ? emptyHTML("No deliveries right now", "Stay online. Deliveries near you will show up here.") : emptyHTML("You're offline", "Go online to get deliveries near you.")}${acct}`;
+}
+function capPaintJobs() { const el = $("#capJobs"); if (el && !el.contains(document.activeElement)) el.innerHTML = capJobsHTML(); }
+function jobSend(btn, action) {
+  const id = btn.dataset.id; if (!okJobId(id)) return;
+  const body = { action };
+  if (action === "pickup") {
+    body.shop = btn.dataset.shop || "";
+    const inp = document.querySelector(`[data-code-for="${CSS.escape(body.shop)}"]`); body.code = (inp?.value || "").trim();
+    if (!/^\d{4}$/.test(body.code)) { inp?.focus(); return toast("Enter the shop's 4-digit pickup code."); }
+  }
+  if (action === "deliver") { body.otp = ($("#jobOtp")?.value || "").trim(); if (!/^\d{4}$/.test(body.otp)) { $("#jobOtp")?.focus(); return toast("Enter the customer's 4-digit code."); } }
+  return busy(btn, async () => {
+    let r;
+    try { r = await http("POST", `/me/captain/jobs/${encodeURIComponent(id)}`, body); }
+    catch (e) {
+      if (e.code === "signed_out_elsewhere") return showLogin(SIGNED_OUT_MSG);
+      toast(e.serverMessage || MESSAGES[e.code] || "That didn't go through. Check your connection and try again.");
+      if (e.code === "wrong_code" || e.code === "otp_wrong") return;
+      return capLoadJobs();
+    }
+    toast(action === "accept" ? "It's yours! Go to the shops and collect the bags." : action === "pickup" ? (r?.status === "picked" ? "All bags picked up. Now deliver it." : "Bag picked up.") : "Delivered. Nice work!");
+    document.activeElement?.blur?.();
+    if (action === "deliver") capLoad(); else capLoadJobs();
+  });
+}
+
+// ---------- admin: store orders and accounts (the NeighborDoor ledger) ----------
+function adminStoreOrdersHTML() {
+  return `<h2 class="admin-section-title">Store orders</h2><p class="muted">Orders served by NeighborDoor stores. Each is split into one bag per shop; a captain collects the bags and delivers.</p>
+    <div class="chips" role="group" aria-label="Which orders"><button class="chip" data-act="adm-so-view" data-v="open" aria-pressed="${adminUI.soView !== "all"}">Open</button><button class="chip" data-act="adm-so-view" data-v="all" aria-pressed="${adminUI.soView === "all"}">All recent</button></div>
+    <div id="admRows" aria-live="polite"></div><div id="admPager"></div>`;
+}
+function adminStoreOrderRow(o) {
+  const pay = o.payment || {}, collected = Array.isArray(o.bags) && o.bags.some(b => b && b.status === "picked"),
+    can = { cancel: adminCan("manage_orders") && ["placed", "packing", "ready"].includes(o.status) && pay.state !== "paid" && !collected,
+      paid: adminCan("manage_finance") && o.open === true && pay.method === "upi" && pay.state !== "paid" && ["ready", "picked"].includes(o.status) };
+  const bags = bzArr(o.bags).map(b => `<li><span class="pill shop-code num">${esc(str(b.shop, 12))}</span> ${esc(str(b.name, 60))} · ${Math.round(numIn(b.items, 0, 999, 0))} items <span class="pill ${bagTone(b.status)}">${esc(bagStatusLabel(b))}</span></li>`).join("");
+  return `<article class="card admin-record"><div class="admin-record-head"><b class="num">${esc(o.id)}</b><span class="pill ${orderTone(o.status)}">${esc(storeStatusLabel(o))}</span></div>
+    <p class="num"><b>${inr(rupeesIn(o.total))}</b> · ${esc(payLabel(pay))} · ${esc(str(o.customer?.name, 40) || "Customer")} · ${esc(str(o.store?.code, 12))}</p>
+    <p class="muted num">${o.margin != null ? `Shops ${inr(rupeesIn(o.shopsShare))} · captain ${inr(rupeesIn(o.riderFee))} · NeighborDoor ${inr(rupeesIn(o.margin))}` : `${(o.bags || []).length} bag${(o.bags || []).length === 1 ? "" : "s"}`}${o.rider ? ` · ${esc(str(o.rider.number, 12))} ${esc(str(o.rider.name, 30))}` : ""}${o.job ? ` · job ${esc(str(o.job, 12))}` : ""}</p>
+    ${bags ? `<ul class="adm-bags">${bags}</ul>` : ""}
+    <p class="muted">${esc(itemsSummary(o.items, 90))} · ${esc(fmtDT(o.createdAt))}</p>
+    ${o.status === "cancelled" && o.cancelReason ? `<p class="muted">Cancelled: ${esc(str(o.cancelReason, 200))}</p>` : ""}
+    ${can.cancel || can.paid ? `<div class="acts">${can.paid ? `<button class="btn sm" data-act="adm-so-paid" data-id="${esc(o.id)}">Mark UPI paid</button>` : ""}${can.cancel ? `<button class="btn sm ghost" data-act="adm-so-cancel" data-id="${esc(o.id)}">Cancel order</button>` : ""}</div>` : ""}</article>`;
+}
+async function loadAdminStoreOrders(existingTicket) {
+  const el = $("#admRows"); if (!el) return;
+  const ticket = existingTicket ?? adminUI.gate.begin(), auth = authGeneration;
+  el.setAttribute("aria-busy", "true"); el.innerHTML = '<div class="empty">Loading store orders…</div>';
+  try {
+    const r = await http("GET", "/admin/store-orders" + (adminUI.soView === "all" ? "" : "?open=1"));
+    if (!adminUI.gate.current(ticket) || auth !== authGeneration || adminUI.tab !== "storeorders" || !el.isConnected) return;
+    const list = bzArr(r?.items).filter(o => okOrderId(o.id));
+    el.innerHTML = list.length ? `<div class="admin-list">${list.map(adminStoreOrderRow).join("")}</div>` : `<div class="empty"><b>No store orders here</b>${adminUI.soView === "all" ? "No store orders yet." : "No open store orders right now."}</div>`;
+  } catch (err) {
+    if (!adminUI.gate.current(ticket) || auth !== authGeneration || !el.isConnected) return;
+    if (["admin_locked", "unauthorized", "signed_out_elsewhere"].includes(err.code)) return adminError(err);
+    el.innerHTML = `<div class="empty" role="alert"><b>Couldn't load store orders</b><p>${esc(err.serverMessage || "Check your connection and try again.")}</p><button class="btn sm" data-act="adm-tab" data-tab="storeorders">Try again</button></div>`;
+  } finally { if (adminUI.gate.current(ticket)) { el.removeAttribute("aria-busy"); $("#admPanel")?.removeAttribute("aria-busy"); } }
+}
+const LEDGER_CODE = /^(?:[A-Z]{1,2}-\d{4,7}|CPT-\d{4,7})$/;
+const ledgerCodeInput = v => { const s = String(v || "").trim().toUpperCase().replace(/\s+/g, ""); return LEDGER_CODE.test(s) ? s : ""; };
+function adminLedgerHTML() {
+  return `<h2 class="admin-section-title">Accounts</h2><p class="muted">What NeighborDoor owes each shop and captain for store orders, and what they owe NeighborDoor (cash collected by captains). Record every payout or cash received here.</p>
+    <form class="admin-filters" id="admLedgerFind"><label class="field admin-search"><span>Open a shop or captain</span><input id="admLedgerCode" autocomplete="off" maxlength="12" placeholder="G-1001 or CPT-1001"></label><button class="btn sm" type="submit">Open</button></form>
+    <div id="admRows" aria-live="polite"></div><div id="admPager"></div>`;
+}
+async function loadAdminLedger(existingTicket) {
+  const el = $("#admRows"); if (!el) return;
+  const ticket = existingTicket ?? adminUI.gate.begin(), auth = authGeneration;
+  $("#admLedgerFind")?.addEventListener("submit", e => { e.preventDefault(); const c = ledgerCodeInput($("#admLedgerCode").value); if (!c) return toast("Enter a shop code like G-1001 or a captain number like CPT-1001."); adminLedgerSheet(c); });
+  el.setAttribute("aria-busy", "true"); el.innerHTML = '<div class="empty">Loading accounts…</div>';
+  try {
+    const r = await http("GET", "/admin/ledger");
+    if (!adminUI.gate.current(ticket) || auth !== authGeneration || adminUI.tab !== "accounts" || !el.isConnected) return;
+    const list = bzArr(r?.items).filter(x => ledgerCodeInput(x.code));
+    el.innerHTML = list.length ? `<div class="admin-list">${list.map(x => `<article class="card admin-record"><div class="admin-record-head"><b><span class="pill shop-code num">${esc(x.code)}</span> ${esc(str(x.name, 60))}</b><span class="pill">${x.party === "captain" ? "Captain" : "Shop"}</span></div>
+      <p class="num"><b class="${Number(x.balance) < 0 ? "bad" : ""}">${esc(ledgerBalanceText(x.balance, "them"))}</b></p><div class="acts"><button class="btn sm ghost" data-act="adm-ledger" data-code="${esc(x.code)}">Open account</button></div></article>`).join("")}</div>`
+      : `<div class="empty"><b>Everyone is settled</b>No shop or captain has money to receive or pay right now.</div>`;
+  } catch (err) {
+    if (!adminUI.gate.current(ticket) || auth !== authGeneration || !el.isConnected) return;
+    if (["admin_locked", "unauthorized", "signed_out_elsewhere"].includes(err.code)) return adminError(err);
+    el.innerHTML = `<div class="empty" role="alert"><b>Couldn't load accounts</b><p>${esc(err.serverMessage || "Check your connection and try again.")}</p><button class="btn sm" data-act="adm-tab" data-tab="accounts">Try again</button></div>`;
+  } finally { if (adminUI.gate.current(ticket)) { el.removeAttribute("aria-busy"); $("#admPanel")?.removeAttribute("aria-busy"); } }
+}
+async function adminLedgerSheet(code) {
+  code = ledgerCodeInput(code); if (!code) return;
+  const auth = authGeneration;
+  showSheet(`<div class="sh-head"><div class="mid"><h3>${esc(code)}</h3><p>Loading…</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div><div class="sh-body" id="admLedgerSheet"><div class="sys">Loading…</div></div>`);
+  let r;
+  try { r = await http("GET", `/admin/ledger/${encodeURIComponent(code)}`); }
+  catch (e) { if ($("#admLedgerSheet") && auth === authGeneration) $("#admLedgerSheet").innerHTML = `<div class="empty"><b>Couldn't open ${esc(code)}</b>${esc(e.serverMessage || "Check your connection and try again.")}</div>`; return; }
+  if (!$("#admLedgerSheet") || auth !== authGeneration) return;
+  const bal = Math.round(numIn(r?.balance, -1e9, 1e9, 0)), rows = bzArr(r?.items), can = adminCan("manage_finance");
+  showSheet(`<div class="sh-head"><div class="mid"><h3>${esc(code)} · ${esc(str(r?.name, 60))}</h3><p>${r?.party === "captain" ? "Captain" : "Shop"} account</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <div class="sh-body" id="admLedgerSheet"><div class="card hub-ledger"><small>BALANCE</small><b class="num ${bal < 0 ? "bad" : ""}">${esc(ledgerBalanceText(bal, "them"))}</b></div>
+      ${can ? `<form id="admSettle" class="card" novalidate><b>Record a payment</b>
+        <div class="pick-row"><label><input type="radio" name="sd" value="paid_to" ${bal >= 0 ? "checked" : ""}><span>NeighborDoor paid them</span></label><label><input type="radio" name="sd" value="received_from" ${bal < 0 ? "checked" : ""}><span>They paid NeighborDoor</span></label></div>
+        <label class="field"><span>AMOUNT (₹)</span><input id="admSettleAmt" inputmode="numeric" maxlength="7" value="${Math.abs(bal) || ""}"></label>
+        <label class="field"><span>PAYMENT REFERENCE</span><input id="admSettleNote" maxlength="200" placeholder="UPI ref, cash receipt no."></label>
+        <button class="btn full" type="submit">Record payment</button></form>` : ""}
+      <h4>History</h4>${rows.length ? `<ul class="ledger-rows">${rows.map(x => `<li><span>${esc(ledgerKindLabel(x.kind))}${x.order ? ` · ${esc(str(x.order, 20))}` : ""}${x.note ? ` · ${esc(str(x.note, 80))}` : ""}<small class="muted num"> ${esc(fmtDT(x.at))}</small></span><b class="num">${Number(x.amount) < 0 ? "−" : "+"}${inr(Math.abs(numIn(x.amount, -1e9, 1e9, 0)))}</b></li>`).join("")}</ul>` : `<p class="muted">Nothing yet.</p>`}
+    </div>`);
+  $("#admSettle")?.addEventListener("submit", e => {
+    e.preventDefault();
+    const direction = $('#admSettle input[name="sd"]:checked')?.value, amount = Number($("#admSettleAmt").value.trim()), note = str($("#admSettleNote").value, 200);
+    if (!Number.isInteger(amount) || amount < 1 || amount > 1000000) { $("#admSettleAmt").focus(); return toast("Enter an amount between ₹1 and ₹10,00,000."); }
+    if ([...note].length < 3) { $("#admSettleNote").focus(); return toast("Add the payment reference (UPI ref, cash receipt…)."); }
+    const what = direction === "paid_to" ? `NeighborDoor paid ${code} ${inr(amount)}` : `${code} paid NeighborDoor ${inr(amount)}`;
+    adminConfirm("Record payment", `${what} (ref: ${note}).`, reason => http("POST", `/admin/ledger/${encodeURIComponent(code)}`, { direction, amount, note, reason }),
+      "Payment recorded", () => { if (adminUI.tab === "accounts") loadAdminLedger(); return adminLedgerSheet(code); }, () => adminLedgerSheet(code));
+  });
+}
+
 function stockBadge(p) {
   if (p.status && p.status !== "active") return `<span class="pill bad">Hidden</span>`;
   if (p.switch === false) return `<span class="pill bad">Out of stock</span>`;
@@ -4619,9 +5524,9 @@ function myProdRow(p) {
   return `<article class="card bz-mine">${okUpload(p.photo) ? `<img src="/v1/uploads/${esc(p.photo)}" alt="" loading="lazy">` : `<span class="noimg"></span>`}
     <div class="mid"><b>${esc(p.name)}</b><small class="muted">${esc(sub)}</small>
       <span class="num"><b>${bzMoney(p.price)}</b>${off ? ` <s class="muted">${bzMoney(p.mrp)}</s>` : ""}</span>
-      <div class="meta">${stockBadge(p)}</div>
+      <div class="meta">${stockBadge(p)}</div>${catalogNote(p) ? `<small class="cat-note">${esc(catalogNote(p))}</small>` : ""}
       <div class="acts" data-acts="${id}"><label class="sw-l"><input type="checkbox" class="sw" data-sid="${id}" ${p.switch !== false ? "checked" : ""} aria-label="In stock: ${esc(p.name)}"> In stock</label>
-        <button class="btn sm ghost" data-act="prod-edit" data-id="${id}">Edit</button><button class="btn sm ghost" data-act="prod-rm" data-id="${id}">Remove</button></div></div></article>`;
+        ${p.catalog === true ? "" : `<button class="btn sm ghost" data-act="prod-edit" data-id="${id}">Edit</button><button class="btn sm ghost" data-act="prod-rm" data-id="${id}">Remove</button>`}</div></div></article>`;
 }
 function drawMyProducts() {
   const el = $("#msList"); if (!el) return;
@@ -4645,13 +5550,14 @@ function prodRemove(btn) {
 // Open or edit the shop. Choosing on the map leaves this sheet, so the draft (st) is kept and the form reopens.
 function shopFormSheet(draft) {
   const s = MY.shop;
-  const st = draft || { edit: !!s, name: s?.name || "", category: s?.category || "", about: s?.about || "", address: s?.address || "", hours: s?.hours || "",
+  const st = draft || { edit: !!s, name: s?.name || "", type: shopType(s?.type) ? s.type : "", about: s?.about || "", address: s?.address || "", hours: s?.hours || "",
     area: s?.area || "", lat: s ? s.lat : null, lng: s ? s.lng : null, logo: s?.logo || "", logoUrl: "", logoBusy: false, logoSeq: 0, isOpen: s ? s.isOpen !== false : true, done: false };
   let away = false, sel = 0;
   showSheet(`<div class="sh-head" style="--k:var(--sell)"><div class="mid"><h3>${st.edit ? "Edit shop" : "Open your shop"}</h3><p>Customers within 3 km can find your shop.</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <form class="sh-body" id="shopForm" style="--k:var(--sell)" novalidate>
       <label class="field"><span>SHOP NAME</span><input id="sfName" maxlength="60" value="${esc(st.name)}" placeholder="e.g. Sharma General Store"></label>
-      <label class="field"><span>WHAT DO YOU SELL</span><select id="sfCat"><option value="">Choose</option>${SHOP_CATS.map(c => `<option value="${c.id}" ${st.category === c.id ? "selected" : ""}>${c.e} ${esc(c.label)}</option>`).join("")}</select></label>
+      <label class="field"><span>SHOP TYPE</span><select id="sfType"><option value="">Choose</option>${SHOP_TYPES.map(t => `<option value="${t.code}" ${st.type === t.code ? "selected" : ""}>${t.e} ${t.code} · ${esc(t.label)}</option>`).join("")}</select>
+        <small class="muted" id="sfCode" aria-live="polite"></small></label>
       <label class="field"><span>ABOUT (OPTIONAL)</span><textarea id="sfAbout" maxlength="300" rows="3" placeholder="Home delivery, brands you keep, anything special…">${esc(st.about)}</textarea></label>
       <label class="field"><span>SHOP ADDRESS</span><input id="sfAddr" maxlength="200" value="${esc(st.address)}" placeholder="Shop 4, Main Market, Sector 15"></label>
       <div class="field"><span id="sfLocLbl">SHOP LOCATION</span>
@@ -4672,7 +5578,7 @@ function shopFormSheet(draft) {
       if (!hubOn() && !st.edit) { HUB.nextTab = "products"; switchSide("shop", null, "Your shop is open! Now add your products."); return; }
       if (hubOn()) { if (!st.edit) HUB.tab = "products"; hubPaint(true); hubLoad(); }
     });
-  const readForm = () => { if (!$("#shopForm")) return; st.name = $("#sfName").value; st.category = $("#sfCat").value; st.about = $("#sfAbout").value; st.address = $("#sfAddr").value; st.hours = $("#sfHours").value; st.isOpen = $("#sfOpen").checked; };
+  const readForm = () => { if (!$("#shopForm")) return; st.name = $("#sfName").value; st.type = $("#sfType").value; st.about = $("#sfAbout").value; st.address = $("#sfAddr").value; st.hours = $("#sfHours").value; st.isOpen = $("#sfOpen").checked; };
   const showLoc = () => { const el = $("#sfLocSt"); if (!el) return;
     el.innerHTML = okLat(st.lat) && okLng(st.lng) ? `<span>📍 <b>${esc(st.area || "Location set")}</b>${haveLoc() ? ` · ${fmtKm(km(S.me.lat, S.me.lng, st.lat, st.lng))} from your area` : ""}</span>` : `<span>Not set yet</span>`; };
   const setLoc = (lat, lng, label, full) => {
@@ -4684,7 +5590,11 @@ function shopFormSheet(draft) {
     const src = st.logoUrl || (okUpload(st.logo) ? "/v1/uploads/" + st.logo : "");
     el.innerHTML = src || st.logoBusy ? `<div class="th">${src ? `<img src="${esc(src)}" alt="">` : ""}${st.logoBusy ? "<span>Uploading…</span>" : ""}<button type="button" data-rm-logo aria-label="Remove logo">×</button></div>` : "";
     $("#sfLogoBtn").hidden = !!(src || st.logoBusy); };
-  showLoc(); drawLogo();
+  // the shop's NeighborDoor code: letters from the type, the number given when the shop opens (it never changes)
+  const showCode = () => { const el = $("#sfCode"); if (!el) return; const t = shopType($("#sfType").value), no = Number.isInteger(s?.number) ? s.number : 0;
+    el.textContent = !t ? "The letters of your NeighborDoor code show your shop type." : no ? `Your NeighborDoor code: ${t.code}-${no}` : `Your NeighborDoor code will be ${t.code}-<number>. You get your number when you open.`; };
+  $("#sfType").addEventListener("change", showCode);
+  showLoc(); drawLogo(); showCode();
   $("#sfGps").addEventListener("click", e => busy(e.currentTarget, async () => {
     const my = ++sel;
     try {
@@ -4730,7 +5640,7 @@ function shopFormSheet(draft) {
   $("#shopForm").addEventListener("submit", e => {
     e.preventDefault(); readForm();
     if (st.logoBusy) return toast("Wait a moment, the logo is still uploading.");
-    const body = { name: str(st.name, 60), category: st.category, about: str(st.about, 300), address: str(st.address, 200), area: str(st.area, 80), hours: str(st.hours, 60),
+    const body = { name: str(st.name, 60), type: st.type, about: str(st.about, 300), address: str(st.address, 200), area: str(st.area, 80), hours: str(st.hours, 60),
       logo: okUpload(st.logo) ? st.logo : "", lat: st.lat, lng: st.lng, isOpen: st.isOpen };
     const bad = shopFormError(body); if (bad) return toast(bad);
     busy($("#shopForm button[type=submit]"), async () => {
@@ -6108,9 +7018,9 @@ function routeSVG(start, pickup, drop, pickupLabel = "Pickup") {
 // ---------- admin policy helpers ----------
 function adminTabs(access) {
   const allowed = new Set(access?.permissions || []);
-  return [['dashboard', null], ['customers', 'view_users'], ['orders', 'view_orders'],
-    ['payments', 'view_finance'], ['staff', 'manage_staff'], ['activity', 'view_audit'], ['settings', 'manage_settings']]
-    .filter(([, permission]) => !permission || allowed.has(permission)).map(([tab]) => tab);
+  return [['dashboard', null], ['customers', 'view_users'], ['orders', 'view_orders'], ['stores', 'view_orders'], ['catalog', 'view_orders'], ['storeorders', ['view_orders', 'view_finance']],
+    ['payments', 'view_finance'], ['accounts', 'view_finance'], ['staff', 'manage_staff'], ['activity', 'view_audit'], ['settings', 'manage_settings']]
+    .filter(([, permission]) => !permission || [].concat(permission).some(p => allowed.has(p))).map(([tab]) => tab);
 }
 function adminPageQuery(state) {
   const q = new URLSearchParams({ limit: '25', offset: String(Math.max(0, Math.floor(Number(state.offset) || 0))) });
@@ -6127,6 +7037,45 @@ function adminPostActions(post, canManage) {
   if (['done', 'closed', 'expired'].includes(post.status) && !post.hidden) actions.push('archive');
   return actions;
 }
+// NeighborDoor stores ("SP1"): shops next to each other, run as one dark store. Same checks and words as the server.
+var STORE_SERVE_KM = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
+function storeFormError(d) {
+  const name = typeof d?.name === 'string' ? d.name.trim() : '';
+  const okPt = typeof d?.lat === 'number' && typeof d?.lng === 'number' && Number.isFinite(d.lat) && Number.isFinite(d.lng) &&
+    Math.abs(d.lat) <= 90 && Math.abs(d.lng) <= 180 && !(d.lat === 0 && d.lng === 0);
+  if ([...name].length < 2 || !/[\p{L}\p{N}]/u.test(name)) return 'Give the store a name, like the market or street.';
+  if (!okPt) return "Set the store's centre on the map.";
+  if (typeof d.serveKm !== 'number' || !(d.serveKm >= 1 && d.serveKm <= 5)) return 'Delivery distance must be between 1 and 5 km.';
+  return '';
+}
+function storeCodeOk(code) { return typeof code === 'string' && /^SP[1-9]\d{0,5}$/.test(code); }
+function storeActions(store, canManage) { return canManage ? ['edit', store?.status === 'paused' ? 'activate' : 'pause'] : []; }
+// The NeighborDoor catalogue: one fixed customer price and the shop's share. Same checks and words as the server.
+function catalogFormError(d, okCat) {
+  const name = typeof d?.name === 'string' ? d.name.trim() : '', whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  if ([...name].length < 2) return "Write the product's name.";
+  if (typeof okCat !== 'function' || !okCat(d.category)) return 'Pick a category.';
+  if (!whole(d.price, 1, 500000)) return 'Set a price between ₹1 and ₹5,00,000.';
+  if (!whole(d.shopPrice, 1, d.price)) return "The shop's share must be between ₹1 and the price.";
+  if (d.mrp !== null && d.mrp !== undefined && d.mrp !== 0 && !whole(d.mrp, d.price, 500000)) return "The MRP can't be less than the price.";
+  if (!Array.isArray(d.photos) || d.photos.length < 1 || d.photos.length > 6) return 'Add 1 to 6 photos.';
+  return '';
+}
+function catalogIdOk(id) { return typeof id === 'string' && /^c_[a-z2-7]{16}$/.test(id); }
+function catalogQuery(state) {
+  const q = new URLSearchParams({ limit: '25', offset: String(Math.max(0, Math.floor(Number(state?.offset) || 0))) });
+  const text = typeof state?.q === 'string' ? state.q.trim().slice(0, 80) : '';
+  if (text) q.set('q', text);
+  if (typeof state?.cat === 'string' && /^[a-z-]{2,20}$/.test(state.cat)) q.set('cat', state.cat);
+  if (['active', 'hidden'].includes(state?.status)) q.set('status', state.status);
+  return q.toString();
+}
+function catalogActions(item, canManage) { return canManage ? ['edit', item?.status === 'hidden' ? 'unhide' : 'hide'] : []; }
+function catalogSplit(price, shopPrice) {
+  if (!Number.isInteger(price) || !Number.isInteger(shopPrice) || shopPrice < 1 || shopPrice > price) return '';
+  const r = v => '₹' + v.toLocaleString('en-IN');
+  return `Shop gets ${r(shopPrice)} · NeighborDoor keeps ${r(price - shopPrice)}`;
+}
 function createAdminRequestGate() {
   let generation = 0;
   return { begin: () => ++generation, current: ticket => ticket === generation, clear: () => { generation++; } };
@@ -6134,7 +7083,7 @@ function createAdminRequestGate() {
 // ---------- admin workspace ----------
 const adminUI = { tab: 'dashboard', filters: {}, overview: null, access: null, timer: null,
   gate: createAdminRequestGate(), detailGate: createAdminRequestGate(), detail: null };
-const ADMIN_TABS = { dashboard: 'Overview', customers: 'Customers', orders: 'Orders', payments: 'Payments', staff: 'Staff', activity: 'Activity', settings: 'Settings' };
+const ADMIN_TABS = { dashboard: 'Overview', customers: 'Customers', orders: 'Orders', stores: 'Stores', catalog: 'Catalogue', storeorders: 'Store orders', payments: 'Payments', accounts: 'Accounts', staff: 'Staff', activity: 'Activity', settings: 'Settings' };
 const adminCan = permission => (adminUI.access?.permissions || []).includes(permission);
 const adminNumber = value => Math.max(0, Math.round(Number(value) || 0));
 const adminMoney = value => '₹' + adminNumber(value).toLocaleString('en-IN');
@@ -6228,8 +7177,46 @@ function adminDashboard() {
     <h2>Requests by section</h2><div class="admin-list">${counts.map(([kind, row]) => `<article class="card admin-record"><div class="admin-record-head"><b>${esc(KINDS[kind]?.label || kind)}</b><span class="pill">${adminNumber(row.open)} open</span></div><p class="muted">${adminNumber(row.accepted)} confirmed · ${adminNumber(row.done)} completed · ${adminNumber(row.closed)} closed</p></article>`).join('') || '<p class="muted">No requests yet.</p>'}</div>
     ${adminCan('view_finance') ? `<h2>Payments across all orders</h2>${adminStats(o.financial)}` : ''}
     <p class="muted admin-footnote">${adminNumber(o.careerInterest)} people have asked for career updates. Admin changes are recorded in Activity.</p>
+    ${adminCan('view_users') ? '<div id="admCaptains"></div>' : ''}
     ${adminCan('view_orders') ? '<div id="admSearchReport"></div>' : ''}
     ${adminLockCard()}`;
+}
+// ---------- Captains (Overview): applications to approve, who is online, suspend and reinstate ----------
+const CAPTAIN_VIEWS = [['pending', 'Pending'], ['approved', 'Approved'], ['suspended', 'Suspended']];
+function captainsCardHTML(r, view) {
+  const counts = r?.counts && typeof r.counts === 'object' ? r.counts : {}, items = (Array.isArray(r?.items) ? r.items : []).filter(c => c && typeof c === 'object' && okId(c.id)).slice(0, 200);
+  const can = adminCan('manage_users');
+  const chip = ([k, l]) => `<button type="button" class="chip" data-act="adm-capview" data-view="${k}" aria-pressed="${view === k}">${l}${k === 'pending' && adminNumber(counts.pending) ? ` <span class="num">${adminNumber(counts.pending)}</span>` : k === 'approved' && adminNumber(counts.approved) ? ` <span class="num">${adminNumber(counts.approved)}</span>` : ''}</button>`;
+  const next = new Map([['pending', ['approve', 'Approve', 'k']], ['approved', ['suspend', 'Suspend', 'ghost']], ['suspended', ['reinstate', 'Reinstate', 'ghost']]]);
+  const row = c => {
+    const act = next.get(c.status) || null;
+    return `<div class="r"><span><b>${esc(str(c.nick, 30) || 'New user')}${c.number ? ` · <span class="num">${esc(str(c.number, 12))}</span>` : ''}</b><small>${esc(captainAdminRowText(c))}</small>
+      <span class="meta">${c.status === 'approved' ? `<span class="pill ${c.online ? 'ok' : ''}">${c.online ? 'Online' : 'Offline'}</span>` : `<span class="pill ${c.status === 'suspended' ? 'bad' : ''}">${esc(captainStatusText(c))}</span>`}${adminNumber(c.strikes) ? `<span class="pill bad num">${adminNumber(c.strikes)} ${adminNumber(c.strikes) === 1 ? 'strike' : 'strikes'}</span>` : ''}</span>
+      ${c.note ? `<small class="muted">“${esc(str(c.note, 200))}”</small>` : ''}</span>
+      ${can && act ? `<div class="acts"><button type="button" class="btn sm ${act[2]}" data-act="adm-cap" data-a="${act[0]}" data-uid="${esc(c.id)}">${act[1]}</button></div>` : ''}</div>`;
+  };
+  const empty = { pending: 'No applications waiting.', approved: 'No approved captains yet.', suspended: 'No suspended captains.' }[view] || 'Nothing here.';
+  return `<div class="rep-head"><b>Captains</b><span class="muted num">${adminNumber(counts.online)} online now</span></div>
+    <p class="muted">Delivery partners. Approve an application to give the person a captain number; suspend one to stop them getting deliveries.</p>
+    <div class="chips wrap" role="group" aria-label="Captains filter">${CAPTAIN_VIEWS.map(chip).join('')}</div>
+    ${items.length ? `<div class="rows">${items.map(row).join('')}</div>` : `<p class="muted">${empty}</p>`}`;
+}
+async function loadCaptains(view) {
+  const el = $('#admCaptains'); if (!el || !adminCan('view_users')) return;
+  view = CAPTAIN_VIEWS.some(([k]) => k === view) ? view : CAPTAIN_VIEWS.some(([k]) => k === adminUI.capView) ? adminUI.capView : 'pending';
+  adminUI.capView = view;
+  const my = (adminUI.capSeq = (adminUI.capSeq || 0) + 1), auth = authGeneration;
+  el.className = 'card admin-record srch-rep adm-cap'; el.setAttribute('aria-busy', 'true');
+  if (!el.innerHTML) el.innerHTML = '<b>Captains</b><p class="muted">Loading…</p>';
+  try {
+    const r = await http('GET', `/admin/captains?view=${encodeURIComponent(view)}`);
+    if (my !== adminUI.capSeq || auth !== authGeneration || !el.isConnected) return;
+    el.innerHTML = captainsCardHTML(r, view);
+  } catch (err) {
+    if (my !== adminUI.capSeq || auth !== authGeneration || !el.isConnected) return;
+    if (['admin_locked', 'unauthorized', 'signed_out_elsewhere'].includes(err.code)) return adminError(err);
+    el.innerHTML = `<b>Captains</b><p class="muted">${esc(err.serverMessage || "Couldn't load the captains. Check your connection and try again.")}</p><div class="acts"><button type="button" class="btn sm ghost" data-act="adm-capview" data-view="${esc(view)}">Try again</button></div>`;
+  } finally { if (my === adminUI.capSeq) el.removeAttribute('aria-busy'); }
 }
 // ---------- the owner's search report (Overview): what people looked for, and what they didn't find ----------
 function searchReportHTML(r, days) {
@@ -6291,12 +7278,19 @@ function bindAdminFilters() {
 }
 async function loadAdminSection(ticket) {
   const panel = $('#admPanel'); if (!panel) return;
-  if (adminUI.tab === 'dashboard') { panel.innerHTML = adminDashboard(); loadSearchReport(); return; }
+  if (adminUI.tab === 'dashboard') { panel.innerHTML = adminDashboard(); loadCaptains(); loadSearchReport(); return; }
   if (adminUI.tab === 'settings') { panel.innerHTML = adminSettingsHTML(); bindAdminSettings(); return; }
+  if (adminUI.tab === 'stores') { panel.innerHTML = adminStoresHTML(); return loadAdminStores(ticket); }
+  if (adminUI.tab === 'catalog') { panel.innerHTML = adminCatalogHTML(); bindAdminFilters(); return loadAdminCatalog(ticket); }
+  if (adminUI.tab === 'storeorders') { panel.innerHTML = adminStoreOrdersHTML(); return loadAdminStoreOrders(ticket); }
+  if (adminUI.tab === 'accounts') { panel.innerHTML = adminLedgerHTML(); return loadAdminLedger(ticket); }
   panel.innerHTML = `<h2 class="admin-section-title">${ADMIN_TABS[adminUI.tab]}</h2>${adminUI.tab === 'staff' ? '<p class="muted">Open a customer profile to grant a limited staff role. Owner access is controlled by the server configuration.</p>' : ''}${adminUI.tab === 'customers' ? `<p class="muted">${adminCan('view_contacts') ? 'Full customer contacts are available to your owner account. Contact access is recorded.' : 'Contact details are masked for your staff role.'}</p>` : ''}${adminToolbar()}<div id="admRows" aria-live="polite"></div><div id="admPager"></div>`;
   bindAdminFilters(); await loadAdminRows(ticket);
 }
 async function loadAdminRows(existingTicket) {
+  if (adminUI.tab === 'catalog') return loadAdminCatalog(existingTicket);
+  if (adminUI.tab === 'storeorders') return loadAdminStoreOrders(existingTicket);
+  if (adminUI.tab === 'accounts') return loadAdminLedger(existingTicket);
   const el = $('#admRows'); if (!el) return;
   el.setAttribute('aria-busy','true');
   const ticket = existingTicket ?? adminUI.gate.begin(), auth = authGeneration, tab = adminUI.tab, f = { ...adminFilters() };
@@ -6351,6 +7345,290 @@ function adminAuditRows(items) {
 function adminReviewRows(items) {
   return `<div class="banner warn"><b>Needs reconciliation</b> Check these payments with the payment provider before changing any financial records. This queue does not issue refunds.</div><div class="admin-list">${items.map(r => `<article class="card admin-record"><div class="admin-record-head"><b>${adminMoney(r.amount)}</b><span class="pill bad">Needs review</span></div><dl class="kv"><dt>Payment ID</dt><dd>${esc(r.paymentId || '')}</dd><dt>Provider order</dt><dd>${esc(r.orderId || '')}</dd><dt>App order</dt><dd>${esc(r.post || 'Not attached')}</dd><dt>Reason</dt><dd>${esc(r.reason || 'Payment requires review')}</dd><dt>Recorded</dt><dd>${esc(fmtDT(r.at))}</dd></dl></article>`).join('') || '<div class="empty">No unresolved payment reviews.</div>'}</div>`;
 }
+// ---------- admin: NeighborDoor stores ("SP1") ----------
+const storeKm = v => STORE_SERVE_KM.includes(Number(v)) ? Number(v) : 3;
+function adminStoresHTML() {
+  return `<h2 class="admin-section-title">Stores</h2><p class="muted">A store is a group of shops that stand next to each other (within 1 km of its centre). It works like a dark store: customers nearby are served from its shops, and one rider collects from them.</p>
+    ${adminCan('manage_orders') ? '<div class="acts" style="margin-bottom:12px"><button class="btn sm" data-act="adm-store-new">New store</button></div>' : ''}<div id="admRows" aria-live="polite"></div>`;
+}
+function adminStoreRows(items) {
+  const list = (Array.isArray(items) ? items : []).filter(s => storeCodeOk(s?.code));
+  if (!list.length) return '<div class="empty"><b>No stores yet</b>Group shops that stand next to each other into a store. Customers nearby are then served from it.</div>';
+  return `<div class="admin-list">${list.map(s => `<article class="card admin-record"><div class="admin-record-head"><span class="store-head"><span class="store-code num">${esc(s.code)}</span><b>${esc(s.name)}</b></span><span class="pill ${s.status === 'paused' ? 'bad' : 'ok'}">${s.status === 'paused' ? 'Paused' : 'Active'}</span></div><p class="muted">${esc(s.area || 'Area not set')} · delivers within ${storeKm(s.serveKm)} km</p><p class="num">${adminNumber(s.shops)} ${adminNumber(s.shops) === 1 ? 'shop' : 'shops'} · ${adminNumber(s.openShops)} open now</p><div class="acts"><button class="btn sm ghost" data-act="adm-store" data-code="${esc(s.code)}">Open store</button></div></article>`).join('')}</div>`;
+}
+async function loadAdminStores(existingTicket) {
+  const el = $('#admRows'); if (!el) return;
+  const ticket = existingTicket ?? adminUI.gate.begin(), auth = authGeneration;
+  el.setAttribute('aria-busy', 'true'); el.innerHTML = '<div class="empty">Loading stores…</div>';
+  try {
+    const r = await http('GET', '/admin/stores');
+    if (!adminUI.gate.current(ticket) || auth !== authGeneration || adminUI.tab !== 'stores' || !el.isConnected) return;
+    el.innerHTML = adminStoreRows(r.items);
+  } catch (err) {
+    if (!adminUI.gate.current(ticket) || auth !== authGeneration || !el.isConnected) return;
+    if (['admin_locked', 'unauthorized', 'signed_out_elsewhere'].includes(err.code)) return adminError(err);
+    el.innerHTML = `<div class="empty" role="alert"><b>Couldn't load stores</b><p>${esc(err.serverMessage || 'Check your connection and try again.')}</p><button class="btn sm" data-act="adm-stores-reload">Try again</button></div>`;
+  } finally { if (adminUI.gate.current(ticket)) { el.removeAttribute('aria-busy'); $('#admPanel')?.removeAttribute('aria-busy'); } }
+}
+function adminStoreShopRow(store, x, inStore, can) {
+  const code = shopCodeOf(x); if (!code) return '';
+  const t = shopType(x.type), facts = [t ? `${t.e} ${t.label}` : '', `${fmtDist(x.distanceM) || '0 m'} from centre`, `${adminNumber(x.products)} in stock`, x.isOpen ? '' : 'closed now'].filter(Boolean).join(' · ');
+  return `<div class="store-shop"><span class="pill shop-code num">${esc(code)}</span><span class="mid"><b>${esc(x.name)}</b><small>${esc(facts)}</small></span><span class="row-acts">${inStore ? `<button class="btn sm ghost" data-act="adm-shop-cat" data-code="${esc(store.code)}" data-shop="${esc(code)}">Products</button>` : ''}${can ? `<button class="btn sm ghost" data-act="${inStore ? 'adm-store-rm' : 'adm-store-add'}" data-code="${esc(store.code)}" data-shop="${esc(code)}">${inStore ? 'Remove' : 'Add'}</button>` : ''}</span></div>`;
+}
+async function adminStoreSheet(code) {
+  if (!storeCodeOk(code)) return;
+  const ticket = adminUI.detailGate.begin(), auth = authGeneration;
+  showSheet('<div class="sh-body"><p>Loading store…</p></div>', () => adminUI.detailGate.clear());
+  try {
+    const r = await http('GET', `/admin/stores/${code}`);
+    if (!adminUI.detailGate.current(ticket) || auth !== authGeneration || !adminOk()) return;
+    const s = r.store, can = adminCan('manage_orders');
+    if (!storeCodeOk(s?.code)) throw new Error('bad store');
+    adminUI.store = s;
+    const shops = (r.shops || []).map(x => adminStoreShopRow(s, x, true, can)).join(''), nearby = (r.nearby || []).map(x => adminStoreShopRow(s, x, false, can)).join('');
+    const acts = storeActions(s, can).map(act => `<button class="btn sm ghost" data-act="adm-store-${act}" data-code="${esc(s.code)}">${{ edit: 'Edit store', pause: 'Pause store', activate: 'Activate store' }[act]}</button>`).join('');
+    showSheet(`<div class="sh-head"><span class="store-code num">${esc(s.code)}</span><div class="mid"><h3>${esc(s.name)}</h3><p>${esc(s.area || 'Area not set')}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+      <div class="sh-body"><div class="meta"><span class="pill ${s.status === 'paused' ? 'bad' : 'ok'}">${s.status === 'paused' ? 'Paused' : 'Active'}</span><span class="pill num">Delivers within ${storeKm(s.serveKm)} km</span><span class="pill num">${adminNumber(s.shops)} ${adminNumber(s.shops) === 1 ? 'shop' : 'shops'}</span></div>
+      ${acts ? `<div class="acts">${acts}</div>` : ''}
+      ${can ? `<form class="store-add" id="stAddForm" novalidate><label class="field"><span>ADD A SHOP BY ITS CODE</span><input id="stShop" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="G-1001"></label><button class="btn" type="submit">Add</button></form>` : ''}
+      <h3>Shops in this store</h3>${shops ? `<div class="store-shops">${shops}</div>` : '<p class="muted">No shops yet. Add a shop by the code on its board, or pick one below.</p>'}
+      <h3>Shops nearby without a store</h3><p class="muted">Within 1 km of the centre.</p>${nearby ? `<div class="store-shops">${nearby}</div>` : '<p class="muted">No other shops within 1 km.</p>'}</div>`, () => adminUI.detailGate.clear());
+    $('#stAddForm')?.addEventListener('submit', e => {
+      e.preventDefault(); const shop = shopCodeInput($('#stShop').value);
+      if (!shop) { $('#stShop').focus(); return toast("Enter the shop's NeighborDoor code, like G-1001."); }
+      adminStoreShop(s.code, shop, 'add-shop');
+    });
+  } catch (err) {
+    if (!adminUI.detailGate.current(ticket) || auth !== authGeneration) return;
+    if (['admin_locked', 'unauthorized', 'signed_out_elsewhere'].includes(err.code)) { closeSheet(); return adminError(err); }
+    showSheet(`<div class="sh-body"><div class="empty" role="alert"><b>Couldn't open this store</b><p>${esc(err.serverMessage || 'Check your connection and try again.')}</p><button class="btn sm" data-act="adm-store" data-code="${esc(code)}">Try again</button></div></div>`);
+  }
+}
+// After a store change: show the store again and refresh the list behind it.
+function adminStoreAfter(code) {
+  return () => { if (adminUI.tab === 'stores') loadAdminStores(); if (storeCodeOk(code)) return adminStoreSheet(code); };
+}
+function adminStoreShop(code, shop, action) {
+  if (!storeCodeOk(code) || !shopCodeInput(shop)) return;
+  const add = action === 'add-shop';
+  adminConfirm(add ? `Add ${shop} to ${code}` : `Remove ${shop} from ${code}`,
+    add ? `Orders for customers near ${code} can then be collected from ${shop}.` : `${shop} will no longer serve orders from ${code}. It can join another store afterwards.`,
+    reason => http('POST', `/admin/stores/${code}`, { action, shop, reason }), add ? `${shop} added to ${code}` : `${shop} removed from ${code}`, adminStoreAfter(code), () => adminStoreSheet(code));
+}
+function adminStoreForm(store) {
+  const st = { name: store?.name || '', area: store?.area || '', lat: store ? store.lat : null, lng: store ? store.lng : null, serveKm: store ? storeKm(store.serveKm) : 3 };
+  const draw = () => {
+    const hasPt = okLat(st.lat) && okLng(st.lng);
+    showSheet(`<div class="sh-head"><div class="mid"><h3>${store ? 'Edit ' + esc(store.code) : 'New store'}</h3><p>The shops of a store stand within 1 km of its centre.</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+      <form class="sh-body" id="stForm" novalidate>
+        <label class="field"><span>STORE NAME</span><input id="stName" maxlength="60" value="${esc(st.name)}" placeholder="e.g. Sector 15 Market"></label>
+        <label class="field"><span>AREA (OPTIONAL)</span><input id="stArea" maxlength="80" value="${esc(st.area)}" placeholder="e.g. Sector 15, Faridabad"></label>
+        <div class="field"><span>CENTRE OF THE STORE</span><button type="button" class="gps-btn" id="stPin">${ic('pin')} ${hasPt ? 'Change the centre on the map' : 'Set the centre on the map'}</button>
+          <small class="muted num">${hasPt ? `${st.lat.toFixed(5)}, ${st.lng.toFixed(5)}` : 'Put the pin in the middle of the shops.'}</small></div>
+        <label class="field"><span>DELIVERS TO CUSTOMERS WITHIN</span><select id="stServe">${STORE_SERVE_KM.map(k => `<option value="${k}" ${k === st.serveKm ? 'selected' : ''}>${k} km</option>`).join('')}</select></label>
+        <button class="btn full" type="submit">${store ? 'Review changes' : 'Review new store'}</button>
+      </form>`);
+    const read = () => { st.name = $('#stName').value; st.area = $('#stArea').value; st.serveKm = Number($('#stServe').value); };
+    $('#stPin').addEventListener('click', () => {
+      read();
+      pinPicker({ title: 'Centre of the store', start: okLat(st.lat) && okLng(st.lng) ? { lat: st.lat, lng: st.lng } : null, maxKm: 3000 },
+        res => { st.lat = Math.round(res.lat * 1e5) / 1e5; st.lng = Math.round(res.lng * 1e5) / 1e5; draw(); }, draw);
+    });
+    $('#stForm').addEventListener('submit', e => {
+      e.preventDefault(); read();
+      const body = { name: str(st.name, 60), area: str(st.area, 80), lat: st.lat, lng: st.lng, serveKm: st.serveKm };
+      const bad = storeFormError(body); if (bad) return toast(bad);
+      adminConfirm(store ? `Edit ${store.code}` : 'Create store', `${body.name}${body.area ? ', ' + body.area : ''}. Delivers to customers within ${body.serveKm} km of its centre.`,
+        reason => store ? http('POST', `/admin/stores/${store.code}`, { action: 'edit', ...body, reason }) : http('POST', '/admin/stores', { ...body, reason }),
+        r => store ? 'Store saved' : `Store ${storeCodeOk(r?.store?.code) ? r.store.code : ''} created. Now add its shops.`,
+        r => adminStoreAfter(r?.store?.code)(), draw);
+    });
+  };
+  draw();
+}
+// ---------- admin: the NeighborDoor catalogue ----------
+const catPhoto = id => okUpload(id) ? `<img src="/v1/uploads/${esc(id)}" alt="" loading="lazy">` : '<span aria-hidden="true">🛍️</span>';
+const catPrice = it => `₹${adminNumber(it.price).toLocaleString('en-IN')}${Number.isInteger(it.mrp) && it.mrp > it.price ? ` <s class="muted">₹${it.mrp.toLocaleString('en-IN')}</s>` : ''}`;
+function adminCatalogHTML() {
+  const f = adminFilters();
+  return `<h2 class="admin-section-title">Catalogue</h2><p class="muted">List each product once, with one fixed price for customers and the shop's share. Then give it to shops: it appears in their product list, and the shop only switches it in or out of stock.</p>
+    ${adminCan('manage_orders') ? '<div class="acts" style="margin-bottom:4px"><button class="btn sm" data-act="adm-cat-new">New product</button></div>' : ''}
+    <div class="admin-filters"><label class="field admin-search"><span>Search name or brand</span><input id="admSearch" type="search" autocomplete="off" maxlength="80" placeholder="aata, Tata salt…" value="${esc(f.q)}"></label>
+    ${adminSelect('admFilter_cat', 'CATEGORY', [['all', 'All categories'], ...SHOP_CATS.map(c => [c.id, `${c.e} ${esc(c.label)}`])], f.cat || 'all')}
+    ${adminSelect('admFilter_status', 'STATUS', [['all', 'Active and hidden'], ['active', 'Active'], ['hidden', 'Hidden']], f.status)}</div>
+    <div id="admRows" aria-live="polite"></div><div id="admPager"></div>`;
+}
+function adminCatalogRows(items) {
+  const list = (Array.isArray(items) ? items : []).filter(it => catalogIdOk(it?.id));
+  if (!list.length) return '<div class="empty"><b>No products here</b>Add a product to the catalogue, or change the search.</div>';
+  return `<div class="admin-list">${list.map(it => `<article class="card admin-record cat-rec"><div class="cat-row"><span class="cat-ph">${catPhoto(it.photo)}</span><span class="mid"><b>${esc(it.name)}</b><small>${esc([it.unit, it.brand, shopCat(it.category).label].filter(Boolean).join(' · '))}</small></span><span class="pill ${it.status === 'hidden' ? 'bad' : 'ok'}">${it.status === 'hidden' ? 'Hidden' : 'Active'}</span></div>
+    <p class="num"><b>${catPrice(it)}</b> · ${esc(catalogSplit(it.price, it.shopPrice))}</p><p class="muted num">In ${adminNumber(it.shops)} ${adminNumber(it.shops) === 1 ? 'shop' : 'shops'}</p>
+    <div class="acts"><button class="btn sm ghost" data-act="adm-cat" data-id="${esc(it.id)}">Open product</button></div></article>`).join('')}</div>`;
+}
+async function loadAdminCatalog(existingTicket) {
+  const el = $('#admRows'); if (!el) return;
+  const ticket = existingTicket ?? adminUI.gate.begin(), auth = authGeneration, f = { ...adminFilters() };
+  el.setAttribute('aria-busy', 'true'); el.innerHTML = '<div class="empty">Loading catalogue…</div>'; $('#admPager').innerHTML = '';
+  try {
+    const r = await http('GET', '/admin/catalog?' + catalogQuery({ ...f, cat: f.cat === 'all' ? '' : f.cat }));
+    if (!adminUI.gate.current(ticket) || auth !== authGeneration || adminUI.tab !== 'catalog' || !el.isConnected) return;
+    el.innerHTML = adminCatalogRows(r.items); $('#admPager').innerHTML = adminPager(r, 'adm-page');
+  } catch (err) {
+    if (!adminUI.gate.current(ticket) || auth !== authGeneration || !el.isConnected) return;
+    if (['admin_locked', 'unauthorized', 'signed_out_elsewhere'].includes(err.code)) return adminError(err);
+    el.innerHTML = `<div class="empty" role="alert"><b>Couldn't load the catalogue</b><p>${esc(err.serverMessage || 'Check your connection and try again.')}</p><button class="btn sm" data-act="adm-retry">Try again</button></div>`;
+  } finally { if (adminUI.gate.current(ticket)) { el.removeAttribute('aria-busy'); $('#admPanel')?.removeAttribute('aria-busy'); } }
+}
+function adminCatalogShopRow(it, x, can) {
+  const code = shopCodeOf(x); if (!code) return '';
+  const facts = [x.store ? `Store ${x.store}` : 'No store', x.status === 'hidden' ? 'hidden' : x.inStock ? 'in stock' : 'out of stock'].join(' · ');
+  return `<div class="store-shop"><span class="pill shop-code num">${esc(code)}</span><span class="mid"><b>${esc(x.name)}</b><small>${esc(facts)}</small></span>${can ? `<button class="btn sm ghost" data-act="adm-cat-shop-rm" data-id="${esc(it.id)}" data-shop="${esc(code)}">Take off</button>` : ''}</div>`;
+}
+async function adminCatalogSheet(id) {
+  if (!catalogIdOk(id)) return;
+  const ticket = adminUI.detailGate.begin(), auth = authGeneration;
+  showSheet('<div class="sh-body"><p>Loading product…</p></div>', () => adminUI.detailGate.clear());
+  try {
+    const r = await http('GET', `/admin/catalog/${id}`);
+    if (!adminUI.detailGate.current(ticket) || auth !== authGeneration || !adminOk()) return;
+    const it = r.item, can = adminCan('manage_orders');
+    if (!catalogIdOk(it?.id)) throw new Error('bad item');
+    adminUI.catItem = it;
+    const shops = (r.shops || []).map(x => adminCatalogShopRow(it, x, can)).join('');
+    const acts = catalogActions(it, can).map(act => `<button class="btn sm ghost" data-act="adm-cat-${act}" data-id="${esc(it.id)}">${{ edit: 'Edit product', hide: 'Hide product', unhide: 'Show product' }[act]}</button>`).join('');
+    showSheet(`<div class="sh-head"><span class="cat-ph">${catPhoto(it.photo)}</span><div class="mid"><h3>${esc(it.name)}</h3><p>${esc([it.unit, it.brand].filter(Boolean).join(' · ') || shopCat(it.category).label)}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+      <div class="sh-body"><div class="meta"><span class="pill ${it.status === 'hidden' ? 'bad' : 'ok'}">${it.status === 'hidden' ? 'Hidden' : 'Active'}</span><span class="pill num">${catPrice(it)}</span><span class="pill">${shopCat(it.category).e} ${esc(shopCat(it.category).label)}</span></div>
+      <p class="num">${esc(catalogSplit(it.price, it.shopPrice))}</p>${it.details ? `<p class="muted">${esc(it.details)}</p>` : ''}
+      ${acts ? `<div class="acts">${acts}</div>` : ''}
+      ${can && it.status !== 'hidden' ? `<form class="store-add" id="ciGiveForm" novalidate><label class="field"><span>GIVE TO A SHOP BY ITS CODE</span><input id="ciShop" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="G-1001"></label><button class="btn" type="submit">Give</button></form>` : ''}
+      <h3>Shops with this product</h3>${shops ? `<div class="store-shops">${shops}</div>${adminNumber(it.shops) > (r.shops || []).length ? `<p class="muted num">Showing the first ${(r.shops || []).length} of ${adminNumber(it.shops)} shops.</p>` : ''}` : '<p class="muted">No shop has it yet.</p>'}</div>`, () => adminUI.detailGate.clear());
+    $('#ciGiveForm')?.addEventListener('submit', e => {
+      e.preventDefault(); const shop = shopCodeInput($('#ciShop').value);
+      if (!shop) { $('#ciShop').focus(); return toast("Enter the shop's NeighborDoor code, like G-1001."); }
+      adminShopItems(shop, [it.id], 'add', `“${it.name}”`, () => adminCatalogSheet(it.id));
+    });
+  } catch (err) {
+    if (!adminUI.detailGate.current(ticket) || auth !== authGeneration) return;
+    if (['admin_locked', 'unauthorized', 'signed_out_elsewhere'].includes(err.code)) { closeSheet(); return adminError(err); }
+    showSheet(`<div class="sh-body"><div class="empty" role="alert"><b>Couldn't open this product</b><p>${esc(err.serverMessage || 'Check your connection and try again.')}</p><button class="btn sm" data-act="adm-cat" data-id="${esc(id)}">Try again</button></div></div>`);
+  }
+}
+// Give catalogue products to a shop or take them off; reopen() shows the screen the change came from.
+function adminShopItems(shop, ids, action, what, reopen) {
+  const add = action === 'add';
+  adminConfirm(add ? `Give ${what} to ${shop}` : `Take ${what} off ${shop}`,
+    add ? `${shop} will list ${ids.length === 1 ? 'it' : 'them'} at the catalogue price, in stock. The shop can switch stock on and off.` : `Customers won't see ${ids.length === 1 ? 'it' : 'them'} at ${shop} any more. Orders already placed are not changed.`,
+    reason => http('POST', `/admin/shops/${encodeURIComponent(shop)}/catalog`, { action, items: ids, reason }),
+    r => adminNumber(r?.changed) ? (add ? `${shop} now has ${what}` : `${what} taken off ${shop}`) : 'Nothing to change: it was already like that',
+    () => { if (adminUI.tab === 'catalog') loadAdminCatalog(); return reopen(); }, reopen);
+}
+function adminCatalogForm(item) {
+  const st = { name: item?.name || '', brand: item?.brand || '', unit: item?.unit || '', category: item?.category || '', details: item?.details || '',
+    price: item ? String(item.price) : '', shopPrice: item ? String(item.shopPrice) : '', mrp: Number.isInteger(item?.mrp) ? String(item.mrp) : '',
+    photos: (Array.isArray(item?.photos) ? item.photos : []).filter(okUpload).map(id => ({ id, url: '/v1/uploads/' + id, remote: true })) };
+  const free = () => st.photos.forEach(ph => { if (!ph.remote && ph.url) URL.revokeObjectURL(ph.url); });
+  const v = x => esc(x ?? '');
+  const draw = () => {
+    showSheet(`<div class="sh-head"><div class="mid"><h3>${item ? 'Edit product' : 'New catalogue product'}</h3><p>Shops get it at this price; changes reach every shop at once.</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+      <form class="sh-body" id="ciForm" novalidate>
+        <div class="field"><span>PHOTOS (1 TO 6) · TAP ONE TO MAKE IT THE COVER</span><div class="ph-row" id="ciPhotos"></div>
+          <label class="btn ghost full ph-add" id="ciPhotoBtn">📷 Add photos<input type="file" id="ciPhotoIn" accept="image/*" multiple hidden></label></div>
+        <label class="field"><span>NAME</span><input id="ciName" maxlength="80" value="${v(st.name)}" placeholder="Aashirvaad Atta"></label>
+        <div class="row"><label class="field"><span>BRAND (OPTIONAL)</span><input id="ciBrand" maxlength="40" value="${v(st.brand)}" placeholder="Aashirvaad"></label>
+          <label class="field"><span>UNIT / SIZE</span><input id="ciUnit" maxlength="24" value="${v(st.unit)}" placeholder="5 kg"></label></div>
+        <label class="field"><span>CATEGORY</span><select id="ciCat"><option value="">Choose</option>${SHOP_CATS.map(c => `<option value="${c.id}" ${st.category === c.id ? 'selected' : ''}>${c.e} ${esc(c.label)}</option>`).join('')}</select></label>
+        <div class="row"><label class="field"><span>CUSTOMER PRICE ₹</span><input id="ciPrice" type="number" inputmode="numeric" min="1" max="500000" step="1" value="${v(st.price)}" placeholder="245"></label>
+          <label class="field"><span>SHOP GETS ₹</span><input id="ciShopPrice" type="number" inputmode="numeric" min="1" max="500000" step="1" value="${v(st.shopPrice)}" placeholder="225"></label></div>
+        <small class="muted num" id="ciSplit"></small>
+        <label class="field"><span>MRP ₹ (OPTIONAL)</span><input id="ciMrp" type="number" inputmode="numeric" min="1" max="500000" step="1" value="${v(st.mrp)}" placeholder="280"></label>
+        <label class="field"><span>DETAILS (OPTIONAL)</span><textarea id="ciDetails" maxlength="600" rows="3" placeholder="Pack size, flavour, warranty…">${v(st.details)}</textarea></label>
+        <button class="btn full" type="submit">${item ? 'Review changes' : 'Review new product'}</button>
+      </form>`, free);
+    const f = $('#ciForm');
+    const num = sel => { const x = $(sel).value.trim(); return x === '' ? null : Number(x); };
+    const read = () => { st.name = $('#ciName').value; st.brand = $('#ciBrand').value; st.unit = $('#ciUnit').value; st.category = $('#ciCat').value;
+      st.price = $('#ciPrice').value; st.shopPrice = $('#ciShopPrice').value; st.mrp = $('#ciMrp').value; st.details = $('#ciDetails').value; };
+    const split = () => { const t = catalogSplit(num('#ciPrice'), num('#ciShopPrice')); $('#ciSplit').textContent = t; };
+    const drawPhotos = () => { const el = $('#ciPhotos'); if (!el) return;
+      el.innerHTML = st.photos.map((ph, i) => `<div class="th ${i === 0 && ph.id ? 'cover' : ''}" ${ph.id ? `data-cover="${i}" role="button" tabindex="0" aria-label="Make photo ${i + 1} the cover"` : ''}>${ph.url ? `<img src="${esc(ph.url)}" alt="">` : ''}${ph.id ? '' : '<span>Uploading…</span>'}<button type="button" data-rm-photo="${i}" aria-label="Remove photo ${i + 1}">×</button></div>`).join('');
+      $('#ciPhotoBtn').hidden = st.photos.length >= 6; };
+    f.addEventListener('input', e => { if (e.target.id === 'ciPrice' || e.target.id === 'ciShopPrice') split(); });
+    f.addEventListener('click', e => {
+      const rp = e.target.closest('[data-rm-photo]'); if (rp) { const ph = st.photos.splice(+rp.dataset.rmPhoto, 1)[0]; if (ph && !ph.remote && ph.url) URL.revokeObjectURL(ph.url); return drawPhotos(); }
+      const cv = e.target.closest('[data-cover]'); if (cv) { const i = +cv.dataset.cover; if (i > 0) { st.photos.unshift(...st.photos.splice(i, 1)); drawPhotos(); toast('Cover photo changed'); } }
+    });
+    $('#ciPhotoIn').addEventListener('change', async e => {
+      const files = [...e.target.files].slice(0, 6 - st.photos.length); e.target.value = '';
+      await Promise.all(files.map(async file => {
+        const ph = { id: null, url: '' }; st.photos.push(ph); drawPhotos();
+        try {
+          const big = await shrinkImage(file, 1080, 0.8);
+          ph.url = URL.createObjectURL(big); drawPhotos();
+          ph.id = (await uploadFile(big, 'photo')).id;
+        } catch (err) {
+          const i = st.photos.indexOf(ph); if (i >= 0) st.photos.splice(i, 1); if (ph.url) URL.revokeObjectURL(ph.url);
+          toast(err.serverMessage || MESSAGES[err.code] || "A photo didn't upload. Try another.");
+        }
+        drawPhotos();
+      }));
+    });
+    f.addEventListener('submit', e => {
+      e.preventDefault(); read();
+      if (st.photos.some(ph => !ph.id)) return toast('Wait a moment, still uploading.');
+      const body = { name: str(st.name, 80), brand: str(st.brand, 40), unit: str(st.unit, 24), category: st.category, details: str(st.details, 600),
+        price: num('#ciPrice'), shopPrice: num('#ciShopPrice'), mrp: num('#ciMrp'), photos: st.photos.map(ph => ph.id) };
+      const bad = catalogFormError(body, isShopCat); if (bad) return toast(bad);
+      if (body.mrp === null) body.mrp = 0;
+      const shops = adminNumber(item?.shops);
+      adminConfirm(item ? `Edit ${item.name}` : 'Add to catalogue', `${body.name}${body.unit ? ', ' + body.unit : ''}: customers pay ₹${body.price.toLocaleString('en-IN')}. ${catalogSplit(body.price, body.shopPrice)}.${item && shops ? ` The change reaches ${shops} ${shops === 1 ? 'shop' : 'shops'} at once.` : ''}`,
+        reason => item ? http('POST', `/admin/catalog/${item.id}`, { action: 'edit', ...body, updatedAt: Number.isInteger(item.updatedAt) ? item.updatedAt : 0, reason }) : http('POST', '/admin/catalog', { ...body, reason }),
+        item ? 'Product saved' : 'Product added. Now give it to shops.',
+        r => { free(); if (adminUI.tab === 'catalog') loadAdminCatalog(); if (catalogIdOk(r?.item?.id)) return adminCatalogSheet(r.item.id); }, draw);
+    });
+    drawPhotos(); split();
+  };
+  draw();
+}
+// A shop's catalogue products (from a store): search the catalogue, give several at once, take one off.
+async function adminShopCatalogSheet(shop, store) {
+  if (!shopCodeInput(shop)) return;
+  const ticket = adminUI.detailGate.begin(), auth = authGeneration, can = adminCan('manage_orders');
+  const back = storeCodeOk(store) ? () => adminStoreSheet(store) : null, reopen = () => adminShopCatalogSheet(shop, store);
+  showSheet('<div class="sh-body"><p>Loading products…</p></div>', () => adminUI.detailGate.clear());
+  try {
+    const r = await http('GET', `/admin/shops/${encodeURIComponent(shop)}/catalog`);
+    if (!adminUI.detailGate.current(ticket) || auth !== authGeneration || !adminOk()) return;
+    const items = (r.items || []).filter(it => catalogIdOk(it?.id)), have = new Set(items.map(it => it.id)), picked = new Set();
+    const row = it => `<div class="store-shop"><span class="cat-ph sm">${catPhoto(it.photo)}</span><span class="mid"><b>${esc(it.name)}</b><small class="num">${esc([it.unit, '₹' + adminNumber(it.price).toLocaleString('en-IN'), it.status === 'hidden' ? 'hidden' : it.inStock ? 'in stock' : 'out of stock'].filter(Boolean).join(' · '))}</small></span>${can ? `<button class="btn sm ghost" data-act="adm-shop-cat-rm" data-shop="${esc(shop)}" data-code="${esc(store || '')}" data-id="${esc(it.id)}" data-name="${esc(it.name)}">Take off</button>` : ''}</div>`;
+    showSheet(`<div class="sh-head"><span class="pill shop-code num">${esc(shop)}</span><div class="mid"><h3>Catalogue products</h3><p>${items.length} ${items.length === 1 ? 'product' : 'products'} from the catalogue</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+      <div class="sh-body">${back ? `<button class="btn sm ghost" type="button" id="scBack">← Back to ${esc(store)}</button>` : ''}
+      ${can ? `<form class="store-add" id="scFind" role="search" novalidate><label class="field"><span>FIND IN THE CATALOGUE</span><input id="scQ" type="search" maxlength="80" autocomplete="off" placeholder="aata, Tata salt…"></label><button class="btn" type="submit">Search</button></form>
+        <div id="scResults" aria-live="polite"></div><button class="btn full" type="button" id="scGive" hidden>Give 0 products</button>` : ''}
+      <h3>In this shop</h3>${items.length ? `<div class="store-shops">${items.map(row).join('')}</div>` : '<p class="muted">No catalogue products yet.</p>'}</div>`, () => adminUI.detailGate.clear());
+    $('#scBack')?.addEventListener('click', () => back());
+    const give = $('#scGive');
+    const drawGive = () => { if (!give) return; give.hidden = !picked.size; give.textContent = `Give ${picked.size} ${picked.size === 1 ? 'product' : 'products'} to ${shop}`; };
+    $('#scResults')?.addEventListener('change', e => { const box = e.target.closest('[data-pick]'); if (!box) return; box.checked ? picked.add(box.dataset.pick) : picked.delete(box.dataset.pick); drawGive(); });
+    $('#scFind')?.addEventListener('submit', async e => {
+      e.preventDefault(); const out = $('#scResults'), mine = adminUI.detailGate.begin();
+      out.innerHTML = '<p class="muted">Searching…</p>';
+      try {
+        const res = await http('GET', '/admin/catalog?' + catalogQuery({ q: $('#scQ').value, status: 'active' }));
+        if (!adminUI.detailGate.current(mine) || !out.isConnected) return;
+        const list = (res.items || []).filter(it => catalogIdOk(it?.id));
+        out.innerHTML = list.length ? `<div class="store-shops">${list.map(it => `<label class="store-shop"><span class="cat-ph sm">${catPhoto(it.photo)}</span><span class="mid"><b>${esc(it.name)}</b><small class="num">${esc([it.unit, '₹' + adminNumber(it.price).toLocaleString('en-IN')].filter(Boolean).join(' · '))}</small></span>${have.has(it.id) ? '<span class="pill ok">In shop</span>' : `<input type="checkbox" data-pick="${esc(it.id)}" ${picked.has(it.id) ? 'checked' : ''} aria-label="Give ${esc(it.name)}">`}</label>`).join('')}</div>${adminNumber(res.total) > list.length ? `<p class="muted num">Showing ${list.length} of ${adminNumber(res.total)}. Type more of the name to find the rest.</p>` : ''}` : '<p class="muted">No active catalogue product matches.</p>';
+      } catch (err) {
+        if (!adminUI.detailGate.current(mine) || !out.isConnected) return;
+        out.innerHTML = `<p class="muted" role="alert">${esc(err.serverMessage || "Couldn't search. Check your connection.")}</p>`;
+      }
+    });
+    give?.addEventListener('click', () => { if (picked.size) adminShopItems(shop, [...picked], 'add', `${picked.size} ${picked.size === 1 ? 'product' : 'products'}`, reopen); });
+  } catch (err) {
+    if (!adminUI.detailGate.current(ticket) || auth !== authGeneration) return;
+    if (['admin_locked', 'unauthorized', 'signed_out_elsewhere'].includes(err.code)) { closeSheet(); return adminError(err); }
+    showSheet(`<div class="sh-body"><div class="empty" role="alert"><b>Couldn't open this shop's products</b><p>${esc(err.serverMessage || 'Check your connection and try again.')}</p><button class="btn sm" data-act="adm-shop-cat" data-shop="${esc(shop)}" data-code="${esc(store || '')}">Try again</button></div></div>`);
+  }
+}
 function adminOrderTimeline(p) {
   const events = [{ label: 'Request created', at: p.at }];
   if (p.dealAt) events.push({ label: 'Deal confirmed', at: p.dealAt });
@@ -6379,10 +7657,11 @@ function bindAdminSettings() {
     adminConfirm('Send announcement', `${title}: ${body}. This will be sent to everyone with notifications enabled.`, reason => http('POST','/admin/push',{title,body,reason}), result => `Announcement queued for ${adminNumber(result.people)} people`);
   });
 }
-function adminConfirm(title, description, perform, success = 'Change saved') {
-  const auth = authGeneration;
+// after(result) runs instead of reloading the panel; back() runs when the sheet is closed without a change.
+function adminConfirm(title, description, perform, success = 'Change saved', after = null, back = null) {
+  const auth = authGeneration; let saved = false;
   adminUI.detailGate.clear();
-  showSheet(`<div class="sh-head"><div class="mid"><h3>${esc(title)}</h3><p>Review before confirming</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div><form class="sh-body" id="admConfirmForm" novalidate><p>${esc(description)}</p><label class="field"><span>REASON FOR THIS CHANGE</span><textarea id="admReason" required minlength="5" maxlength="300" placeholder="Explain the customer request or issue"></textarea></label><p class="muted">Your account, reason and changes will be recorded in Activity.</p><div class="acts"><button class="btn ghost" type="button" data-act="close-sheet">Go back</button><button class="btn" type="submit">Confirm change</button></div></form>`);
+  showSheet(`<div class="sh-head"><div class="mid"><h3>${esc(title)}</h3><p>Review before confirming</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div><form class="sh-body" id="admConfirmForm" novalidate><p>${esc(description)}</p><label class="field"><span>REASON FOR THIS CHANGE</span><textarea id="admReason" required minlength="5" maxlength="300" placeholder="Explain the customer request or issue"></textarea></label><p class="muted">Your account, reason and changes will be recorded in Activity.</p><div class="acts"><button class="btn ghost" type="button" data-act="close-sheet">Go back</button><button class="btn" type="submit">Confirm change</button></div></form>`, () => { if (!saved && back && auth === authGeneration) back(); });
   const form = $('#admConfirmForm');
   form.addEventListener('submit', e => {
     e.preventDefault(); const reason = str($('#admReason').value,300);
@@ -6391,7 +7670,8 @@ function adminConfirm(title, description, perform, success = 'Change saved') {
       if (auth !== authGeneration || !adminOk()) return pinLockSheet();
       const result = await safe(() => perform(reason),'admin');
       if (result === undefined || auth !== authGeneration) return;
-      closeSheet(); toast(typeof success === 'function' ? success(result) : success); scheduleFeed(); await loadAdmin();
+      saved = true; closeSheet(); toast(typeof success === 'function' ? success(result) : success); scheduleFeed();
+      await (after ? after(result) : loadAdmin());
     });
   });
 }
@@ -6408,6 +7688,44 @@ async function adminAction(a) {
   if (act === 'adm-history-page') return adminUserSheet(uid,adminNumber(a.dataset.offset));
   if (act === 'adm-user' && adminCan('view_users')) return adminUserSheet(uid);
   if (act === 'adm-manage' && adminCan('view_orders')) return adminPostSheet(pid);
+  if (act === 'adm-stores-reload') return loadAdminStores();
+  if (act === 'adm-store' && adminCan('view_orders')) return adminStoreSheet(a.dataset.code);
+  if (act === 'adm-store-new' && adminCan('manage_orders')) return adminStoreForm(null);
+  if (act === 'adm-store-edit' && adminCan('manage_orders') && adminUI.store?.code === a.dataset.code) return adminStoreForm(adminUI.store);
+  if (['adm-store-pause', 'adm-store-activate'].includes(act) && adminCan('manage_orders') && storeCodeOk(a.dataset.code)) {
+    const code = a.dataset.code, pause = act === 'adm-store-pause';
+    return adminConfirm(pause ? `Pause ${code}` : `Activate ${code}`, pause ? `Customers near ${code} won't be served from its shops until you activate it again.` : `Customers near ${code} will be served from its shops again.`,
+      reason => http('POST', `/admin/stores/${code}`, { action: pause ? 'pause' : 'activate', reason }), pause ? `${code} paused` : `${code} is active`, adminStoreAfter(code), () => adminStoreSheet(code));
+  }
+  if (['adm-store-add', 'adm-store-rm'].includes(act) && adminCan('manage_orders')) return adminStoreShop(a.dataset.code, a.dataset.shop, act === 'adm-store-add' ? 'add-shop' : 'remove-shop');
+  if (act === 'adm-cat' && adminCan('view_orders')) return adminCatalogSheet(a.dataset.id);
+  if (act === 'adm-so-view') { adminUI.soView = a.dataset.v === 'all' ? 'all' : 'open'; return loadAdminSection(); }
+  if (act === 'adm-so-cancel' && adminCan('manage_orders') && okOrderId(a.dataset.id)) {
+    const id = a.dataset.id;
+    return adminConfirm(`Cancel ${id}`, 'The customer and the shops are told, stock goes back to the shops and the captain (if any) is freed. Only before the captain picks it up.',
+      reason => http('POST', `/admin/store-orders/${id}`, { action: 'cancel', reason }), `${id} cancelled`, () => loadAdminSection());
+  }
+  if (act === 'adm-so-paid' && adminCan('manage_finance') && okOrderId(a.dataset.id)) {
+    const id = a.dataset.id;
+    return adminConfirm(`Mark ${id} as paid`, "Only after you see the customer's UPI payment in NeighborDoor's account.",
+      reason => http('POST', `/admin/store-orders/${id}`, { action: 'paid', reason }), `${id} marked as paid`, () => loadAdminSection());
+  }
+  if (act === 'adm-ledger' && adminCan('view_finance')) return adminLedgerSheet(a.dataset.code);
+  if (act === 'adm-cat-new' && adminCan('manage_orders')) return adminCatalogForm(null);
+  if (act === 'adm-cat-edit' && adminCan('manage_orders') && adminUI.catItem?.id === a.dataset.id) return adminCatalogForm(adminUI.catItem);
+  if (['adm-cat-hide', 'adm-cat-unhide'].includes(act) && adminCan('manage_orders') && adminUI.catItem?.id === a.dataset.id) {
+    const it = adminUI.catItem, hide = act === 'adm-cat-hide', shops = adminNumber(it.shops);
+    return adminConfirm(hide ? `Hide ${it.name}` : `Show ${it.name}`, hide ? `Customers won't see it at any shop${shops ? ` (${shops} ${shops === 1 ? 'shop has' : 'shops have'} it)` : ''}. Orders already placed are not changed.` : 'Shops that have it can sell it again.',
+      reason => http('POST', `/admin/catalog/${it.id}`, { action: hide ? 'hide' : 'unhide', reason }), hide ? 'Product hidden' : 'Product shown again',
+      () => { if (adminUI.tab === 'catalog') loadAdminCatalog(); return adminCatalogSheet(it.id); }, () => adminCatalogSheet(it.id));
+  }
+  if (act === 'adm-cat-shop-rm' && adminCan('manage_orders') && adminUI.catItem?.id === a.dataset.id && shopCodeInput(a.dataset.shop))
+    return adminShopItems(shopCodeInput(a.dataset.shop), [a.dataset.id], 'remove', `“${adminUI.catItem.name}”`, () => adminCatalogSheet(a.dataset.id));
+  if (act === 'adm-shop-cat' && adminCan('view_orders')) return adminShopCatalogSheet(shopCodeInput(a.dataset.shop), a.dataset.code);
+  if (act === 'adm-shop-cat-rm' && adminCan('manage_orders') && catalogIdOk(a.dataset.id) && shopCodeInput(a.dataset.shop)) {
+    const shop = shopCodeInput(a.dataset.shop), store = a.dataset.code;
+    return adminShopItems(shop, [a.dataset.id], 'remove', `“${str(a.dataset.name || 'this product', 80)}”`, () => adminShopCatalogSheet(shop, store));
+  }
   if (act === 'adm-edit' && adminCan('manage_orders')) return adminEditSheet(pid);
   if (act === 'adm-user-edit' && adminCan('manage_users')) return adminUserEditSheet(uid);
   if (act === 'adm-role' && adminCan('manage_staff')) return adminRoleSheet(uid);
@@ -6419,6 +7737,15 @@ async function adminAction(a) {
   if (['adm-block','adm-unblock'].includes(act) && adminCan('manage_users') && okId(uid)) {
     const pause = act === 'adm-block';
     return adminConfirm(pause ? 'Pause customer' : 'Unpause customer', pause ? 'Pause posting and messaging for this customer? Their records will remain available.' : 'Allow this customer to post and message again?', reason => api.adminUser(uid,pause ? 'pause' : 'unpause',{reason}));
+  }
+  if (act === 'adm-capview') return loadCaptains(a.dataset.view);
+  if (act === 'adm-cap' && adminCan('manage_users') && okId(uid)) {
+    const capActions = new Map([['approve', ['Approve captain', 'Approve this application? The person gets a captain number and can go online for deliveries.', 'Captain approved']],
+      ['suspend', ['Suspend captain', 'Suspend this captain? They go offline now and get no deliveries until reinstated.', 'Captain suspended']],
+      ['reinstate', ['Reinstate captain', 'Let this captain go online again? Their strikes reset to 0.', 'Captain reinstated']]]);
+    const [title, description, done] = capActions.get(a.dataset.a) || [];
+    if (!title) return;
+    return adminConfirm(title, description, reason => http('POST', `/admin/captains/${encodeURIComponent(uid)}`, { action: a.dataset.a, reason }), done);
   }
   if (act === 'adm-resetpin' && adminCan('manage_staff') && okId(uid)) return adminConfirm('Reset customer login PIN','All current sessions for this customer will end. Confirm their identity before resetting their login PIN.',reason => api.adminUser(uid,'reset_pin',{reason}));
   if (act === 'adm-dues' && adminCan('manage_finance') && okId(uid)) {
@@ -6552,7 +7879,7 @@ function showSheet(html, onClose) {
   onSheetClose = onClose || null;
 }
 function closeSheet() { const f = onSheetClose; onSheetClose = null; $("#sheetRoot").innerHTML = ""; try { f?.(); } catch (e) { console.error(e); } }
-const canDismiss = () => S.mode === "live" && (hubOn() || (haveSavedLoc() && !!S.me.nick));
+const canDismiss = () => S.mode === "live" && (bizOn() || (haveSavedLoc() && !!S.me.nick));
 
 // A readable area name ("Sector 15, Faridabad") never a raw "Pin 28.42, 77.33".
 const areaFallback = "My location";
@@ -7040,10 +8367,17 @@ async function pushOpen(d) {
       if (hubOn()) { HUB.tab = "orders"; HUB.otab = "new"; renderShell(); hubPaint(true); hubLoadOrders(); return hubOrderSheet(id); }
       HUB.nextTab = "orders"; HUB.nextOrder = id; return switchSide("shop", null, "Switched to your shop account.");
     }
-    if (hubOn()) { ORD.pending = id; return switchSide("customer", null, "Switched to your customer account."); }
+    if (bizOn()) { ORD.pending = id; return switchSide("customer", null, "Switched to your customer account."); }
     return orderSheet(id);
   }
-  if (hubOn() || !okId(d.post)) return;
+  if (d.type === "bag") { // a NeighborDoor store bag to pack: the Seller Hub's Store bags tab
+    closeSheet();
+    if (hubOn()) { HUB.tab = "bags"; renderShell(); hubPaint(true); return hubLoadBags(); }
+    HUB.nextTab = "bags"; return switchSide("shop", null, "Switched to your shop account.");
+  }
+  if (d.type === "job") { closeSheet(); if (capOn()) return capLoadJobs(); return switchSide("captain", null, "Switched to your captain account."); }
+  if (d.type === "captain") { closeSheet(); return accountsSheet(null); } // approved / paused / back: pick the account from here
+  if (bizOn() || !okId(d.post)) return;
   if (!S.posts.has(d.post)) await loadFeed();
   const p = S.posts.get(d.post); if (!p) return toast(MESSAGES.gone);
   if (d.type === "chat" && okId(d.with)) return openChat(d.post, d.with);
@@ -7188,10 +8522,16 @@ document.addEventListener("click", e => {
   if (act === "start-biz") return startSheet(a);
   if (act === "start-shop") { MY.shop = null; return shopFormSheet(null); }
   if (act === "switch-side") {
-    const m = a.dataset.mode === "shop" ? "shop" : "customer";
-    return switchSide(m, a, m === "shop" ? `Switched to ${str(a.dataset.name, 60) || "your shop"}` : "Switched to your customer account");
+    const m = sideOf(a.dataset.mode);
+    return switchSide(m, a, m === "shop" ? `Switched to ${str(a.dataset.name, 60) || "your shop"}` : m === "captain" ? "Switched to your captain account" : "Switched to your customer account");
   }
   if (act === "hub-menu") return hubMenuSheet();
+  if (act === "cap-menu") return capMenuSheet();
+  if (act === "cap-tab") { window.scrollTo(0, 0); return; }
+  if (act === "cap-retry") { CAP.err = ""; capPaint(); return capLoad(); }
+  if (act === "cap-apply") return capApplySheet();
+  if (act === "cap-veh") { document.querySelectorAll("#capVeh [data-act=cap-veh]").forEach(b => { const on = b === a; b.setAttribute("aria-checked", on); b.setAttribute("aria-pressed", on); }); return; }
+  if (act === "cap-apply-send") return capApplySend(a);
   if (act === "hub-retry") { HUB.err = false; hubPaint(true); return hubLoad(); }
   if (act === "hub-tab") { if (HUB_TABS.some(([t]) => t === a.dataset.t)) { HUB.tab = a.dataset.t; renderShell(); hubPaint(true); window.scrollTo(0, 0); } return; }
   if (act === "hub-otab") { if (isOrderTab(a.dataset.t) && HUB.otab !== a.dataset.t) { HUB.otab = a.dataset.t; hubPaint(true); hubLoadOrders(); } return; }
@@ -7200,6 +8540,24 @@ document.addEventListener("click", e => {
   if (act === "ho-act") return hubOrderAct(a);
   if (act === "ho-send") return hubOrderSend(a, a.dataset.a);
   if (act === "ho-back") { const box = $("#hoActs"); if (box && HUB.oOpen) box.innerHTML = hubActsHTML(HUB.oOpen); return; }
+  // NeighborDoor store (customer), store bags (shop), delivery jobs (captain)
+  if (act === "st-prod") return stProductSheet(a.dataset.id);
+  if (act === "st-inc") return storeChange(a.dataset.id, 1);
+  if (act === "st-dec") return storeChange(a.dataset.id, -1);
+  if (act === "st-rm") return storeChange(a.dataset.id, -storeCartQty(scart, a.dataset.id));
+  if (act === "st-cart") return stCartSheet();
+  if (act === "st-more") return storeMore(a);
+  if (act === "st-map") return cartMap(stCartSheet);
+  if (act === "st-fix") { scart = storeSyncCart(scart, SQ.quote, true); saveStoreCart(); storeQuote(); return; }
+  if (act === "st-requote") return storeQuote();
+  if (act === "bag-ask") { BAGS.open = okOrderId(a.dataset.id) ? a.dataset.id : ""; hubPaint(false); $("#bagReason")?.focus(); return; }
+  if (act === "bag-back") { BAGS.open = ""; return hubPaint(false); }
+  if (act === "bag-send") return bagSend(a);
+  if (act === "bag-retry") { BAGS.err = ""; BAGS.list = null; hubPaint(false); return; }
+  if (act === "job-accept") return jobSend(a, "accept");
+  if (act === "job-pick") return jobSend(a, "pickup");
+  if (act === "job-deliver") return jobSend(a, "deliver");
+  if (act === "job-retry") { JOBS.err = ""; return capLoadJobs(); }
   // cart and bazaar orders (customer side)
   if (act === "cart-inc") return cartChange(a.dataset.id, 1);
   if (act === "cart-dec") return cartChange(a.dataset.id, -1);

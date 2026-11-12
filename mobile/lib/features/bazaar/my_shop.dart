@@ -234,8 +234,15 @@ class _SellerRow extends StatelessWidget {
                 if (p.unit.isNotEmpty) Text(p.unit, style: TextStyle(color: c.muted, fontSize: 13)),
                 PriceLine(price: p.price, mrp: p.mrp),
                 const SizedBox(height: 4),
+                if (product.catalog)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(catalogNote(product), style: TextStyle(color: c.sell, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                  ),
                 Wrap(spacing: 6, runSpacing: 6, children: [
-                  if (!p.inStock)
+                  if (product.status != 'active')
+                    Pill('Hidden', color: c.danger)
+                  else if (!p.inStock)
                     Pill('Out of stock', color: c.danger)
                   else if (stock != null)
                     Pill('$stock in stock', color: c.ok)
@@ -254,8 +261,11 @@ class _SellerRow extends StatelessWidget {
                 const Flexible(child: Text('In stock', maxLines: 1, overflow: TextOverflow.ellipsis)),
               ]),
             ),
-            TextButton(onPressed: onEdit, child: const Text('Edit')),
-            TextButton(style: TextButton.styleFrom(foregroundColor: c.danger), onPressed: onRemove, child: const Text('Remove')),
+            // a catalogue product is NeighborDoor's: the seller only switches its stock
+            if (!product.catalog) ...[
+              TextButton(onPressed: onEdit, child: const Text('Edit')),
+              TextButton(style: TextButton.styleFrom(foregroundColor: c.danger), onPressed: onRemove, child: const Text('Remove')),
+            ],
           ]),
         ]),
       ),
@@ -369,7 +379,7 @@ class _ShopFormScreenState extends State<ShopFormScreen> {
   late final _about = TextEditingController(text: _s?.about ?? '');
   late final _address = TextEditingController(text: _s?.address ?? '');
   late final _hours = TextEditingController(text: _s?.hours ?? '');
-  late String? _cat = _s?.category;
+  late String? _type = shopTypeOf(_s?.type)?.code;
   late double? _lat = _s?.lat, _lng = _s?.lng;
   late String _area = _s?.area ?? '';
   late bool _open = _s?.isOpen ?? true;
@@ -438,7 +448,7 @@ class _ShopFormScreenState extends State<ShopFormScreen> {
     }
     final d = ShopDraft(
       name: _name.text,
-      category: _cat,
+      type: _type,
       about: _about.text,
       address: _address.text,
       area: _area,
@@ -476,17 +486,19 @@ class _ShopFormScreenState extends State<ShopFormScreen> {
               decoration: const InputDecoration(labelText: 'Shop name', hintText: 'Sharma Kirana Store', counterText: ''),
             ),
             gap16,
-            const FieldLabel('What do you sell'),
+            const FieldLabel('Shop type'),
             gap8,
             Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final k in bazaarCats)
+              for (final t in shopTypes)
                 ChoiceChip(
-                  label: Text('${k.emoji} ${k.label}'),
-                  selected: _cat == k.id,
+                  label: Text('${t.emoji} ${t.code} · ${t.label}'),
+                  selected: _type == t.code,
                   selectedColor: c.accent.withValues(alpha: .18),
-                  onSelected: (_) => setState(() => _cat = k.id),
+                  onSelected: (_) => setState(() => _type = t.code),
                 ),
             ]),
+            gap8,
+            Text(shopCodePreview(_type, _s?.number ?? 0), style: TextStyle(color: c.muted, fontSize: 13)),
             gap16,
             TextField(
               controller: _about,

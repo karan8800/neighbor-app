@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -96,7 +97,11 @@ class _Fake extends BazaarClient {
   Future<List<SellerProduct>> myProducts() async => [
         SellerProduct.parse({..._productJson(), 'switch': true, 'stock': 5, 'details': '', 'status': 'active'})!,
         SellerProduct.parse({..._productJson(id: 'g_2', name: 'Amul Milk', inStock: false), 'switch': false, 'stock': null, 'details': '', 'status': 'active'})!,
+        if (withCatalog)
+          SellerProduct.parse({..._productJson(id: 'g_3', name: 'Tata Salt'), 'switch': true, 'stock': null, 'details': '', 'status': catalogStatus, 'catalog': true, 'shopPrice': 25})!,
       ];
+  bool withCatalog = false;
+  String catalogStatus = 'active';
 
   @override
   Future<SellerProduct?> setStock(String id, bool inStock) async {
@@ -303,11 +308,43 @@ void main() {
       expect((ok()..stock = '12').toJson()['stock'], 12);
     });
 
+    test('shop types: same codes and order as the server and the website', () {
+      final server = RegExp(r'^\t"([A-Z]{1,2})":\s+"[a-z-]+",', multiLine: true)
+          .allMatches(File('../server/internal/app/shop_types.go').readAsStringSync())
+          .map((m) => m.group(1))
+          .toList();
+      expect(server, hasLength(20));
+      expect(shopTypes.map((t) => t.code).toList(), server);
+      final web = File('../web/index.html').readAsStringSync();
+      for (final t in shopTypes) {
+        expect(web.contains('["${t.code}", "${t.emoji}", "${t.label}"]'), isTrue, reason: 'web label for ${t.code}');
+      }
+      expect(shopTypeOf('C')!.label, 'Chemist (Medical store)');
+      expect(shopTypeOf('g'), isNull);
+      expect(shopTypeOf(null), isNull);
+      expect(shopCodeOf('G-1001'), 'G-1001');
+      for (final bad in ['g-1001', 'G1001', 'G-12', '<b>G-1001</b>', 42, null]) {
+        expect(shopCodeOf(bad), '', reason: '$bad');
+      }
+      expect(shopCodePreview(null, 0), 'The letters of your NeighborDoor code show your shop type.');
+      expect(shopCodePreview('H', 1042), 'Your NeighborDoor code: H-1042');
+      expect(shopCodePreview('AP', 0), 'Your NeighborDoor code will be AP-<number>. You get your number when you open.');
+      final card = ShopCard.parse({'id': 's_abc123', 'name': 'Apollo', 'category': 'pharmacy', 'code': 'C-1002'})!;
+      expect(card.code, 'C-1002');
+      final info = ShopInfo.parse({'id': 's_abc123', 'name': 'Apollo', 'type': 'C', 'number': 1002, 'code': 'C-1002'})!;
+      expect([info.type, info.number, info.code], ['C', 1002, 'C-1002']);
+      expect(ShopInfo.parse({'id': 's_abc123', 'name': 'Old', 'type': 'ZZ', 'code': 'x'})!.type, '');
+    });
+
     test('shop form: same rules as the server', () {
-      ShopDraft ok() => ShopDraft(name: 'Sharma Kirana', category: 'grocery', address: 'Main Market', lat: 28.4, lng: 77.3);
+      ShopDraft ok() => ShopDraft(name: 'Sharma Kirana', type: 'G', address: 'Main Market', lat: 28.4, lng: 77.3);
       expect(ok().check(), isNull);
+      expect(ok().toJson()['type'], 'G');
+      expect(ok().toJson().containsKey('category'), isFalse);
       expect((ok()..name = 'S').check(), 'Give your shop a name.');
-      expect((ok()..category = null).check(), 'Pick what your shop sells.');
+      for (final bad in [null, '', 'g', 'XY', 'grocery']) {
+        expect((ok()..type = bad).check(), 'Pick what kind of shop this is.', reason: '$bad');
+      }
       expect((ok()..lat = null).check(), "Set your shop's location on the map.");
       expect((ok()
             ..lat = 0
@@ -594,6 +631,38 @@ void main() {
       expect(fake.removed, ['g_1']);
       await tester.pump(const Duration(seconds: 8));
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('my shop: a catalogue product only has its stock switch', (tester) async {
+      final fake = _Fake()..withCatalog = true;
+      await render(tester, MyShopScreen(client: fake));
+      await tester.scrollUntilVisible(find.text('From the NeighborDoor catalogue · You get ₹25'), 200, scrollable: _vertical);
+      expect(find.text('From the NeighborDoor catalogue · You get ₹25'), findsOneWidget);
+      expect(find.text('Edit'), findsNWidgets(2)); // the two products the seller added, not the catalogue one
+      expect(find.text('Remove'), findsNWidgets(2));
+      expect(find.byType(Switch), findsNWidgets(3));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('my shop: a product NeighborDoor hid shows Hidden, like the website', (tester) async {
+      final fake = _Fake()
+        ..withCatalog = true
+        ..catalogStatus = 'hidden';
+      await render(tester, MyShopScreen(client: fake));
+      await tester.scrollUntilVisible(find.text('Hidden'), 200, scrollable: _vertical);
+      expect(find.text('Hidden'), findsOneWidget);
+      expect(File('../web/index.html').readAsStringSync(), contains('<span class="pill bad">Hidden</span>'));
+      expect(tester.takeException(), isNull);
+    });
+
+    test('catalogue note: same words as the website', () {
+      final web = File('../web/index.html').readAsStringSync();
+      expect(web, contains('"From the NeighborDoor catalogue" + share'));
+      expect(web, contains(r'` · You get ₹${p.shopPrice.toLocaleString("en-IN")}`'));
+      expect(catalogNote(SellerProduct.parse({..._productJson(), 'catalog': true, 'shopPrice': 125000})!), 'From the NeighborDoor catalogue · You get ₹1,25,000');
+      expect(catalogNote(SellerProduct.parse({..._productJson(), 'catalog': true, 'shopPrice': -5})!), 'From the NeighborDoor catalogue');
+      expect(catalogNote(SellerProduct.parse({..._productJson(), 'catalog': 'yes', 'shopPrice': 9})!), '');
+      expect(SellerProduct.parse(_productJson())!.catalog, isFalse);
     });
 
     testWidgets('no shop yet: open your shop', (tester) async {

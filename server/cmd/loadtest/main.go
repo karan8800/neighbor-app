@@ -39,12 +39,17 @@ func main() {
 	nPosts := flag.Int("posts", 2000, "open posts to seed")
 	conc := flag.Int("c", 100, "concurrent clients")
 	dur := flag.Duration("d", 30*time.Second, "test duration")
-	writes := flag.Float64("writes", 0.1, "share of requests that are writes (offers)")
+	writes := flag.Float64("writes", 0.1, "share of requests that are writes (offers, or store orders)")
+	scenario := flag.String("scenario", "feed", "feed (posts and offers) or store (store orders, bags and captain jobs; see store.go)")
 	flag.Parse()
 
 	db, err := sql.Open("postgres", *dbURL)
 	must(err)
 	defer db.Close()
+	if *scenario == "store" {
+		runStore(db, *base, *nUsers, *conc, *dur, *writes)
+		return
+	}
 	users, posts := seed(db, *nUsers, *nPosts)
 	fmt.Printf("seeded %d users, %d posts\n", len(users), len(posts))
 

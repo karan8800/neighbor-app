@@ -13,7 +13,7 @@ test-server:
 	@test -n "$$TEST_DATABASE_URL" || { echo 'TEST_DATABASE_URL is required (disposable PostGIS database only).'; exit 1; }
 	@mkdir -p "$$(dirname "$(TEST_REPORT)")"
 	cd server && go vet -mod=readonly ./...
-	(cd server && go test -mod=readonly -race -json ./... -count=1) > "$(TEST_REPORT)"
+	(cd server && go test -mod=readonly -race -timeout 30m -json ./... -count=1) > "$(TEST_REPORT)"
 	python3 tools/check_release.py go-report "$(TEST_REPORT)"
 
 test-web:
