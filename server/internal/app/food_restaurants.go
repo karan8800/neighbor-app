@@ -24,6 +24,7 @@ type restaurantRow struct {
 	Lat, Lng      float64
 	FSSAI         string
 	GSTIN         string
+	Phone         string // the kitchen's own number, shown to the rider of an active order
 	CommissionBps int
 	MinOrderPaise int64
 	PrepMinutes   int
@@ -33,12 +34,13 @@ type restaurantRow struct {
 }
 
 const restaurantCols = `r.id, r.public_id, r.name, r.kind, r.status, r.address, ST_Y(r.loc::geometry), ST_X(r.loc::geometry),
-	r.fssai_no, r.gstin, r.commission_bps, r.min_order_paise, r.prep_minutes, r.is_open, r.rating_sum, r.rating_count`
+	r.fssai_no, r.gstin, r.commission_bps, r.min_order_paise, r.prep_minutes, r.is_open, r.rating_sum, r.rating_count, r.phone`
 
-func scanRestaurant(s interface{ Scan(...any) error }) (*restaurantRow, error) {
+// scanRestaurant reads restaurantCols, then any extra columns the query selected after them.
+func scanRestaurant(s interface{ Scan(...any) error }, extra ...any) (*restaurantRow, error) {
 	var x restaurantRow
-	err := s.Scan(&x.ID, &x.PublicID, &x.Name, &x.Kind, &x.Status, &x.Address, &x.Lat, &x.Lng, &x.FSSAI, &x.GSTIN,
-		&x.CommissionBps, &x.MinOrderPaise, &x.PrepMinutes, &x.IsOpen, &x.RatingSum, &x.RatingCount)
+	err := s.Scan(append([]any{&x.ID, &x.PublicID, &x.Name, &x.Kind, &x.Status, &x.Address, &x.Lat, &x.Lng, &x.FSSAI, &x.GSTIN,
+		&x.CommissionBps, &x.MinOrderPaise, &x.PrepMinutes, &x.IsOpen, &x.RatingSum, &x.RatingCount, &x.Phone}, extra...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +59,7 @@ func (x *restaurantRow) adminJSON() map[string]any {
 	return map[string]any{
 		"id": x.PublicID, "name": x.Name, "kind": x.Kind, "status": x.Status, "address": x.Address, "lat": x.Lat, "lng": x.Lng,
 		"fssaiNo": x.FSSAI, "gstin": x.GSTIN, "commissionBps": x.CommissionBps, "minOrderPaise": x.MinOrderPaise,
-		"prepMinutes": x.PrepMinutes, "isOpen": x.IsOpen, "rating": x.rating(), "ratingCount": x.RatingCount,
+		"prepMinutes": x.PrepMinutes, "isOpen": x.IsOpen, "rating": x.rating(), "ratingCount": x.RatingCount, "phone": x.Phone,
 	}
 }
 
@@ -90,6 +92,7 @@ type restaurantIn struct {
 	CommissionBps *int     `json:"commissionBps"`
 	MinOrderPaise *int64   `json:"minOrderPaise"`
 	PrepMinutes   *int     `json:"prepMinutes"`
+	Phone         *string  `json:"phone"`
 	OwnerPhone    string   `json:"ownerPhone"`
 	Reason        string   `json:"reason"`
 }
@@ -124,6 +127,13 @@ func (in *restaurantIn) apply(x *restaurantRow, capBps int) error {
 	}
 	if in.PrepMinutes != nil {
 		x.PrepMinutes = *in.PrepMinutes
+	}
+	if in.Phone != nil {
+		phone, okPhone := normPhone(*in.Phone)
+		if !okPhone {
+			return badRequest("That phone number doesn't look right.")
+		}
+		x.Phone = phone
 	}
 	switch {
 	case len([]rune(x.Name)) < 2:
@@ -216,7 +226,7 @@ func (a *App) adminCreateRestaurant(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	x := &restaurantRow{PublicID: newPublicID('k'), Kind: "restaurant", Status: "draft", PrepMinutes: 20}
+	x := &restaurantRow{PublicID: newPublicID('k'), Kind: "restaurant", Status: "draft", PrepMinutes: 20, Phone: phone}
 	if err := in.apply(x, settings.CommissionCapBps); err != nil {
 		return err
 	}
@@ -230,9 +240,9 @@ func (a *App) adminCreateRestaurant(w http.ResponseWriter, r *http.Request) erro
 		}
 		return err
 	}
-	if err := tx.QueryRowContext(ctx, `INSERT INTO restaurants (public_id, name, address, loc, fssai_no, gstin, commission_bps, min_order_paise, prep_minutes)
-		VALUES ($1, $2, $3, ST_SetSRID(ST_MakePoint($4, $5), 4326)::geography, $6, $7, $8, $9, $10) RETURNING id`,
-		x.PublicID, x.Name, x.Address, x.Lng, x.Lat, x.FSSAI, x.GSTIN, x.CommissionBps, x.MinOrderPaise, x.PrepMinutes).Scan(&x.ID); err != nil {
+	if err := tx.QueryRowContext(ctx, `INSERT INTO restaurants (public_id, name, address, loc, fssai_no, gstin, commission_bps, min_order_paise, prep_minutes, phone)
+		VALUES ($1, $2, $3, ST_SetSRID(ST_MakePoint($4, $5), 4326)::geography, $6, $7, $8, $9, $10, $11) RETURNING id`,
+		x.PublicID, x.Name, x.Address, x.Lng, x.Lat, x.FSSAI, x.GSTIN, x.CommissionBps, x.MinOrderPaise, x.PrepMinutes, x.Phone).Scan(&x.ID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO restaurant_staff (restaurant_id, user_id, role) VALUES ($1, $2, 'owner')`, x.ID, ownerID); err != nil {
@@ -279,8 +289,8 @@ func (a *App) adminUpdateRestaurant(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE restaurants SET name = $2, address = $3, loc = ST_SetSRID(ST_MakePoint($4, $5), 4326)::geography,
-		fssai_no = $6, gstin = $7, commission_bps = $8, min_order_paise = $9, prep_minutes = $10, updated_at = now() WHERE id = $1`,
-		x.ID, x.Name, x.Address, x.Lng, x.Lat, x.FSSAI, x.GSTIN, x.CommissionBps, x.MinOrderPaise, x.PrepMinutes); err != nil {
+		fssai_no = $6, gstin = $7, commission_bps = $8, min_order_paise = $9, prep_minutes = $10, phone = $11, updated_at = now() WHERE id = $1`,
+		x.ID, x.Name, x.Address, x.Lng, x.Lat, x.FSSAI, x.GSTIN, x.CommissionBps, x.MinOrderPaise, x.PrepMinutes, x.Phone); err != nil {
 		return err
 	}
 	if err := a.auditTx(r, tx, "food.restaurant.update", x.PublicID, map[string]any{"before": before, "after": x.adminJSON(), "reason": reason}); err != nil {

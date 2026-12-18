@@ -23,11 +23,13 @@ import (
 const notifyChannel = "neighbor_events"
 
 type event struct {
-	Type  string   `json:"type"`            // changed | message
-	Post  string   `json:"post,omitempty"`  // post public id
-	Users []int64  `json:"users,omitempty"` // internal user ids to notify; empty with Near = nobody else
-	Msg   *msgJSON `json:"msg,omitempty"`
-	Hid   string   `json:"hid,omitempty"`
+	Type  string    `json:"type"`            // changed | message
+	Post  string    `json:"post,omitempty"`  // post public id
+	Users []int64   `json:"users,omitempty"` // internal user ids to notify; empty with Near = nobody else
+	Msg   *msgJSON  `json:"msg,omitempty"`
+	Hid   string    `json:"hid,omitempty"`
+	Food  string    `json:"food,omitempty"` // food order public id, for type "food" (refetch it) and "food_loc"
+	Loc   []float64 `json:"loc,omitempty"`  // the rider's position [lat, lng], for type "food_loc"
 }
 
 type Hub struct {

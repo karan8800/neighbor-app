@@ -119,6 +119,11 @@ func (a *App) closeDueFoodOrders(ctx context.Context, due, status, reason, pushT
 			if err := a.closeFoodOrderTx(ctx, tx, o, status, "system", reason, settleRefundAll, nil); err != nil {
 				return err
 			}
+			if status == "missed" {
+				if err := a.countMissTx(ctx, tx, o); err != nil {
+					return err
+				}
+			}
 			if pushTitle != "" {
 				if err := a.enqueuePushTx(ctx, tx, []int64{o.CustomerID}, foodNote(o, fmt.Sprintf(pushTitle, o.ref()), pushBody)); err != nil {
 					return err
@@ -140,7 +145,52 @@ func (a *App) closeDueFoodOrders(ctx context.Context, due, status, reason, pushT
 			slog.Error("food order could not be closed", "order", id, "to", status, "err", err)
 			continue
 		}
+		a.foodChanged(ctx, id)
 		closed++
 	}
 	return closed, nil
+}
+
+const kitchenMissesPerDay = 3
+
+// countMissTx closes the kitchen after its third missed order of the day and alerts staff (design §8.2). The
+// order row is locked and already `missed`. The restaurant row is locked before counting, so two misses that
+// are swept at the same moment cannot both see "only two".
+func (a *App) countMissTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow) error {
+	var open bool
+	if err := tx.QueryRowContext(ctx, `SELECT is_open FROM restaurants WHERE id = $1 FOR UPDATE`, o.RestaurantID).Scan(&open); err != nil {
+		return err
+	}
+	var misses int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM food_orders WHERE restaurant_id = $1 AND status = 'missed' AND closed_at >= `+istDayStart,
+		o.RestaurantID).Scan(&misses); err != nil {
+		return err
+	}
+	if !open || misses < kitchenMissesPerDay {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE restaurants SET is_open = false, updated_at = now() WHERE id = $1`, o.RestaurantID); err != nil {
+		return err
+	}
+	staff, err := restaurantStaffIDs(ctx, tx, o.RestaurantID)
+	if err != nil {
+		return err
+	}
+	if err := a.enqueuePushTx(ctx, tx, staff, pushNote{Kind: "deal", Tag: "food-kitchen-" + o.RestaurantPID, Title: "Your kitchen is closed for now",
+		Body: fmt.Sprintf("%d orders were not answered today. Open it again when you're ready.", misses), Data: map[string]string{"foodRestaurant": o.RestaurantPID}}); err != nil {
+		return err
+	}
+	ops, err := foodOpsIDs(ctx, tx)
+	if err != nil {
+		return err
+	}
+	return a.enqueuePushTx(ctx, tx, ops, pushNote{Kind: "deal", Tag: "food-kitchen-" + o.RestaurantPID, Title: o.RestaurantName + " closed after missed orders",
+		Body: fmt.Sprintf("%d orders were not answered today. Please call the restaurant.", misses), Data: map[string]string{"foodRestaurant": o.RestaurantPID}})
+}
+
+// purgeRiderTrack deletes rider positions older than 90 days (design §11), a batch at a time.
+func (a *App) purgeRiderTrack(ctx context.Context) {
+	if _, err := a.db.ExecContext(ctx, `DELETE FROM rider_track WHERE id IN (SELECT id FROM rider_track WHERE at < now() - interval '90 days' LIMIT 5000)`); err != nil && ctx.Err() == nil {
+		slog.Warn("rider track purge failed", "err", err)
+	}
 }

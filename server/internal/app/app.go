@@ -98,6 +98,7 @@ func (a *App) Start(ctx context.Context) {
 	go a.hub.listen(ctx)
 	go a.janitor(ctx)
 	go a.sweeper(ctx)
+	go a.dispatcher(ctx)
 	go a.pusher(ctx)
 }
 
@@ -248,6 +249,16 @@ func (a *App) Routes() http.Handler {
 						r.Put("/open", h(a.partnerSetOpen))
 						r.Get("/orders", h(a.partnerOrders))
 						r.Post("/orders/{orderId}", h(a.partnerOrderAction))
+					})
+					// The rider app. Not behind the `food` switch: a delivery in hand must be finishable.
+					r.Route("/rider", func(r chi.Router) {
+						r.Get("/", h(a.riderHome))
+						r.Get("/earnings", h(a.riderEarnings))
+						r.Put("/online", h(a.riderSetOnline))
+						r.Put("/loc", h(a.riderSetLoc))
+						r.Put("/break", h(a.riderBreak))
+						r.Post("/offers/{id}", h(a.riderOfferAction))
+						r.Post("/tasks/{id}", h(a.riderTaskAction))
 					})
 					// An order that exists stays reachable while the switch is off: its owner can still see it,
 					// finish paying (and be refunded) or cancel it. Only starting something new is behind the switch.

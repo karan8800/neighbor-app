@@ -105,8 +105,13 @@ func (w *foodWorld) webhook(rzpOrderID, paymentID string, amount int) int {
 	return res.StatusCode
 }
 
+// partner does one of the kitchen's actions. "ready" needs a photo of the sealed bag, so one is taken.
 func (w *foodWorld) partner(orderID, action, reason string) (int, map[string]any) {
-	return w.chef.do("POST", "/v1/food/partner/restaurants/"+w.rest+"/orders/"+orderID, map[string]any{"action": action, "reason": reason})
+	body := map[string]any{"action": action, "reason": reason}
+	if action == "ready" {
+		body["photoId"] = w.chef.uploadPNG()
+	}
+	return w.chef.do("POST", "/v1/food/partner/restaurants/"+w.rest+"/orders/"+orderID, body)
 }
 
 func (w *foodWorld) status(orderID string) string {

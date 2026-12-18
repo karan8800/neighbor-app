@@ -47,6 +47,9 @@ type foodOrderRow struct {
 	PlacedAt       sql.NullTime
 	AcceptedAt     sql.NullTime
 	ReadyAt        sql.NullTime
+	PickedAt       sql.NullTime
+	ArrivedAt      sql.NullTime
+	PromisedAt     sql.NullTime
 	ClosedAt       sql.NullTime
 	SettledAt      sql.NullTime
 }
@@ -55,7 +58,7 @@ const foodOrderCols = `o.id, o.public_id, o.number, o.customer_id, o.restaurant_
 	o.drop_flat, o.drop_landmark, o.drop_area, ST_Y(o.drop_loc::geometry), ST_X(o.drop_loc::geometry), o.distance_m, o.note,
 	o.item_total_paise, o.delivery_fee_paise, o.food_tax_paise, o.platform_fee_paise, o.platform_gst_paise, o.tip_paise, o.to_pay_paise,
 	o.refunded_paise, o.settings, o.cancel_by, o.cancel_reason, o.pay_by, o.accept_by, o.created_at, o.placed_at, o.accepted_at,
-	o.ready_at, o.closed_at, o.settled_at`
+	o.ready_at, o.closed_at, o.settled_at, o.picked_at, o.arrived_at, o.promised_at`
 
 const foodOrderFrom = ` FROM food_orders o JOIN restaurants r ON r.id = o.restaurant_id `
 
@@ -66,7 +69,7 @@ func scanFoodOrder(s interface{ Scan(...any) error }, extra ...any) (*foodOrderR
 		&o.DropFlat, &o.DropLandmark, &o.DropArea, &o.DropLat, &o.DropLng, &o.DistanceM, &o.Note,
 		&o.Bill.ItemTotal, &o.Bill.DeliveryFee, &o.Bill.FoodTax, &o.Bill.PlatformFee, &o.Bill.PlatformGST, &o.Bill.Tip, &o.Bill.ToPay,
 		&o.RefundedPaise, &o.Settings, &o.CancelBy, &o.CancelReason, &o.PayBy, &o.AcceptBy, &o.CreatedAt, &o.PlacedAt, &o.AcceptedAt,
-		&o.ReadyAt, &o.ClosedAt, &o.SettledAt}, extra...)...)
+		&o.ReadyAt, &o.ClosedAt, &o.SettledAt, &o.PickedAt, &o.ArrivedAt, &o.PromisedAt}, extra...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -147,6 +150,7 @@ func (o *foodOrderRow) customerJSON(items []foodOrderItem) map[string]any {
 		"distanceM": o.DistanceM, "note": o.Note, "bill": billJSON(o.Bill), "refundedPaise": o.RefundedPaise,
 		"cancelBy": o.CancelBy, "cancelReason": o.CancelReason, "createdAt": o.CreatedAt.UTC().Format(time.RFC3339),
 		"placedAt": nullTime(o.PlacedAt), "acceptedAt": nullTime(o.AcceptedAt), "readyAt": nullTime(o.ReadyAt), "closedAt": nullTime(o.ClosedAt),
+		"pickedAt": nullTime(o.PickedAt), "arrivedAt": nullTime(o.ArrivedAt), "promisedAt": nullTime(o.PromisedAt),
 		"canCancel": o.Status == "pending_payment" || o.Status == "placed" || o.Status == "accepted" || o.Status == "ready",
 	}
 	if o.Status == "pending_payment" {
@@ -334,11 +338,11 @@ func (a *App) foodMyOrder(w http.ResponseWriter, r *http.Request) error {
 		}
 		return ok(w, out)
 	}
-	items, err := loadFoodOrderItems(ctx, a.db, o.ID)
+	out, err := a.foodOrderDetail(ctx, o)
 	if err != nil {
 		return err
 	}
-	return ok(w, map[string]any{"order": o.customerJSON(items)})
+	return ok(w, out)
 }
 
 // POST /v1/food/orders/{id}/cancel {reason}
@@ -366,17 +370,17 @@ func (a *App) foodCancelOrder(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	outcome := settleRefundAll
+	ending := settleRefundAll
 	switch o.Status {
 	case "pending_payment", "placed":
 	case "accepted", "ready":
-		outcome = settleCustomerCancel
+		ending = settleCustomerCancel
 	case "cancelled":
 		return ok(w, map[string]any{"order": o.customerJSON(nil)}) // a second tap changes nothing
 	default:
 		return conflict("wrong_step", "This order can't be cancelled now.")
 	}
-	if err := a.closeFoodOrderTx(ctx, tx, o, "cancelled", "customer", clean(in.Reason, 200), outcome, &me.ID); err != nil {
+	if err := a.closeFoodOrderTx(ctx, tx, o, "cancelled", "customer", clean(in.Reason, 200), ending, &me.ID); err != nil {
 		return err
 	}
 	if o.PlacedAt.Valid { // the kitchen only hears about orders it has seen
@@ -392,11 +396,13 @@ func (a *App) foodCancelOrder(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	a.kickFoodRefunds()
+	a.foodChanged(ctx, o.ID)
 	return ok(w, map[string]any{"order": o.customerJSON(nil)})
 }
 
-// closeFoodOrderTx moves a locked order to a final state, settles its money and stamps who ended it.
-func (a *App) closeFoodOrderTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow, status, by, reason string, outcome settleOutcome, actor *int64) error {
+// closeFoodOrderTx moves a locked order to a final state, settles its money, ends its delivery and stamps who
+// ended it. Every way an order can end goes through here.
+func (a *App) closeFoodOrderTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow, status, by, reason string, ending pricing.Ending, actor *int64) error {
 	if foodOrderFinal[o.Status] {
 		return conflict("wrong_step", "This order is already closed.")
 	}
@@ -406,7 +412,10 @@ func (a *App) closeFoodOrderTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow,
 	}
 	o.Status, o.CancelBy, o.CancelReason = status, by, reason
 	o.ClosedAt = sql.NullTime{Time: time.Now(), Valid: true}
-	return a.settleFoodOrderTx(ctx, tx, o, outcome, actor)
+	if err := a.settleFoodOrderTx(ctx, tx, o, ending, actor); err != nil {
+		return err
+	}
+	return a.closeDeliveryTaskTx(ctx, tx, o) // after the money: settlement reads who held the order
 }
 
 func restaurantStaffIDs(ctx context.Context, q queryer, restaurantID int64) ([]int64, error) {

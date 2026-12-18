@@ -75,10 +75,9 @@ func (a *App) foodHome(w http.ResponseWriter, r *http.Request) error {
 	defer rows.Close()
 	list := []map[string]any{}
 	for rows.Next() {
-		var x restaurantRow
 		var d float64
-		if err := rows.Scan(&x.ID, &x.PublicID, &x.Name, &x.Kind, &x.Status, &x.Address, &x.Lat, &x.Lng, &x.FSSAI, &x.GSTIN,
-			&x.CommissionBps, &x.MinOrderPaise, &x.PrepMinutes, &x.IsOpen, &x.RatingSum, &x.RatingCount, &d); err != nil {
+		x, err := scanRestaurant(rows, &d)
+		if err != nil {
 			return err
 		}
 		if dist := foodDistanceM(d); dist <= settings.MaxDistanceM {

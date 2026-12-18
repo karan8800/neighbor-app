@@ -140,3 +140,77 @@ func TestHalfUp(t *testing.T) {
 		}
 	}
 }
+
+// The design's ₹189 order (₹241.43 paid, ₹4.83 gateway fee) with a ₹20 tip, for every way it can end.
+func TestCloseEveryEnding(t *testing.T) {
+	s := Defaults()
+	lines := []Line{{18900, 1, 500, 1700}}
+	b, err := Quote(lines, 1300, 2000, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.ToPay != 26143 {
+		t.Fatalf("to pay %d", b.ToPay)
+	}
+	const gw = 483
+	for name, c := range map[string]struct {
+		in   Closing
+		want Split
+	}{
+		"delivered": {Closing{Ending: EndDelivered, RiderAssigned: true, GatewayPaise: gw},
+			Split{Commission: 3213, CommissionGST: 578, Restaurant: 15109, Rider: 5000, RiderTip: 2000, Tax: 1721, Gateway: gw, Platform: 3830}},
+		"delivered after a long wait": {Closing{Ending: EndDelivered, RiderAssigned: true, WaitBonus: 1000, GatewayPaise: gw},
+			Split{Commission: 3213, CommissionGST: 578, Restaurant: 15109, Rider: 6000, RiderTip: 2000, RiderBonus: 1000, Tax: 1721, Gateway: gw, Platform: 2830}},
+		"before accept": {Closing{Ending: EndRefundAll, GatewayPaise: gw},
+			Split{Gateway: gw, Platform: -gw, Refund: 26143}},
+		"customer cancels, no rider yet": {Closing{Ending: EndCustomerCancel, GatewayPaise: gw},
+			Split{Commission: 3213, CommissionGST: 578, Restaurant: 15109, Tax: 1721, Gateway: gw, Platform: 3830, Refund: 5000}},
+		"customer cancels, rider assigned": {Closing{Ending: EndCustomerCancel, RiderAssigned: true, GatewayPaise: gw},
+			Split{Commission: 3213, CommissionGST: 578, Restaurant: 15109, Rider: 2000, Tax: 1721, Gateway: gw, Platform: 3830, Refund: 3000}},
+		"restaurant cancels, no rider yet": {Closing{Ending: EndRestaurantCancel, GatewayPaise: gw},
+			Split{Gateway: gw, Platform: -gw, Refund: 26143}},
+		"restaurant cancels, rider assigned": {Closing{Ending: EndRestaurantCancel, RiderAssigned: true, GatewayPaise: gw},
+			Split{Rider: 2000, Gateway: gw, Platform: -gw - 2000, Refund: 26143}},
+		"refused at the door": {Closing{Ending: EndRefused, RiderAssigned: true, GatewayPaise: gw},
+			Split{Commission: 3213, CommissionGST: 578, Restaurant: 15109, Rider: 3000, Tax: 578, Gateway: gw, Platform: -15109 - 3000 - 578 - gw, Refund: 26143}},
+	} {
+		got := Close(b, lines, c.in, s)
+		if got != c.want {
+			t.Fatalf("%s:\n got %+v\nwant %+v", name, got, c.want)
+		}
+		if sum := got.Restaurant + got.Rider + got.Tax + got.Creator + got.Gateway + got.Platform + got.Refund; sum != b.ToPay {
+			t.Fatalf("%s: parts %d != paid %d", name, sum, b.ToPay)
+		}
+	}
+}
+
+// Whatever the settings, the parts sum to what was paid and nobody but the platform can go negative.
+func TestCloseAlwaysBalances(t *testing.T) {
+	for _, cancelPay := range []int64{0, 2000, 9000} { // 9000 is more than any delivery fee
+		s := Defaults()
+		s.RiderCancelPaise = cancelPay
+		lines := []Line{{12345, 3, 1200, 1100}, {999, 7, 500, 0}}
+		for _, dist := range []int{0, 3000, 4200, 5000} {
+			for _, tip := range []int64{0, 1500} {
+				b, err := Quote(lines, dist, tip, s)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for e := EndDelivered; e <= EndRefused+1; e++ {
+					for _, assigned := range []bool{false, true} {
+						sp := Close(b, lines, Closing{Ending: e, RiderAssigned: assigned, WaitBonus: 1000, FromReel: true, GatewayPaise: b.ToPay * 2 / 100}, s)
+						if sum := sp.Restaurant + sp.Rider + sp.Tax + sp.Creator + sp.Gateway + sp.Platform + sp.Refund; sum != b.ToPay {
+							t.Fatalf("ending %d: parts %d != paid %d", e, sum, b.ToPay)
+						}
+						if sp.Restaurant < 0 || sp.Rider < 0 || sp.Tax < 0 || sp.Creator < 0 || sp.Refund < 0 || sp.Refund > b.ToPay {
+							t.Fatalf("ending %d: bad split %+v", e, sp)
+						}
+						if e != EndDelivered && sp.Creator != 0 {
+							t.Fatalf("ending %d pays a creator: %+v", e, sp)
+						}
+					}
+				}
+			}
+		}
+	}
+}

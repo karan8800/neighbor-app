@@ -37,6 +37,9 @@ type Settings struct {
 	CommissionGSTBps  int   // GST the restaurant pays on the commission
 	ReelShareNum      int   // the creator's share of the commission is Num/Den
 	ReelShareDen      int
+	RiderCancelPaise  int64 // what a rider gets when an order is cancelled after they were assigned
+	WaitBonusPaise    int64 // added to the rider's pay after a long wait at the restaurant
+	WaitBonusAfterMin int   // how long that wait is, in minutes
 }
 
 // Defaults are the values the owner fixed on 2026-12-18.
@@ -52,6 +55,9 @@ func Defaults() Settings {
 		CommissionGSTBps:  1800,
 		ReelShareNum:      4,
 		ReelShareDen:      17,
+		RiderCancelPaise:  2000,
+		WaitBonusPaise:    1000,
+		WaitBonusAfterMin: 10,
 	}
 }
 
@@ -76,18 +82,21 @@ type Bill struct {
 	ToPay       int64
 }
 
-// Split is where a paid Bill goes. Restaurant + Rider + Tax + Creator + Gateway + Platform == Bill.ToPay.
-// Commission and CommissionGST are shown on the restaurant's statement; they are already inside the
-// Restaurant, Tax, Creator and Platform amounts.
+// Split is where a paid Bill goes. Restaurant + Rider + Tax + Creator + Gateway + Platform + Refund == Bill.ToPay.
+// Commission and CommissionGST are shown on the restaurant's statement, RiderTip and RiderBonus on the rider's;
+// they are already inside the other amounts.
 type Split struct {
 	Commission    int64
 	CommissionGST int64
 	Restaurant    int64
 	Rider         int64
+	RiderTip      int64
+	RiderBonus    int64
 	Tax           int64
 	Creator       int64
 	Gateway       int64
 	Platform      int64
+	Refund        int64 // what goes back to the customer
 }
 
 // halfUp returns x*num/den rounded half up. x, num and den must not be negative and den must be positive.
@@ -161,8 +170,73 @@ func Settle(b Bill, lines []Line, fromReel bool, gatewayPaise int64, s Settings)
 	}
 	sp.Restaurant = b.ItemTotal - sp.Commission - sp.CommissionGST
 	sp.Rider = b.DeliveryFee + b.Tip
+	sp.RiderTip = b.Tip
 	sp.Tax = b.FoodTax + b.PlatformGST + sp.CommissionGST
 	sp.Gateway = gatewayPaise
 	sp.Platform = b.ToPay - sp.Restaurant - sp.Rider - sp.Tax - sp.Creator - sp.Gateway
+	return sp
+}
+
+// Ending is how an order finished, as far as money is concerned (design §7.2, §7.4).
+type Ending int
+
+const (
+	// EndDelivered: the food reached the door, or the customer could not be found. Everyone is paid.
+	EndDelivered Ending = iota
+	// EndRefundAll: it ended before the kitchen accepted (expired, rejected, missed, cancelled). Everything
+	// goes back and NeighborDoor bears the gateway fee.
+	EndRefundAll
+	// EndCustomerCancel: the customer cancelled after Accept. The food is paid for (commission applies); the
+	// delivery fee and tip go back, less the rider's cancel pay when a rider was already assigned.
+	EndCustomerCancel
+	// EndRestaurantCancel: the restaurant cancelled after Accept. Everything goes back; a rider who was
+	// already assigned still gets the cancel pay, from NeighborDoor.
+	EndRestaurantCancel
+	// EndRefused: the customer refused the bag at the door (seal broken). Everything goes back; the restaurant
+	// and the rider are paid until a review finds one of them at fault. The tip is refunded.
+	EndRefused
+)
+
+// Closing is what Close needs to know beyond the bill.
+type Closing struct {
+	Ending        Ending
+	RiderAssigned bool  // a rider held the order when it ended
+	WaitBonus     int64 // the wait bonus this rider earned, already decided (0 or Settings.WaitBonusPaise)
+	FromReel      bool
+	GatewayPaise  int64
+}
+
+// Close splits a paid bill for the way its order ended. The platform keeps the remainder, which is negative
+// whenever NeighborDoor bears a cost, so the parties and the refund always sum exactly to what was paid.
+func Close(b Bill, lines []Line, c Closing, s Settings) Split {
+	full := Settle(b, lines, c.FromReel && c.Ending == EndDelivered, c.GatewayPaise, s)
+	var cancelPay int64
+	if c.RiderAssigned {
+		cancelPay = s.RiderCancelPaise
+	}
+	sp := Split{Gateway: c.GatewayPaise}
+	switch c.Ending {
+	case EndDelivered:
+		sp = full
+		sp.RiderBonus = c.WaitBonus
+		sp.Rider += c.WaitBonus
+	case EndCustomerCancel:
+		sp.Commission, sp.CommissionGST = full.Commission, full.CommissionGST
+		sp.Restaurant, sp.Tax = full.Restaurant, full.Tax
+		sp.Rider = cancelPay
+		sp.Refund = b.DeliveryFee + b.Tip - min(cancelPay, b.DeliveryFee)
+	case EndRestaurantCancel:
+		sp.Rider = cancelPay
+		sp.Refund = b.ToPay
+	case EndRefused:
+		sp.Commission, sp.CommissionGST = full.Commission, full.CommissionGST
+		sp.Restaurant, sp.Tax = full.Restaurant, full.CommissionGST
+		sp.RiderBonus = c.WaitBonus
+		sp.Rider = b.DeliveryFee + c.WaitBonus
+		sp.Refund = b.ToPay
+	default: // EndRefundAll, and anything unknown gives the money back
+		sp.Refund = b.ToPay
+	}
+	sp.Platform = b.ToPay - sp.Restaurant - sp.Rider - sp.Tax - sp.Creator - sp.Gateway - sp.Refund
 	return sp
 }

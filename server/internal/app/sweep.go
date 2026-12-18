@@ -76,6 +76,7 @@ func (a *App) sweeper(ctx context.Context) {
 				slog.Warn("session purge failed", "err", err)
 			}
 			a.purgePushDevices(ctx)
+			a.purgeRiderTrack(ctx)
 			if _, err := a.db.ExecContext(ctx, `DELETE FROM posts WHERE id IN (SELECT id FROM posts WHERE expired_at < now() - $1::interval LIMIT 2000)`,
 				fmt.Sprintf("%d days", expiredKeepDays)); err != nil && ctx.Err() == nil {
 				slog.Warn("expired purge failed", "err", err)

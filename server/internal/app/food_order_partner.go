@@ -2,22 +2,28 @@ package app
 
 import (
 	"database/sql"
+	"math"
 	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/neighbor-app/server/internal/food/pricing"
 )
 
 // The restaurant's side of an order, and the timers that act when nobody does
 // (docs/designs/food-delivery-v1.md §8.1, §8.2).
 
-// partnerJSON is what the kitchen sees: what to cook and for whom by first name. Never the customer's phone,
-// address or the customer-side bill.
-func (o *foodOrderRow) partnerJSON(items []foodOrderItem, customerName string) map[string]any {
+// partnerJSON is what the kitchen sees: what to cook, for whom by first name, and who is coming for the bag.
+// Never the customer's phone or address, the customer-side bill, or either hand-over code.
+func (o *foodOrderRow) partnerJSON(items []foodOrderItem, customerName, deliveryStatus, riderName string) map[string]any {
 	j := map[string]any{
 		"id": o.PublicID, "ref": o.ref(), "status": o.Status, "customer": firstName(customerName), "note": o.Note,
 		"itemTotalPaise": o.Bill.ItemTotal, "cancelBy": o.CancelBy, "cancelReason": o.CancelReason,
 		"placedAt": nullTime(o.PlacedAt), "acceptBy": nullTime(o.AcceptBy), "acceptedAt": nullTime(o.AcceptedAt), "readyAt": nullTime(o.ReadyAt),
+		"pickedAt": nullTime(o.PickedAt), "delivery": nil,
+	}
+	if deliveryStatus != "" {
+		j["delivery"] = map[string]any{"status": deliveryStatus, "rider": firstName(riderName)}
 	}
 	if items != nil {
 		j["items"] = itemsJSON(items)
@@ -51,24 +57,26 @@ func (a *App) partnerOrders(w http.ResponseWriter, r *http.Request) error {
 		order = `o.id DESC`
 	}
 	ctx := r.Context()
-	rows, err := a.db.QueryContext(ctx, `SELECT `+foodOrderCols+`, u.name`+foodOrderFrom+` JOIN users u ON u.id = o.customer_id
+	rows, err := a.db.QueryContext(ctx, `SELECT `+foodOrderCols+`, u.name, COALESCE(t.status, ''), COALESCE(ru.name, '')`+foodOrderFrom+`
+		JOIN users u ON u.id = o.customer_id LEFT JOIN delivery_tasks t ON t.order_id = o.id LEFT JOIN users ru ON ru.id = t.rider_id
 		WHERE o.restaurant_id = $1 AND `+where+` ORDER BY `+order+` LIMIT 50`, rest.ID)
 	if err != nil {
 		return err
 	}
 	type listed struct {
-		o    *foodOrderRow
-		name string
+		o                     *foodOrderRow
+		name, delivery, rider string
 	}
 	var found []listed
 	for rows.Next() {
-		var name string
-		o, err := scanFoodOrder(rows, &name)
+		var f listed
+		o, err := scanFoodOrder(rows, &f.name, &f.delivery, &f.rider)
 		if err != nil {
 			rows.Close()
 			return err
 		}
-		found = append(found, listed{o, name})
+		f.o = o
+		found = append(found, f)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -80,16 +88,24 @@ func (a *App) partnerOrders(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		items = append(items, f.o.partnerJSON(lines, f.name))
+		items = append(items, f.o.partnerJSON(lines, f.name, f.delivery, f.rider))
 	}
 	return ok(w, map[string]any{"items": items})
 }
 
-// POST /v1/food/partner/restaurants/{id}/orders/{orderId} {action: accept|reject|ready|cancel, reason}
+// POST /v1/food/partner/restaurants/{id}/orders/{orderId} {action, reason, photoId, otp}
+//
+//	accept  start cooking; a rider is searched from this moment
+//	reject  before accepting, with a reason: full refund
+//	ready   packed and sealed: needs photoId, a photo of the sealed bag taken by this staff member
+//	pickup  hand the bag to the rider: needs otp, the 4-digit code the rider reads out
+//	cancel  after accepting, with a reason: full refund
 func (a *App) partnerOrderAction(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Action string `json:"action"`
-		Reason string `json:"reason"`
+		Action  string `json:"action"`
+		Reason  string `json:"reason"`
+		PhotoID string `json:"photoId"`
+		OTP     string `json:"otp"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
@@ -97,6 +113,9 @@ func (a *App) partnerOrderAction(w http.ResponseWriter, r *http.Request) error {
 	reason := clean(in.Reason, 200)
 	if (in.Action == "reject" || in.Action == "cancel") && len([]rune(reason)) < 3 {
 		return badRequest("Tell the customer why, in a few words.")
+	}
+	if in.Action == "ready" && !uploadIDRe.MatchString(in.PhotoID) {
+		return badRequest("Take a photo of the sealed bag first.")
 	}
 	me := currentUser(r)
 	if !a.rl.allow("forderact:"+me.PublicID, 60, 60) {
@@ -117,25 +136,81 @@ func (a *App) partnerOrderAction(w http.ResponseWriter, r *http.Request) error {
 	}
 	wrongStep := conflict("wrong_step", "This order has moved on. Pull down to refresh.")
 	var note pushNote
+	now := sql.NullTime{Time: time.Now(), Valid: true}
 	switch in.Action {
 	case "accept":
 		if o.Status != "placed" {
 			return wrongStep
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE food_orders SET status = 'accepted', accepted_at = now(), updated_at = now() WHERE id = $1`, o.ID); err != nil {
+		s, err := loadFoodSettings(ctx, tx, false)
+		if err != nil {
 			return err
 		}
-		o.Status, o.AcceptedAt = "accepted", sql.NullTime{Time: time.Now(), Valid: true}
+		// Promised time (design §8.3): cooking + the ride at the settings speed + 5 minutes.
+		ride := int(math.Ceil(float64(o.DistanceM) * 60 / (float64(s.RideSpeedKmph) * 1000)))
+		if err := tx.QueryRowContext(ctx, `UPDATE food_orders o SET status = 'accepted', accepted_at = now(), updated_at = now(),
+				promised_at = now() + make_interval(mins => r.prep_minutes + CASE WHEN r.busy_until > now() THEN r.busy_extra_min ELSE 0 END + $2 + 5)
+			FROM restaurants r WHERE o.id = $1 AND r.id = o.restaurant_id RETURNING o.promised_at`, o.ID, ride).Scan(&o.PromisedAt); err != nil {
+			return err
+		}
+		o.Status, o.AcceptedAt = "accepted", now
+		if err := a.startDeliveryTx(ctx, tx, o, s); err != nil {
+			return err
+		}
 		note = foodNote(o, "Order accepted", o.RestaurantName+" is cooking your order "+o.ref()+".")
 	case "ready":
 		if o.Status != "accepted" {
 			return wrongStep
 		}
+		if err := a.addOrderPhotoTx(ctx, tx, o, "seal", in.PhotoID, me.ID, ""); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE food_orders SET status = 'ready', ready_at = now(), updated_at = now() WHERE id = $1`, o.ID); err != nil {
 			return err
 		}
-		o.Status, o.ReadyAt = "ready", sql.NullTime{Time: time.Now(), Valid: true}
+		o.Status, o.ReadyAt = "ready", now
 		note = foodNote(o, "Your food is ready", "Order "+o.ref()+" is packed and sealed.")
+	case "pickup":
+		if o.Status != "ready" {
+			return wrongStep
+		}
+		t, err := loadDeliveryTask(ctx, tx, true, o.ID)
+		if err != nil {
+			return err
+		}
+		if t == nil || (t.Status != "assigned" && t.Status != "at_restaurant") {
+			return conflict("no_rider", "No rider has come for this order yet.")
+		}
+		if err := otpLockedErr(t.PickupLockedUntil); err != nil {
+			return err
+		}
+		if !otpEqual(in.OTP, t.PickupOTP) {
+			wrong, err := otpWrongTx(ctx, tx, t.ID, "pickup")
+			if err != nil {
+				return err
+			}
+			if err := tx.Commit(); err != nil {
+				return err
+			}
+			return wrong
+		}
+		// A rider who waited long at the counter earns the wait bonus, at the rate this order was priced with.
+		var bonus int64
+		if ps, err := o.pricingSettings(); err != nil {
+			return err
+		} else if t.AtRestaurantAt.Valid && ps.WaitBonusAfterMin > 0 &&
+			time.Since(t.AtRestaurantAt.Time) >= time.Duration(ps.WaitBonusAfterMin)*time.Minute {
+			bonus = ps.WaitBonusPaise
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE delivery_tasks SET status = 'picked_up', picked_at = now(), wait_bonus_paise = $2,
+			at_restaurant_at = COALESCE(at_restaurant_at, now()), pickup_tries = 0, updated_at = now() WHERE id = $1`, t.ID, bonus); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE food_orders SET status = 'picked_up', picked_at = now(), updated_at = now() WHERE id = $1`, o.ID); err != nil {
+			return err
+		}
+		o.Status, o.PickedAt = "picked_up", now
+		note = foodNote(o, "On the way", "Your rider has picked up order "+o.ref()+".")
 	case "reject":
 		if o.Status != "placed" {
 			return wrongStep
@@ -148,7 +223,7 @@ func (a *App) partnerOrderAction(w http.ResponseWriter, r *http.Request) error {
 		if o.Status != "accepted" && o.Status != "ready" {
 			return wrongStep
 		}
-		if err := a.closeFoodOrderTx(ctx, tx, o, "cancelled", "restaurant", reason, settleRefundAll, &me.ID); err != nil {
+		if err := a.closeFoodOrderTx(ctx, tx, o, "cancelled", "restaurant", reason, pricing.EndRestaurantCancel, &me.ID); err != nil {
 			return err
 		}
 		note = foodNote(o, "Order "+o.ref()+" cancelled", "The restaurant cancelled it. Your payment is being refunded in full.")
@@ -162,5 +237,6 @@ func (a *App) partnerOrderAction(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	a.kickFoodRefunds()
-	return ok(w, map[string]any{"order": o.partnerJSON(nil, "")})
+	a.foodChanged(ctx, o.ID)
+	return ok(w, map[string]any{"order": o.partnerJSON(nil, "", "", "")})
 }

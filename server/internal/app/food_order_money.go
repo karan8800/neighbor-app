@@ -7,7 +7,6 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -300,19 +299,16 @@ func ledgerTx(ctx context.Context, tx *sql.Tx, orderID int64, party, kind string
 	return err
 }
 
-type settleOutcome int
-
+// The endings of an order, as the pricing package names them. The first two are the ones plan 2 knew.
 const (
-	// settleRefundAll: the customer gets everything back. NeighborDoor bears the gateway fee.
-	settleRefundAll settleOutcome = iota
-	// settleCustomerCancel: the customer cancelled after Accept. Delivery fee and tip go back; the restaurant
-	// is paid for the food it started (commission applies); tax and the platform fee stay.
-	settleCustomerCancel
+	settleRefundAll      = pricing.EndRefundAll
+	settleCustomerCancel = pricing.EndCustomerCancel
 )
 
 // settleFoodOrderTx writes the final money rows of a closed order: who gets what, and what goes back to the
-// customer. It runs once per order (settled_at) and does nothing for an order that was never paid.
-func (a *App) settleFoodOrderTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow, outcome settleOutcome, actor *int64) error {
+// customer. It runs once per order (settled_at) and does nothing for an order that was never paid. The split
+// itself is pricing.Close; this function only turns it into ledger rows and a refund.
+func (a *App) settleFoodOrderTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow, ending pricing.Ending, actor *int64) error {
 	if o.SettledAt.Valid {
 		return nil
 	}
@@ -323,66 +319,80 @@ func (a *App) settleFoodOrderTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow
 	if p == nil || p.Status != "captured" {
 		return nil // nothing was paid; if money arrives later, finishFoodPayment refunds it
 	}
-	paid := p.AmountPaise
-	var refund int64
-	reason := o.Status
-	switch outcome {
-	case settleRefundAll:
-		refund = paid
-		if err := ledgerTx(ctx, tx, o.ID, "gateway", "fee", p.GatewayPaise, nil, actor, ""); err != nil {
-			return err
-		}
-		if err := ledgerTx(ctx, tx, o.ID, "platform", "gateway_cost", -p.GatewayPaise, nil, actor, ""); err != nil {
-			return err
-		}
-	case settleCustomerCancel:
-		var settings pricing.Settings
-		if err := json.Unmarshal(o.Settings, &settings); err != nil {
-			return fmt.Errorf("order %s: settings snapshot: %w", o.PublicID, err)
-		}
-		items, err := loadFoodOrderItems(ctx, tx, o.ID)
-		if err != nil {
-			return err
-		}
-		lines := make([]pricing.Line, len(items))
-		for i, x := range items {
-			lines[i] = pricing.Line{UnitPaise: x.UnitPaise, Qty: x.Qty, GSTBps: x.GSTBps, CommissionBps: x.CommissionBps}
-		}
-		sp := pricing.Settle(o.Bill, lines, false, p.GatewayPaise, settings)
-		refund = sp.Rider // the delivery fee and the tip: no rider is paid in this plan
-		reason = "customer_cancel"
-		for _, row := range []struct {
-			party, kind string
-			amount      int64
-			ref         any
-		}{
-			{"restaurant", "food", sp.Restaurant, o.RestaurantID},
-			{"tax", "gst", sp.Tax, nil},
-			{"gateway", "fee", sp.Gateway, nil},
-			{"platform", "earning", sp.Platform, nil},
-		} {
-			if err := ledgerTx(ctx, tx, o.ID, row.party, row.kind, row.amount, row.ref, actor, ""); err != nil {
-				return err
-			}
-		}
-	default:
-		return fmt.Errorf("unknown settle outcome %d", outcome)
+	settings, err := o.pricingSettings()
+	if err != nil {
+		return err
 	}
-	if refund > 0 {
+	items, err := loadFoodOrderItems(ctx, tx, o.ID)
+	if err != nil {
+		return err
+	}
+	lines := make([]pricing.Line, len(items))
+	for i, x := range items {
+		lines[i] = pricing.Line{UnitPaise: x.UnitPaise, Qty: x.Qty, GSTBps: x.GSTBps, CommissionBps: x.CommissionBps}
+	}
+	closing := pricing.Closing{Ending: ending, GatewayPaise: p.GatewayPaise}
+	var rider any
+	t, err := loadDeliveryTask(ctx, tx, false, o.ID)
+	if err != nil {
+		return err
+	}
+	if t != nil && t.RiderID.Valid { // a rider holds the order as it ends
+		closing.RiderAssigned, closing.WaitBonus, rider = true, t.WaitBonusPaise, t.RiderID.Int64
+	}
+	sp := pricing.Close(o.Bill, lines, closing, settings)
+	if sp.Rider != 0 && rider == nil {
+		return fmt.Errorf("order %s: rider pay without a rider", o.PublicID)
+	}
+	type row struct {
+		party, kind string
+		amount      int64
+		ref         any
+	}
+	riderKind := "delivery_fee"
+	rows := []row{
+		{"restaurant", "food", sp.Restaurant, o.RestaurantID},
+		{"rider", "tip", sp.RiderTip, rider},
+		{"rider", "wait_bonus", sp.RiderBonus, rider},
+		{"tax", "gst", sp.Tax, nil},
+		{"creator", "reel_share", sp.Creator, nil},
+		{"gateway", "fee", sp.Gateway, nil},
+	}
+	reason := o.Status
+	switch ending {
+	case pricing.EndRefundAll, pricing.EndRestaurantCancel:
+		// NeighborDoor earns nothing here: its rows are the costs it bears, each under its own name.
+		riderKind = "cancel_pay"
+		rows = append(rows, row{"platform", "gateway_cost", -sp.Gateway, nil}, row{"platform", "rider_cost", -sp.Rider, nil})
+	case pricing.EndCustomerCancel:
+		riderKind, reason = "cancel_pay", "customer_cancel"
+		rows = append(rows, row{"platform", "earning", sp.Platform, nil})
+	case pricing.EndRefused:
+		rows = append(rows, row{"platform", "refused_cost", sp.Platform, nil})
+	default:
+		rows = append(rows, row{"platform", "earning", sp.Platform, nil})
+	}
+	rows = append(rows, row{"rider", riderKind, sp.Rider - sp.RiderTip - sp.RiderBonus, rider})
+	for _, x := range rows {
+		if err := ledgerTx(ctx, tx, o.ID, x.party, x.kind, x.amount, x.ref, actor, ""); err != nil {
+			return err
+		}
+	}
+	if sp.Refund > 0 {
 		refundID := newPublicID('f')
 		if _, err := tx.ExecContext(ctx, `INSERT INTO food_refunds (public_id, order_id, payment_id, amount_paise, reason, decided_by)
-			VALUES ($1, $2, $3, $4, $5, $6)`, refundID, o.ID, p.ID, refund, reason, actor); err != nil {
+			VALUES ($1, $2, $3, $4, $5, $6)`, refundID, o.ID, p.ID, sp.Refund, reason, actor); err != nil {
 			return err
 		}
-		if err := ledgerTx(ctx, tx, o.ID, "customer", "refund", refund, o.CustomerID, actor, refundID); err != nil {
+		if err := ledgerTx(ctx, tx, o.ID, "customer", "refund", sp.Refund, o.CustomerID, actor, refundID); err != nil {
 			return err
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE food_orders SET refunded_paise = refunded_paise + $2, settled_at = now(), updated_at = now() WHERE id = $1`,
-		o.ID, refund); err != nil {
+		o.ID, sp.Refund); err != nil {
 		return err
 	}
-	o.RefundedPaise += refund
+	o.RefundedPaise += sp.Refund
 	o.SettledAt = sql.NullTime{Time: time.Now(), Valid: true}
 	// The books must balance before this transaction may commit.
 	var sum int64
