@@ -47,11 +47,11 @@ No provider credentials, GitHub account, app login or paid distribution service 
 | POST | `/auth/otp` | `{phone}` | 10-digit Indian mobile. 30 s between codes, 5 per hour. In DEV_MODE the response has `devCode`. With `PHONE_SIGNUP=false`, only numbers of accounts that already have a PIN (and the owner/configured admins) get a code; any other number gets 403 `phone_signup_closed` "New accounts are made with Google. Tap Continue with Google to sign up." and no code is created. `/auth/verify` checks the same rule. |
 | POST | `/auth/verify` | `{phone, code}` | 5 wrong tries lock the code. Returns `{token, newUser}` and sets the cookie. |
 | GET | `/auth/config` | | `{googleClientId, phone, phoneSignup, shopHome, orderDeliveryFee}`: which logins the screen offers, whether the bazaar is the home page, and the flat delivery fee in rupees. `phoneSignup: false` = phone login is only for existing accounts; the login screens then say "Phone login is for existing accounts. New here? Sign up with Google above." |
-| POST | `/auth/google` | `{credential, link}` | Google ID token from the Google button. Logs in or signs up; with `link: true` (logged in) adds Google to this account (409 `google_taken`). Every login logs out the account's other devices (they get 401 `signed_out_elsewhere`). |
+| POST | `/auth/google` | `{credential, link}` | Google ID token from the Google button. Logs in or signs up; with `link: true` (logged in) adds Google to this account (409 `google_taken`; 409 `google_linked` when the account already uses a different Google account). Every login logs out the account's other devices (they get 401 `signed_out_elsewhere`). |
 | POST | `/auth/pin` | `{ticket, pin}` | Step 2 of every login. `/auth/verify` and `/auth/google` return `{step: "pin" or "set_pin", ticket, canEmail, email}`; this creates or checks the PIN and returns `{token, newUser}`. Wrong: 400 `pin_wrong`; 5 wrong: 429 `pin_locked`. |
 | POST | `/auth/pin/forgot` | `{ticket}` | Emails a 6-digit code to the account. |
 | POST | `/auth/pin/forgot/verify` | `{ticket, code}` | Right code → `{step: "set_pin"}`; then `/auth/pin` with the new PIN. |
-| PUT | `/me/pin` | `{current, pin}` | Change the PIN while logged in. |
+| PUT | `/me/pin` | `{current, pin}` | Change the PIN while logged in. Wrong `current`: 400 `pin_wrong`; 5 wrong: 429 `pin_locked` for 15 minutes (the same lock as login). |
 | POST | `/auth/logout` | | Deletes the session. |
 
 ## Me

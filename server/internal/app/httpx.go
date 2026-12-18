@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -50,6 +51,10 @@ func h(fn handlerFunc) http.HandlerFunc {
 			return
 		}
 		slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err, "rid", requestID(r))
+		if errors.Is(r.Context().Err(), context.DeadlineExceeded) {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": map[string]string{"code": "timeout", "message": "That took too long. Please try again."}})
+			return
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]string{"code": "internal", "message": "Something went wrong on our side. Please try again."}})
 	}
 }
