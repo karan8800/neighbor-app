@@ -14,11 +14,13 @@ often stopped. Start it, then:
 
 ```bash
 docker start nd-testdb 2>/dev/null || docker run -d --name nd-testdb -e POSTGRES_PASSWORD=test \
-  -e POSTGRES_DB=neighbor_test -p 127.0.0.1:55432:5432 postgis/postgis:16-3.4
+  -e POSTGRES_DB=neighbor_test -p 127.0.0.1:15432:5432 postgis/postgis:16-3.4
 docker network create nd-net 2>/dev/null; docker network connect nd-net nd-testdb 2>/dev/null
 ```
 
 Pitfalls seen before:
+- The host port is **15432**. Windows on Karan's PC refuses 55432 ("access permissions": it is inside a
+  reserved port range), so do not go back to it.
 - Wait for `PostgreSQL init process complete` in `docker logs nd-testdb` on a new container, and do **not** run
   `CREATE EXTENSION postgis` yourself: the image does it, and racing it crashes the init.
 - Use `127.0.0.1`, not `localhost` (localhost resolves to IPv6 `::1` and the port is IPv4 only).
@@ -26,7 +28,7 @@ Pitfalls seen before:
 ## 2. Quick run on Windows (no race detector)
 
 ```bash
-cd server && TEST_DATABASE_URL="postgres://postgres:test@127.0.0.1:55432/neighbor_test?sslmode=disable" \
+cd server && TEST_DATABASE_URL="postgres://postgres:test@127.0.0.1:15432/neighbor_test?sslmode=disable" \
   go test -mod=readonly -count=1 -run 'TestName' -v ./internal/app/
 ```
 

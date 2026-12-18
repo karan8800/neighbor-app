@@ -16,6 +16,17 @@ for this repo. Keep it short and current: when a decision changes, edit the line
 
 ## Decisions (newest first)
 
+- **2026-12-19 — Food v1 (Karan approved the design; `docs/designs/food-delivery-v1.md`).** NeighborDoor becomes a
+  food delivery app; the other sections are switched off with the new service switches, never deleted. v1 is
+  restaurants only (home kitchens later), launch area Noida Sector 62. Money: customer pays a ₹11 platform fee
+  + 18% GST; restaurant commission at most 17% (per restaurant, optional per dish); rider fee ₹30 up to 3 km
+  then ₹8 per started km, no delivery past 5 km; tips go to the rider; a reel creator's share (4 of 17) comes
+  out of NeighborDoor's commission. No cash on delivery, no coupons or offers; Refer & Earn stays. Exactly one
+  Owner (Karan). Three Android apps from one Flutter codebase (customer, partner, rider) plus the web admin
+  panel. Roadmap: `docs/superpowers/plans/2026-12-19-food-v1-roadmap.md` (plans 0–9). Built so far: plan 1,
+  foundation (0029: switches, settings, restaurants, menu, browse, quote; `feat/food-foundation`).
+  Working style from the same day: build without check-in questions, stop only for a main decision; never
+  merge to `main` or touch production settings without Karan.
 - **2026-11-12 — Phase 2 answers (Karan chose all four recommended options).** (1) NeighborDoor staff form the
   stores ("SP1") by hand; each customer is served by their nearest active store and sees only its stock. (2) The
   master catalogue sets one fixed customer price per product, plus the shop's share (NeighborDoor keeps the rest).

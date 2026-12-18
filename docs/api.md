@@ -380,6 +380,46 @@ job back to the others; with a picked job the suspend is refused with 409 `has_j
 | GET | `/admin/ledger/{G-1001\|CPT-1001}` | `view_finance`. `{party, code, name, balance, items}`; 404 `no_party`. |
 | POST | `/admin/ledger/{code}` | `manage_finance`. `{direction: paid_to\|received_from, amount, note (the payment reference), reason}` adds a `settlement` row (append-only), audited in the same transaction. |
 
+## Food v1 (foundation; server only so far)
+
+Design: [designs/food-delivery-v1.md](designs/food-delivery-v1.md). All food money is integer **paise**; rates are basis points (1700 = 17%). Every path below is under `/v1` and needs a login.
+
+Customer paths answer 503 `service_off` while the `food` switch is off. `GET /auth/config` lists the switches as `services` (`{"food": false, "bike": true, …}`).
+
+| Method | Path | Body / response |
+|---|---|---|
+| GET | `/food/home?lat=&lng=` | `{served, area, ordersPaused, restaurants: [{id, name, kind, address, isOpen, prepMinutes, minOrderPaise, rating, ratingCount, distanceM}]}`: live restaurants that can deliver to this point, open ones first, then nearest. `served: false` outside every delivery area |
+| GET | `/food/restaurants/{id}` | `{restaurant, categories: [{id, name, items: [{id, name, description, pricePaise, isVeg, portion, photos, available, tags}]}]}`. 404 unless the restaurant is live |
+| GET | `/food/items/{id}` | `{item, restaurant}` |
+| POST | `/food/quote` | `{restaurantId, lat, lng, tipPaise, lines: [{itemId, qty}]}` → `{bill: {itemTotal, deliveryFee, foodTax, platformFee, platformGst, tip, toPay}, lines: [{itemId, name, portion, isVeg, unitPaise, qty, totalPaise}], distanceM, belowMinimumBy}`. Prices always come from the menu; a cart cannot carry its own. Up to 50 different dishes, quantity 1–50 each, tip ₹0–₹1,000. Errors: 409 `not_served`, `too_far`, `restaurant_closed`, `item_unavailable`; 503 `orders_paused`; 404 when the restaurant is not live |
+
+The restaurant's own team (works while `food` is off; 404 for anyone not on the team):
+
+| Method | Path | Body / response |
+|---|---|---|
+| GET | `/food/partner/restaurants/{id}/menu` | `{restaurant, categories}` with `gstBps` and `commissionBps` on each dish, empty categories included |
+| POST | `/food/partner/restaurants/{id}/categories` | `{name}`; at most 40 (409 `too_many`) |
+| POST | `/food/partner/restaurants/{id}/items` | `{categoryId, name, pricePaise, isVeg, portion, description?, photos?, tags?}`. `portion` is required ("250 g · serves 1"); price ₹1–₹50,000; up to 6 photos (the caller's own uploads) and 12 tags; at most 500 dishes |
+| PATCH | `/food/partner/restaurants/{id}/items/{itemId}` | any of the fields above; the rest stay |
+| PUT | `/food/partner/restaurants/{id}/items/{itemId}/available` | `{available}` |
+| DELETE | `/food/partner/restaurants/{id}/items/{itemId}` | archives the dish |
+| PUT | `/food/partner/restaurants/{id}/open` | `{open}`; 409 `not_live` when opening a restaurant that is not live |
+
+Staff (admin panel unlocked; every change needs a `reason` and is audited). Only the `food` switch can be changed for now (409 `not_ready` for the others, which the server does not enforce yet). A restaurant goes live only when its latest inspection passed. A dish's tax rate starts at `defaultFoodGstBps`; the restaurant cannot change it:
+
+| Method | Path | Body / response |
+|---|---|---|
+| GET | `/admin/services` | `{services: {key: enabled}}` (`manage_settings`) |
+| PUT | `/admin/services/{key}` | `{enabled, reason}` (`manage_settings`) |
+| GET / PUT | `/admin/food/settings` | `{platformFeePaise, platformGstBps, baseDeliveryPaise, baseDistanceM, perKmPaise, maxDistanceM, commissionCapBps, commissionGstBps, reelShareNum, reelShareDen, defaultFoodGstBps, ordersPaused}`; PUT changes only the fields sent, plus `reason`. `commissionCapBps` can never exceed 1700 (`manage_settings`) |
+| POST | `/admin/food/areas` | `{name, lat, lng, radiusM, reason}`: a circular delivery area, 200 m–20 km (`manage_settings`) |
+| GET | `/admin/food/restaurants?status=&after=` | `{items, next}`, newest first, 50 a page; pass `next` as `after` (`manage_restaurants`) |
+| POST | `/admin/food/restaurants` | `{name, address, lat, lng, commissionBps, ownerPhone, fssaiNo?, gstin?, minOrderPaise?, prepMinutes?}`; the owner must already have an account; starts as `draft` |
+| PATCH | `/admin/food/restaurants/{id}` | any of those fields except `ownerPhone`, plus `reason` |
+| POST | `/admin/food/restaurants/{id}/inspection` | `{passed, checklist?, note?}`; a passed inspection moves `draft` → `inspected` |
+| POST | `/admin/food/restaurants/{id}/status` | `{to, reason}`: inspected → live/closed; live → paused/suspended/closed; paused → live/suspended/closed; suspended → live/closed; draft → closed. 409 `not_inspected`, `wrong_step` |
+| PATCH | `/admin/food/restaurants/{id}/items/{itemId}/commission` | `{commissionBps or null, reason}`: a dish's own rate; `null` goes back to the restaurant's rate |
+
 ## Payment lifecycle
 
 Cash, UPI and Razorpay payments on bike rides record payment but leave the ride `accepted`.
