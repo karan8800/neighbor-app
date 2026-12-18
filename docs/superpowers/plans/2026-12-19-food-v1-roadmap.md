@@ -1,0 +1,23 @@
+# NeighborDoor Food v1: roadmap of plans
+
+Spec: [`docs/designs/food-delivery-v1.md`](../../designs/food-delivery-v1.md) (approved by the owner on 2026-12-19).
+
+The spec covers several subsystems, so it is built as a series of plans. Each plan ends with working, tested
+software behind the `food` service switch (off in production until the closed beta) and gets its own PR.
+A plan is written in detail only when the one before it is merged, so it can use the real names and files.
+
+| # | Plan | Delivers | Depends on |
+|---|---|---|---|
+| 0 | Safety first | Docker test setup on the owner's PC; phase 1 security and phase 2 reliability fixes from the 2026-12-03 review (DEV_MODE OTP, PIN oracle, DB timeouts, idempotent POSTs, loadtest guard) | – |
+| **1** | **Foundation** ([plan](2026-12-19-food-v1-plan-1-foundation.md)) | Pricing engine, service switches, food settings, restaurants and menu, customer browse + price quote | – |
+| 2 | Ordering and money | Addresses, server cart, orders state machine, Razorpay payment and refunds, ledger, every row of spec 7.4 | 1 |
+| 3 | Dispatch | Rider offers, pickup/delivery OTPs, seal photo, tracking, sweep timers, road distance | 2 |
+| 4 | Admin panel | RBAC levels, TOTP, approvals, audit before/after; Restaurants, Riders, Orders, Refunds modules | 1 (parallel with 2–3) |
+| 5 | Flutter base + customer app | Three flavors, shared design system, customer app to the Penpot design | 2, 3 |
+| 6 | Partner app and rider app | Restaurant and rider apps to their Penpot wiring | 3, 5 |
+| 7 | Trust | Ratings, reviews, complaints, flags, strikes, appeals | 2 |
+| 8 | Reels, sharing, Refer & Earn | Media storage, reels, creator commission, share links + App Links, credits | 5, 7 |
+| 9 | Payouts and launch | Payout runs, reports, load test, independent break-it review, closed beta | all |
+
+Plans 0 and 1 do not touch each other's files and can run in either order; plan 0 must be merged before the
+closed beta.
