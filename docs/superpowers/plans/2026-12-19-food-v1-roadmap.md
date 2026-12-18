@@ -10,7 +10,7 @@ A plan is written in detail only when the one before it is merged, so it can use
 |---|---|---|---|
 | 0 | Safety first | Docker test setup on the owner's PC; phase 1 security and phase 2 reliability fixes from the 2026-12-03 review (DEV_MODE OTP, PIN oracle, DB timeouts, idempotent POSTs, loadtest guard) | – |
 | **1** | **Foundation** ([plan](2026-12-19-food-v1-plan-1-foundation.md)) | Pricing engine, service switches, food settings, restaurants and menu, customer browse + price quote | – |
-| 2 | Ordering and money | Addresses, server cart, orders state machine, Razorpay payment and refunds, ledger, every row of spec 7.4 | 1 |
+| **2** | **Ordering and money** ([plan](2026-12-19-food-v1-plan-2-ordering.md)) | Addresses, server cart, orders state machine, Razorpay payment and refunds, ledger, every row of spec 7.4 | 1 |
 | 3 | Dispatch | Rider offers, pickup/delivery OTPs, seal photo, tracking, sweep timers, road distance | 2 |
 | 4 | Admin panel | RBAC levels, TOTP, approvals, audit before/after; Restaurants, Riders, Orders, Refunds modules | 1 (parallel with 2–3) |
 | 5 | Flutter base + customer app | Three flavors, shared design system, customer app to the Penpot design | 2, 3 |

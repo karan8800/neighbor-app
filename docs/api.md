@@ -393,6 +393,21 @@ Customer paths answer 503 `service_off` while the `food` switch is off. `GET /au
 | GET | `/food/items/{id}` | `{item, restaurant}` |
 | POST | `/food/quote` | `{restaurantId, lat, lng, tipPaise, lines: [{itemId, qty}]}` → `{bill: {itemTotal, deliveryFee, foodTax, platformFee, platformGst, tip, toPay}, lines: [{itemId, name, portion, isVeg, unitPaise, qty, totalPaise}], distanceM, belowMinimumBy}`. Prices always come from the menu; a cart cannot carry its own. Up to 50 different dishes, quantity 1–50 each, tip ₹0–₹1,000. Errors: 409 `not_served`, `too_far`, `restaurant_closed`, `item_unavailable`; 503 `orders_paused`; 404 when the restaurant is not live |
 
+Ordering (plan 2). Amounts are always the server's; there is no cash on delivery.
+
+| Method | Path | Body / response |
+|---|---|---|
+| GET | `/food/addresses` | `{items: [{id, label, flat, landmark, area, lat, lng}]}` |
+| POST | `/food/addresses` | `{label?: home/work/other, flat, landmark?, area, lat, lng}` → the address plus `served`. At most 10 (409 `too_many`) |
+| DELETE | `/food/addresses/{id}` | hides the address; orders keep their own copy |
+| POST | `/food/orders` | `{restaurantId, addressId, tipPaise?, note?, lines: [{itemId, qty}], idempotencyKey}` (key: 8–64 of `A-Za-z0-9_-`, one per checkout attempt) → `{order, checkout: {keyId, rzpOrderId, amountPaise, currency}}`. The order starts as `pending_payment`; the same key returns the same order. Errors: the quote's errors, 404 `address_gone`, 409 `below_minimum`, 409 `order_closed` (the key belongs to an order that has ended: start again with a new key), 503 `pay_off` (Razorpay keys or webhook secret missing) |
+| POST | `/food/orders/{id}/pay` | `{paymentId, signature}` from the Razorpay checkout → `{order}` (`placed`). 409 `checkout_gone` when the order can no longer be made and nothing was charged; if money was already captured for such an order it is refunded in full and the order comes back `cancelled`. Works while `food` is off |
+| GET | `/food/orders?after=` | `{items, next}`: the customer's orders, newest first, 20 a page |
+| GET | `/food/orders/{id}` | `{order: {id, ref, status, restaurant, address, distanceM, note, bill, items, refundedPaise, refundNote?, cancelBy, cancelReason, canCancel, payBy?, createdAt, placedAt, acceptedAt, readyAt, closedAt}}`, plus `checkout` while `pending_payment` (not while `food` is off). Works while `food` is off |
+| POST | `/food/orders/{id}/cancel` | `{reason?}` → `{order}`. Allowed until pickup. Before the restaurant accepts: full refund. After: delivery fee and tip only. 409 `wrong_step` otherwise. Works while `food` is off |
+
+Order states: `pending_payment → placed → accepted → ready` (delivery states arrive with plan 3); final: `expired` (not paid in `payMinutes`), `rejected`, `missed` (no answer in `acceptMinutes`), `cancelled`.
+
 The restaurant's own team (works while `food` is off; 404 for anyone not on the team):
 
 | Method | Path | Body / response |
@@ -404,6 +419,8 @@ The restaurant's own team (works while `food` is off; 404 for anyone not on the 
 | PUT | `/food/partner/restaurants/{id}/items/{itemId}/available` | `{available}` |
 | DELETE | `/food/partner/restaurants/{id}/items/{itemId}` | archives the dish |
 | PUT | `/food/partner/restaurants/{id}/open` | `{open}`; 409 `not_live` when opening a restaurant that is not live |
+| GET | `/food/partner/restaurants/{id}/orders?tab=new|active|done` | `{items: [{id, ref, status, customer (first name only), note, itemTotalPaise, items, placedAt, acceptBy, acceptedAt, readyAt, cancelBy, cancelReason}]}`. Unpaid orders are never listed |
+| POST | `/food/partner/restaurants/{id}/orders/{orderId}` | `{action: accept | reject | ready | cancel, reason}`. `reject` (from `placed`) and `cancel` (from `accepted`/`ready`) need a reason and refund the customer in full. 409 `wrong_step` |
 
 Staff (admin panel unlocked; every change needs a `reason` and is audited). Only the `food` switch can be changed for now (409 `not_ready` for the others, which the server does not enforce yet). A restaurant goes live only when its latest inspection passed. A dish's tax rate starts at `defaultFoodGstBps`; the restaurant cannot change it:
 
@@ -411,7 +428,7 @@ Staff (admin panel unlocked; every change needs a `reason` and is audited). Only
 |---|---|---|
 | GET | `/admin/services` | `{services: {key: enabled}}` (`manage_settings`) |
 | PUT | `/admin/services/{key}` | `{enabled, reason}` (`manage_settings`) |
-| GET / PUT | `/admin/food/settings` | `{platformFeePaise, platformGstBps, baseDeliveryPaise, baseDistanceM, perKmPaise, maxDistanceM, commissionCapBps, commissionGstBps, reelShareNum, reelShareDen, defaultFoodGstBps, ordersPaused}`; PUT changes only the fields sent, plus `reason`. `commissionCapBps` can never exceed 1700 (`manage_settings`) |
+| GET / PUT | `/admin/food/settings` | `{platformFeePaise, platformGstBps, baseDeliveryPaise, baseDistanceM, perKmPaise, maxDistanceM, commissionCapBps, commissionGstBps, reelShareNum, reelShareDen, defaultFoodGstBps, ordersPaused, payMinutes, acceptMinutes}`; PUT changes only the fields sent, plus `reason`. `commissionCapBps` can never exceed 1700 (`manage_settings`) |
 | POST | `/admin/food/areas` | `{name, lat, lng, radiusM, reason}`: a circular delivery area, 200 m–20 km (`manage_settings`) |
 | GET | `/admin/food/restaurants?status=&after=` | `{items, next}`, newest first, 50 a page; pass `next` as `after` (`manage_restaurants`) |
 | POST | `/admin/food/restaurants` | `{name, address, lat, lng, commissionBps, ownerPhone, fssaiNo?, gstin?, minOrderPaise?, prepMinutes?}`; the owner must already have an account; starts as `draft` |
