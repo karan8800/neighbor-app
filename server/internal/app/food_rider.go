@@ -111,8 +111,14 @@ func (a *App) riderTaskJSON(ctx context.Context, q rowQueryer, o *foodOrderRow, 
 	}
 	j["restaurant"].(map[string]any)["phone"] = restPhone
 	j["note"] = o.Note
-	j["drop"] = map[string]any{"flat": o.DropFlat, "landmark": o.DropLandmark, "area": o.DropArea, "lat": o.DropLat, "lng": o.DropLng}
-	j["customer"] = map[string]any{"name": firstName(customerName), "phone": customerPhone}
+	// Until the food is in the rider's hands they need only the area: the flat and the customer's phone come
+	// with the pickup, so accepting an order and dropping it reveals nothing.
+	drop := map[string]any{"area": o.DropArea, "lat": o.DropLat, "lng": o.DropLng}
+	customer := map[string]any{"name": firstName(customerName)}
+	if t.Status == "picked_up" || t.Status == "at_door" {
+		drop["flat"], drop["landmark"], customer["phone"] = o.DropFlat, o.DropLandmark, customerPhone
+	}
+	j["drop"], j["customer"] = drop, customer
 	if seal.Valid {
 		j["sealPhoto"] = seal.String
 	}
@@ -340,9 +346,6 @@ func (a *App) riderSetLoc(w http.ResponseWriter, r *http.Request) error {
 	if !okLatLng(in.Lat, in.Lng) || (in.Lat == 0 && in.Lng == 0) || (in.Battery != nil && (*in.Battery < 0 || *in.Battery > 100)) {
 		return badRequest("That location doesn't look right.")
 	}
-	if me.Paused {
-		return errf(http.StatusForbidden, "paused", "Your account is paused.")
-	}
 	if !a.rl.allow("rider-loc:"+me.PublicID, 10, 30) {
 		return errRate
 	}
@@ -351,7 +354,9 @@ func (a *App) riderSetLoc(w http.ResponseWriter, r *http.Request) error {
 		battery = *in.Battery
 	}
 	res, err := a.db.ExecContext(ctx, `UPDATE captains SET loc = ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography, loc_at = now(),
-		battery_pct = COALESCE($4, battery_pct) WHERE user_id = $1 AND status = 'approved' AND online`, me.ID, in.Lng, in.Lat, battery)
+		battery_pct = COALESCE($4, battery_pct) WHERE user_id = $1 AND ((status = 'approved' AND online AND NOT $5)
+			OR EXISTS (SELECT 1 FROM delivery_tasks t WHERE t.rider_id = $1 AND t.status IN ('picked_up', 'at_door')))`,
+		me.ID, in.Lng, in.Lat, battery, me.Paused) // a paused rider still carrying food keeps sending, so it can be handed over and tracked
 	if err != nil {
 		return err
 	}
@@ -498,6 +503,11 @@ func (a *App) riderOfferAction(w http.ResponseWriter, r *http.Request) error {
 	if !rider.Online {
 		return conflict("offline", "Go online to take deliveries.")
 	}
+	if ref, err := activeJobOrder(ctx, tx, me.ID); err != nil {
+		return err
+	} else if ref != "" {
+		return conflict("has_task", "Finish delivery "+ref+" first.")
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE delivery_offers SET result = 'accepted', answered_at = now() WHERE id = $1`, offerID); err != nil {
 		return err
 	}
@@ -571,10 +581,20 @@ func otpWrongTx(ctx context.Context, tx *sql.Tx, taskID int64, which string) (er
 	return conflict("otp_locked", "Too many wrong codes. Wait 2 minutes and try again, or use Help."), nil
 }
 
-// addOrderPhotoTx attaches a photo the user uploaded themself to an order as evidence.
+// addOrderPhotoTx attaches a photo to an order as evidence. The photo must be the user's own upload, taken for
+// this order (uploaded after the kitchen accepted it) and not used for anything else: an old picture of some
+// other sealed bag proves nothing. The unique index on order_photos.upload_id is the final guard.
 func (a *App) addOrderPhotoTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow, kind, uploadID string, by int64, note string) error {
-	if err := a.ownPhotos(ctx, by, []string{uploadID}); err != nil {
+	if !uploadIDRe.MatchString(uploadID) {
+		return badRequest("Take the photo again.")
+	}
+	var fresh bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM uploads WHERE id = $1 AND user_id = $2 AND mime LIKE 'image/%' AND NOT used
+		AND created_at >= $3)`, uploadID, by, o.AcceptedAt.Time).Scan(&fresh); err != nil {
 		return err
+	}
+	if !fresh || !o.AcceptedAt.Valid {
+		return badRequest("Take a new photo of this order's bag.")
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO order_photos (order_id, kind, upload_id, by_id, note) VALUES ($1, $2, $3, $4, $5)`,
 		o.ID, kind, uploadID, by, note); err != nil {
@@ -667,7 +687,7 @@ func (a *App) riderTaskAction(w http.ResponseWriter, r *http.Request) error {
 		}
 		push(staff, foodNote(o, "Rider is here for "+o.ref(), "Hand over the sealed bag and enter the rider's code."))
 	case "seal_problem":
-		if (t.Status != "assigned" && t.Status != "at_restaurant") || o.Status != "ready" {
+		if t.Status != "at_restaurant" || o.Status != "ready" {
 			return errTaskMovedOn
 		}
 		if err := a.addOrderPhotoTx(ctx, tx, o, "seal_problem", in.PhotoID, me.ID, note); err != nil {
@@ -705,7 +725,10 @@ func (a *App) riderTaskAction(w http.ResponseWriter, r *http.Request) error {
 		if t.Status != "at_door" {
 			return errTaskMovedOn
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE delivery_tasks SET call_tries = LEAST(call_tries + 1, 20), updated_at = now() WHERE id = $1`, t.ID); err != nil {
+		if t.LastCallAt.Valid && time.Since(t.LastCallAt.Time) < riderCallGap {
+			return conflict("call_wait", "Give the customer a couple of minutes, then call again.")
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE delivery_tasks SET call_tries = LEAST(call_tries + 1, 20), last_call_at = now(), updated_at = now() WHERE id = $1`, t.ID); err != nil {
 			return err
 		}
 		t.CallTries++
@@ -741,11 +764,21 @@ func (a *App) riderTaskAction(w http.ResponseWriter, r *http.Request) error {
 		if left := time.Until(t.ArrivedAt.Time.Add(time.Duration(s.NotFoundMinutes) * time.Minute)); left > 0 {
 			return conflict("wait_more", fmt.Sprintf("Please wait %d more minutes at the door.", int(left.Minutes())+1))
 		}
+		if near, err := riderNearTx(ctx, tx, me.ID, o, "drop"); err != nil {
+			return err
+		} else if !near {
+			return conflict("not_there", "You need to be at the customer's address to mark this.")
+		}
 		if err := a.closeFoodOrderTx(ctx, tx, o, "not_found", "", "The rider waited at the door and called, but could not find the customer.",
 			pricing.EndDelivered, &me.ID); err != nil {
 			return err
 		}
 		push([]int64{o.CustomerID}, foodNote(o, "We couldn't find you", "Your rider waited and called for order "+o.ref()+". It can't be refunded."))
+		ops, err := foodOpsIDs(ctx, tx)
+		if err != nil {
+			return err
+		}
+		push(ops, foodNote(o, "Customer not found · "+o.ref(), "The rider waited and called. Please check this order."))
 	case "refused":
 		if t.Status != "at_door" {
 			return errTaskMovedOn

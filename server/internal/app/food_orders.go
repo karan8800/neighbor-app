@@ -375,6 +375,12 @@ func (a *App) foodCancelOrder(w http.ResponseWriter, r *http.Request) error {
 	case "pending_payment", "placed":
 	case "accepted", "ready":
 		ending = settleCustomerCancel
+		// Still no rider long after the kitchen accepted: that is not the customer's doing, so nothing is kept.
+		if t, err := loadDeliveryTask(ctx, tx, true, o.ID); err != nil {
+			return err
+		} else if t != nil && noRiderLong(t) {
+			ending = pricing.EndNoRider
+		}
 	case "cancelled":
 		return ok(w, map[string]any{"order": o.customerJSON(nil)}) // a second tap changes nothing
 	default:

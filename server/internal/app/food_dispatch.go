@@ -30,9 +30,13 @@ const (
 	riderRetrySeconds  = 10 // nobody to ask: look again after this long
 	riderNearM         = 300
 	riderNearFreshSecs = 120
-	riderDropsPerDay   = 3 // more drops than this in a day pause offers for an hour
-	deliveryOTPTries   = 3 // wrong codes before entry locks
+	riderDropsPerDay   = 3   // more drops than this in a day pause offers for an hour
+	riderSilentSeconds = 180 // a rider coming for an order who sent no position for this long has lost it
+	riderMissedOffers  = 3   // unanswered offers in a row before a rider is taken offline
+	noRiderGiveUp      = 3   // the search ends after this many times food_settings.rider_alert_minutes
+	deliveryOTPTries   = 3   // wrong codes before entry locks
 	deliveryOTPLockFor = 2 * time.Minute
+	riderCallGap       = 2 * time.Minute // between two calls that count towards "customer not found"
 )
 
 // deliveryActive are the task states in which a rider is carrying (or coming for) the order.
@@ -57,6 +61,7 @@ type deliveryTask struct {
 	PickupLockedUntil   sql.NullTime
 	DeliveryLockedUntil sql.NullTime
 	CallTries           int
+	LastCallAt          sql.NullTime
 	OfferRound          int
 	SearchStartedAt     time.Time
 	StaffAlertedAt      sql.NullTime
@@ -68,7 +73,7 @@ type deliveryTask struct {
 }
 
 const deliveryTaskCols = `t.id, t.public_id, t.order_id, t.status, t.rider_id, t.fee_paise, t.tip_paise, t.wait_bonus_paise, t.distance_m,
-	t.pickup_otp, t.delivery_otp, t.pickup_locked_until, t.delivery_locked_until, t.call_tries, t.offer_round, t.search_started_at,
+	t.pickup_otp, t.delivery_otp, t.pickup_locked_until, t.delivery_locked_until, t.call_tries, t.last_call_at, t.offer_round, t.search_started_at,
 	t.staff_alerted_at, t.assigned_at, t.at_restaurant_at, t.picked_at, t.arrived_at, t.closed_at`
 
 // loadDeliveryTask reads an order's task; nil when the order has none (it was never accepted). Lock it only
@@ -80,7 +85,7 @@ func loadDeliveryTask(ctx context.Context, q rowQueryer, lock bool, orderID int6
 	}
 	var t deliveryTask
 	err := q.QueryRowContext(ctx, query, orderID).Scan(&t.ID, &t.PublicID, &t.OrderID, &t.Status, &t.RiderID, &t.FeePaise, &t.TipPaise,
-		&t.WaitBonusPaise, &t.DistanceM, &t.PickupOTP, &t.DeliveryOTP, &t.PickupLockedUntil, &t.DeliveryLockedUntil, &t.CallTries,
+		&t.WaitBonusPaise, &t.DistanceM, &t.PickupOTP, &t.DeliveryOTP, &t.PickupLockedUntil, &t.DeliveryLockedUntil, &t.CallTries, &t.LastCallAt,
 		&t.OfferRound, &t.SearchStartedAt, &t.StaffAlertedAt, &t.AssignedAt, &t.AtRestaurantAt, &t.PickedAt, &t.ArrivedAt, &t.ClosedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -121,10 +126,11 @@ func (a *App) offerNextTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow, t *d
 		JOIN users u ON u.id = c.user_id AND NOT u.paused
 		WHERE r.id = $1 AND c.user_id <> $2
 		  AND c.loc_at > now() - make_interval(secs => $4)
-		  AND COALESCE(c.battery_pct, 100) >= $5
+		  AND COALESCE(c.battery_pct, 0) >= $5
 		  AND (c.break_until IS NULL OR c.break_until <= now())
 		  AND (c.offers_paused_until IS NULL OR c.offers_paused_until <= now())
 		  AND NOT EXISTS (SELECT 1 FROM delivery_tasks x WHERE x.rider_id = c.user_id AND x.status IN `+deliveryActiveSQL+`)
+		  AND NOT EXISTS (SELECT 1 FROM restaurant_staff s WHERE s.restaurant_id = r.id AND s.user_id = c.user_id)
 		  AND NOT EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.captain_id = c.user_id AND j.status IN ('assigned', 'picked'))
 		  AND NOT EXISTS (SELECT 1 FROM delivery_offers f WHERE f.rider_id = c.user_id AND f.result = 'open')
 		  AND NOT EXISTS (SELECT 1 FROM delivery_offers f WHERE f.task_id = $6 AND f.rider_id = c.user_id
@@ -222,11 +228,12 @@ func (a *App) dispatchFood(ctx context.Context) (int, error) {
 	return moved, nil
 }
 
-// releaseBlockedRiders frees deliveries whose rider was suspended or paused before picking the food up, so the
-// order is not left with someone who can no longer act. Food already picked up stays with its rider to finish.
+// releaseBlockedRiders frees deliveries whose rider, before picking the food up, was suspended or paused, went
+// offline or stopped sending a position, so the order is not left with someone who is not coming. Food already picked up stays with its rider to finish.
 func (a *App) releaseBlockedRiders(ctx context.Context) (int, error) {
 	rows, err := a.db.QueryContext(ctx, `SELECT t.order_id FROM delivery_tasks t JOIN captains c ON c.user_id = t.rider_id JOIN users u ON u.id = t.rider_id
-		WHERE t.status IN ('assigned', 'at_restaurant') AND (c.status <> 'approved' OR u.paused) LIMIT 50`)
+		WHERE t.status IN ('assigned', 'at_restaurant') AND (c.status <> 'approved' OR u.paused OR NOT c.online OR c.loc_at IS NULL
+			OR c.loc_at < now() - make_interval(secs => $1)) LIMIT 50`, riderSilentSeconds)
 	if err != nil {
 		return 0, err
 	}
@@ -282,9 +289,10 @@ func (a *App) releaseBlockedRider(ctx context.Context, orderID int64) (int64, er
 	if err != nil || t == nil || (t.Status != "assigned" && t.Status != "at_restaurant") {
 		return 0, err
 	}
-	var blocked bool
-	if err := tx.QueryRowContext(ctx, `SELECT c.status <> 'approved' OR u.paused FROM captains c JOIN users u ON u.id = c.user_id WHERE c.user_id = $1`,
-		t.RiderID.Int64).Scan(&blocked); err != nil || !blocked {
+	var blocked, silent bool
+	if err := tx.QueryRowContext(ctx, `SELECT c.status <> 'approved' OR u.paused,
+			NOT c.online OR c.loc_at IS NULL OR c.loc_at < now() - make_interval(secs => $2)
+		FROM captains c JOIN users u ON u.id = c.user_id WHERE c.user_id = $1`, t.RiderID.Int64, riderSilentSeconds).Scan(&blocked, &silent); err != nil || (!blocked && !silent) {
 		return 0, err
 	}
 	rider := t.RiderID.Int64
@@ -292,7 +300,8 @@ func (a *App) releaseBlockedRider(ctx context.Context, orderID int64) (int64, er
 	if err != nil {
 		return 0, err
 	}
-	if err := a.releaseDeliveryTx(ctx, tx, o, t, s, "", false); err != nil {
+	// A rider who simply went silent has dropped the order; one who was paused by staff has not.
+	if err := a.releaseDeliveryTx(ctx, tx, o, t, s, "sent no position", !blocked); err != nil {
 		return 0, err
 	}
 	return rider, tx.Commit()
@@ -322,9 +331,15 @@ func (a *App) dispatchOne(ctx context.Context, orderID int64) (bool, error) {
 	if t == nil || t.Status != "searching" || (o.Status != "accepted" && o.Status != "ready") {
 		return false, nil
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE delivery_offers SET result = 'timeout', answered_at = now()
-		WHERE task_id = $1 AND result = 'open' AND expires_at <= now()`, t.ID); err != nil {
+	var silent sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `UPDATE delivery_offers SET result = 'timeout', answered_at = now()
+		WHERE task_id = $1 AND result = 'open' AND expires_at <= now() RETURNING rider_id`, t.ID).Scan(&silent); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
+	}
+	if silent.Valid {
+		if err := restRiderAfterMissedOffersTx(ctx, tx, silent.Int64); err != nil {
+			return false, err
+		}
 	}
 	var openUntil sql.NullTime
 	if err := tx.QueryRowContext(ctx, `SELECT max(expires_at) FROM delivery_offers WHERE task_id = $1 AND result = 'open'`, t.ID).Scan(&openUntil); err != nil {
@@ -339,6 +354,28 @@ func (a *App) dispatchOne(ctx context.Context, orderID int64) (bool, error) {
 	s, err := loadFoodSettings(ctx, tx, false)
 	if err != nil {
 		return false, err
+	}
+	if time.Since(t.SearchStartedAt) >= noRiderGiveUp*time.Duration(s.RiderAlertMinutes)*time.Minute {
+		// Nobody came. The customer is not left waiting for ever: everything goes back, and the kitchen is
+		// still paid for the food it cooked, as it was told.
+		if err := a.closeFoodOrderTx(ctx, tx, o, "cancelled", "system", "No rider could be found.", pricing.EndNoRider, nil); err != nil {
+			return false, err
+		}
+		if err := a.enqueuePushTx(ctx, tx, []int64{o.CustomerID}, foodNote(o, "Order "+o.ref()+" cancelled", "We couldn't find a rider. Your payment is being refunded in full.")); err != nil {
+			return false, err
+		}
+		staff, err := restaurantStaffIDs(ctx, tx, o.RestaurantID)
+		if err != nil {
+			return false, err
+		}
+		if err := a.enqueuePushTx(ctx, tx, staff, foodNote(o, "No rider for "+o.ref(), "The order is cancelled. You are paid for the food.")); err != nil {
+			return false, err
+		}
+		if err := tx.Commit(); err != nil {
+			return false, err
+		}
+		a.kickFoodRefunds()
+		return true, nil
 	}
 	if !t.StaffAlertedAt.Valid && time.Since(t.SearchStartedAt) >= time.Duration(s.RiderAlertMinutes)*time.Minute {
 		if err := a.alertNoRiderTx(ctx, tx, o, t); err != nil {
@@ -441,3 +478,27 @@ func isUniqueViolation(err error) bool {
 	var pe *pq.Error
 	return errors.As(err, &pe) && pe.Code == "23505"
 }
+
+// restRiderAfterMissedOffersTx takes a rider offline when their last riderMissedOffers offers all ran out
+// unanswered: the phone is online but nobody is looking at it, and every such offer costs an order 30 seconds.
+func restRiderAfterMissedOffersTx(ctx context.Context, tx *sql.Tx, riderID int64) error {
+	var missed int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE x.result = 'timeout') FROM (
+		SELECT result FROM delivery_offers WHERE rider_id = $1 ORDER BY id DESC LIMIT $2) x`, riderID, riderMissedOffers).Scan(&missed); err != nil {
+		return err
+	}
+	if missed < riderMissedOffers {
+		return nil
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE captains SET online = false, loc = NULL, loc_at = NULL, updated_at = now() WHERE user_id = $1 AND online`, riderID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil
+	}
+	return captainEvent(ctx, tx, riderID, "offline", "did not answer offers", 0)
+}
+
+// noRiderLong reports whether a delivery is still without a rider after the "no rider yet" alert was raised.
+func noRiderLong(t *deliveryTask) bool { return t.Status == "searching" && t.StaffAlertedAt.Valid }

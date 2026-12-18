@@ -33,6 +33,7 @@ ALTER TABLE captains
 
 ALTER TABLE food_orders
   ADD COLUMN IF NOT EXISTS promised_at TIMESTAMPTZ,                -- when the customer was told to expect it
+  ADD COLUMN IF NOT EXISTS ready_by    TIMESTAMPTZ,                -- when the kitchen said the food would be packed
   ADD COLUMN IF NOT EXISTS picked_at   TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS arrived_at  TIMESTAMPTZ;
 
@@ -56,6 +57,7 @@ CREATE TABLE IF NOT EXISTS delivery_tasks (
   delivery_tries        INTEGER NOT NULL DEFAULT 0,
   delivery_locked_until TIMESTAMPTZ,
   call_tries            INTEGER NOT NULL DEFAULT 0,                       -- times the rider called from the door
+  last_call_at          TIMESTAMPTZ,
   offer_round           INTEGER NOT NULL DEFAULT 1,
   next_offer_at         TIMESTAMPTZ NOT NULL DEFAULT now(),               -- when the dispatcher looks at it again
   search_started_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -78,6 +80,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS delivery_tasks_one_active_idx ON delivery_task
   WHERE status IN ('assigned', 'at_restaurant', 'picked_up', 'at_door');
 CREATE INDEX IF NOT EXISTS delivery_tasks_searching_idx ON delivery_tasks (next_offer_at) WHERE status = 'searching';
 CREATE INDEX IF NOT EXISTS delivery_tasks_rider_idx ON delivery_tasks (rider_id, id DESC);
+-- the few deliveries waiting for their rider to reach the kitchen (checked every few seconds for a silent rider)
+CREATE INDEX IF NOT EXISTS delivery_tasks_coming_idx ON delivery_tasks (rider_id) WHERE status IN ('assigned', 'at_restaurant');
 
 -- ---------- one rider being asked about one delivery ----------
 CREATE TABLE IF NOT EXISTS delivery_offers (
@@ -119,7 +123,8 @@ CREATE TABLE IF NOT EXISTS order_photos (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS order_photos_order_idx ON order_photos (order_id, id);
-CREATE INDEX IF NOT EXISTS order_photos_upload_idx ON order_photos (upload_id);
+-- one photo is evidence for one moment of one order: it can never be attached twice
+CREATE UNIQUE INDEX IF NOT EXISTS order_photos_upload_idx ON order_photos (upload_id);
 DROP TRIGGER IF EXISTS order_photos_append_only ON order_photos;
 CREATE TRIGGER order_photos_append_only BEFORE UPDATE OR DELETE ON order_photos
   FOR EACH ROW EXECUTE FUNCTION append_only();

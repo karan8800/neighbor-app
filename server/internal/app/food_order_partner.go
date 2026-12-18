@@ -118,6 +118,11 @@ func (a *App) partnerOrderAction(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("Take a photo of the sealed bag first.")
 	}
 	me := currentUser(r)
+	// A paused account cannot run a kitchen. Handing over a bag that is already packed is still allowed, so food
+	// is never stranded on the counter.
+	if me.Paused && in.Action != "pickup" {
+		return errf(http.StatusForbidden, "paused", "Your account is paused.")
+	}
 	if !a.rl.allow("forderact:"+me.PublicID, 60, 60) {
 		return errRate
 	}
@@ -149,6 +154,7 @@ func (a *App) partnerOrderAction(w http.ResponseWriter, r *http.Request) error {
 		// Promised time (design §8.3): cooking + the ride at the settings speed + 5 minutes.
 		ride := int(math.Ceil(float64(o.DistanceM) * 60 / (float64(s.RideSpeedKmph) * 1000)))
 		if err := tx.QueryRowContext(ctx, `UPDATE food_orders o SET status = 'accepted', accepted_at = now(), updated_at = now(),
+				ready_by = now() + make_interval(mins => r.prep_minutes + CASE WHEN r.busy_until > now() THEN r.busy_extra_min ELSE 0 END),
 				promised_at = now() + make_interval(mins => r.prep_minutes + CASE WHEN r.busy_until > now() THEN r.busy_extra_min ELSE 0 END + $2 + 5)
 			FROM restaurants r WHERE o.id = $1 AND r.id = o.restaurant_id RETURNING o.promised_at`, o.ID, ride).Scan(&o.PromisedAt); err != nil {
 			return err
@@ -194,16 +200,21 @@ func (a *App) partnerOrderAction(w http.ResponseWriter, r *http.Request) error {
 			}
 			return wrong
 		}
-		// A rider who waited long at the counter earns the wait bonus, at the rate this order was priced with.
-		var bonus int64
-		if ps, err := o.pricingSettings(); err != nil {
+		// A rider kept waiting at the counter earns the wait bonus, at the rate this order was priced with. The
+		// wait counts from when the rider was there AND the food was due: arriving early is not waiting.
+		ps, err := o.pricingSettings()
+		if err != nil {
 			return err
-		} else if t.AtRestaurantAt.Valid && ps.WaitBonusAfterMin > 0 &&
-			time.Since(t.AtRestaurantAt.Time) >= time.Duration(ps.WaitBonusAfterMin)*time.Minute {
-			bonus = ps.WaitBonusPaise
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE delivery_tasks SET status = 'picked_up', picked_at = now(), wait_bonus_paise = $2,
-			at_restaurant_at = COALESCE(at_restaurant_at, now()), pickup_tries = 0, updated_at = now() WHERE id = $1`, t.ID, bonus); err != nil {
+		bonus, after := ps.WaitBonusPaise, ps.WaitBonusAfterMin
+		if after <= 0 {
+			bonus, after = 0, 1
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE delivery_tasks t SET status = 'picked_up', picked_at = now(), pickup_tries = 0, updated_at = now(),
+				at_restaurant_at = COALESCE(t.at_restaurant_at, now()),
+				wait_bonus_paise = CASE WHEN t.at_restaurant_at IS NOT NULL
+					AND now() - GREATEST(t.at_restaurant_at, COALESCE(o.ready_by, t.at_restaurant_at)) >= make_interval(mins => $3) THEN $2 ELSE 0 END
+			FROM food_orders o WHERE t.id = $1 AND o.id = t.order_id`, t.ID, bonus, after); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE food_orders SET status = 'picked_up', picked_at = now(), updated_at = now() WHERE id = $1`, o.ID); err != nil {

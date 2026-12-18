@@ -171,6 +171,8 @@ func TestCloseEveryEnding(t *testing.T) {
 			Split{Gateway: gw, Platform: -gw, Refund: 26143}},
 		"restaurant cancels, rider assigned": {Closing{Ending: EndRestaurantCancel, RiderAssigned: true, GatewayPaise: gw},
 			Split{Rider: 2000, Gateway: gw, Platform: -gw - 2000, Refund: 26143}},
+		"no rider was found": {Closing{Ending: EndNoRider, GatewayPaise: gw},
+			Split{Commission: 3213, CommissionGST: 578, Restaurant: 15109, Tax: 578, Gateway: gw, Platform: -15109 - 578 - gw, Refund: 26143}},
 		"refused at the door": {Closing{Ending: EndRefused, RiderAssigned: true, GatewayPaise: gw},
 			Split{Commission: 3213, CommissionGST: 578, Restaurant: 15109, Rider: 3000, Tax: 578, Gateway: gw, Platform: -15109 - 3000 - 578 - gw, Refund: 26143}},
 	} {
@@ -196,7 +198,7 @@ func TestCloseAlwaysBalances(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				for e := EndDelivered; e <= EndRefused+1; e++ {
+				for e := EndDelivered; e <= EndNoRider+1; e++ {
 					for _, assigned := range []bool{false, true} {
 						sp := Close(b, lines, Closing{Ending: e, RiderAssigned: assigned, WaitBonus: 1000, FromReel: true, GatewayPaise: b.ToPay * 2 / 100}, s)
 						if sum := sp.Restaurant + sp.Rider + sp.Tax + sp.Creator + sp.Gateway + sp.Platform + sp.Refund; sum != b.ToPay {

@@ -194,9 +194,13 @@ func TestFoodDeliveryHappyPath(t *testing.T) {
 	task := near.take()
 	taskID := task["id"].(string)
 	pickupOTP := task["pickupOtp"].(string)
-	if task["status"] != "assigned" || !fourDigits.MatchString(pickupOTP) || task["drop"].(map[string]any)["flat"] != "B-204" ||
-		task["customer"].(map[string]any)["name"] != "Asha" || task["customer"].(map[string]any)["phone"] != "+919876500062" {
+	if task["status"] != "assigned" || !fourDigits.MatchString(pickupOTP) || task["drop"].(map[string]any)["area"] != "Sector 62, Noida" ||
+		task["customer"].(map[string]any)["name"] != "Asha" {
 		t.Fatalf("task: %v", task)
+	}
+	// before pickup the rider gets the area only: not the flat, not the customer's number
+	if b, _ := json.Marshal(task); strings.Contains(string(b), "B-204") || strings.Contains(string(b), "+919876500062") {
+		t.Fatalf("flat or phone shown before pickup: %s", b)
 	}
 	if b, _ := json.Marshal(task); strings.Contains(string(b), "deliveryOtp") {
 		t.Fatalf("the rider must never be sent the customer's code: %s", b)
@@ -271,6 +275,10 @@ func TestFoodDeliveryHappyPath(t *testing.T) {
 	}
 	if code, out := w.chefDo(orderID, map[string]any{"action": "pickup", "otp": pickupOTP}); code != 200 || out["order"].(map[string]any)["status"] != "picked_up" {
 		t.Fatalf("pickup: %d %v", code, out)
+	}
+	carrying := near.home()["task"].(map[string]any)
+	if carrying["drop"].(map[string]any)["flat"] != "B-204" || carrying["customer"].(map[string]any)["phone"] != "+919876500062" || carrying["pickupOtp"] != nil {
+		t.Fatalf("task after pickup: %v", carrying)
 	}
 
 	// after pickup neither the rider nor the customer can walk away
@@ -499,11 +507,20 @@ func TestFoodDeliveryEndings(t *testing.T) {
 		t.Fatalf("not_found without calling: %d %v", code, out)
 	}
 	r.mustAct(taskID, "called", nil)
+	if code, out := r.act(taskID, "called", nil); code != 409 || errCode(out) != "call_wait" {
+		t.Fatalf("two calls in the same minute: %d %v", code, out)
+	}
+	w.exec(`UPDATE delivery_tasks SET last_call_at = now() - interval '3 minutes' WHERE public_id = $1`, taskID)
 	r.mustAct(taskID, "called", nil)
 	if code, out := r.act(taskID, "not_found", nil); code != 409 || errCode(out) != "wait_more" {
 		t.Fatalf("not_found without waiting: %d %v", code, out)
 	}
 	w.exec(`UPDATE delivery_tasks SET arrived_at = now() - interval '11 minutes' WHERE public_id = $1`, taskID)
+	r.at(3000) // waited the time, but walked away from the door
+	if code, out := r.act(taskID, "not_found", nil); code != 409 || errCode(out) != "not_there" {
+		t.Fatalf("not_found from somewhere else: %d %v", code, out)
+	}
+	r.at(1000)
 	r.mustAct(taskID, "not_found", nil)
 	if got := w.status(orderID); got != "not_found" {
 		t.Fatalf("status %s", got)
@@ -552,11 +569,19 @@ func TestFoodDeliveryEndings(t *testing.T) {
 	taskID = task["id"].(string)
 	r.at(0)
 	r.mustAct(taskID, "at_restaurant", nil)
+	// eleven minutes at the counter, all of them after the food was due
 	w.exec(`UPDATE delivery_tasks SET at_restaurant_at = now() - interval '11 minutes' WHERE public_id = $1`, taskID)
+	w.exec(`UPDATE food_orders SET ready_by = now() - interval '11 minutes' WHERE public_id = $1`, orderID)
 
 	// the rider finds the seal wrong: back to the kitchen, which must seal and photograph again
 	w.partner(orderID, "ready", "")
 	firstSeal := w.detail(orderID)["sealPhoto"]
+	// an old photo is not evidence for this order
+	used := r.c.uploadPNG()
+	w.exec(`UPDATE uploads SET created_at = now() - interval '1 day' WHERE id = $1`, used)
+	if code, _ := r.act(taskID, "seal_problem", map[string]any{"note": "sticker missing", "photoId": used}); code != 400 {
+		t.Fatalf("a photo from yesterday was accepted: %d", code)
+	}
 	if code, _ := r.act(taskID, "seal_problem", map[string]any{"note": "sticker missing"}); code != 400 {
 		t.Fatalf("seal problem without a photo: %d", code)
 	}
@@ -566,6 +591,9 @@ func TestFoodDeliveryEndings(t *testing.T) {
 	}
 	if code, _ := w.chefDo(orderID, map[string]any{"action": "pickup", "otp": task["pickupOtp"]}); code != 409 {
 		t.Fatalf("pickup with a bad seal: %d", code)
+	}
+	if code, _ := w.chefDo(orderID, map[string]any{"action": "ready", "photoId": firstSeal}); code != 400 {
+		t.Fatalf("the same seal photo was accepted twice: %d", code)
 	}
 	w.partner(orderID, "ready", "")
 	if again := w.detail(orderID)["sealPhoto"]; again == firstSeal {
@@ -770,5 +798,91 @@ func TestFoodDispatchConstraints(t *testing.T) {
 	if _, err := testApp.db.Exec(`UPDATE delivery_tasks t SET status = 'assigned', rider_id = u.id FROM users u, food_orders o
 		WHERE u.public_id = $1 AND o.id = t.order_id AND o.public_id = $2`, r.id, second); err == nil {
 		t.Fatal("the database allowed one rider to carry two orders")
+	}
+}
+
+// Deliveries that would otherwise hang: nobody to ask, a rider who goes silent, a rider who never answers.
+func TestFoodDeliveryNeverHangs(t *testing.T) {
+	w, client := newFoodWorld(t)
+
+	// no rider at all: after the alert the customer may leave at no cost, and the kitchen is still paid
+	orderID, _ := w.placeAndPay("hang-cancel")
+	w.partner(orderID, "accept", "")
+	if got := w.detail(orderID)["cancelRefundPaise"]; got != float64(3000) {
+		t.Fatalf("cancel preview before the alert: %v", got)
+	}
+	w.exec(`UPDATE delivery_tasks SET search_started_at = now() - interval '11 minutes'`)
+	w.due(orderID)
+	if got := w.detail(orderID)["cancelRefundPaise"]; got != float64(billToPay) {
+		t.Fatalf("cancel preview after ten minutes without a rider: %v", got)
+	}
+	w.customer.must("POST", "/v1/food/orders/"+orderID+"/cancel", map[string]any{"reason": "nobody is coming"})
+	noRider := map[string]int64{"customer/payment": -billToPay, "customer/refund": billToPay, "restaurant/food": 15109, "tax/gst": 578,
+		"gateway/fee": gatewayFee, "platform/no_rider_cost": -(15109 + 578 + gatewayFee)}
+	wantLedger(t, w.ledger(orderID), noRider)
+
+	// nobody cancels: the search gives up by itself after three times the alert time
+	orderID, _ = w.placeAndPay("hang-giveup")
+	w.partner(orderID, "accept", "")
+	w.exec(`UPDATE delivery_tasks t SET search_started_at = now() - interval '29 minutes' FROM food_orders o WHERE o.id = t.order_id AND o.public_id = $1`, orderID)
+	w.due(orderID)
+	if got := w.status(orderID); got != "accepted" {
+		t.Fatalf("gave up too early: %s", got)
+	}
+	w.exec(`UPDATE delivery_tasks t SET search_started_at = now() - interval '31 minutes' FROM food_orders o WHERE o.id = t.order_id AND o.public_id = $1`, orderID)
+	w.due(orderID)
+	if d := w.detail(orderID); d["status"] != "cancelled" || d["cancelBy"] != "system" || d["refundedPaise"] != float64(billToPay) {
+		t.Fatalf("after thirty minutes without a rider: %v", d)
+	}
+	wantLedger(t, w.ledger(orderID), noRider)
+	if got := w.taskField(orderID, "status"); got != "cancelled" {
+		t.Fatalf("task: %s", got)
+	}
+
+	// a rider accepts and then sends nothing for three minutes: the order goes to the next search, and it counts as a drop
+	silent := w.rider(client, "Ravi", "+919876500071", 100)
+	orderID, _ = w.placeAndPay("hang-silent")
+	w.partner(orderID, "accept", "")
+	task := silent.take()
+	w.dispatch()
+	if got := w.taskField(orderID, "status"); got != "assigned" {
+		t.Fatalf("a rider who is on the way lost the order: %s", got)
+	}
+	w.exec(`UPDATE captains SET loc_at = now() - interval '4 minutes' WHERE user_id = (SELECT id FROM users WHERE public_id = $1)`, silent.id)
+	w.dispatch()
+	if got := w.taskField(orderID, "status"); got != "searching" {
+		t.Fatalf("the order stayed with a silent rider: %s", got)
+	}
+	var drops int
+	if err := testApp.db.QueryRow(`SELECT count(*) FROM captain_events WHERE kind = 'food_drop'`).Scan(&drops); err != nil || drops != 1 {
+		t.Fatalf("drops recorded: %d %v", drops, err)
+	}
+	if code, _ := silent.act(task["id"].(string), "at_restaurant", nil); code != 404 {
+		t.Fatalf("the silent rider still holds the order: %d", code)
+	}
+	// the restaurant cancels: nobody holds the order, so nobody gets cancel pay
+	w.partner(orderID, "cancel", "closing early")
+	wantLedger(t, w.ledger(orderID), map[string]int64{"customer/payment": -billToPay, "customer/refund": billToPay,
+		"gateway/fee": gatewayFee, "platform/gateway_cost": -gatewayFee})
+
+	// a phone that is online but never answers is taken offline after three missed offers
+	idle := w.rider(client, "Idle", "+919876500072", 200)
+	orderID, _ = w.placeAndPay("hang-idle")
+	w.partner(orderID, "accept", "")
+	for i := 0; i < 3; i++ {
+		if idle.offer() == nil {
+			t.Fatalf("round %d: the idle rider was not asked", i+1)
+		}
+		w.due(orderID) // the offer runs out; with nobody else, the next round starts
+		w.due(orderID)
+	}
+	if idle.home()["rider"].(map[string]any)["online"] != false || idle.offer() != nil {
+		t.Fatal("a rider who missed three offers in a row is still online")
+	}
+
+	// a paused account cannot run the kitchen
+	w.exec(`UPDATE users SET paused = true WHERE phone = '+919876500061'`)
+	if code, out := w.partner(orderID, "cancel", "closing early"); code != 403 {
+		t.Fatalf("a paused chef acted on an order: %d %v", code, out)
 	}
 }

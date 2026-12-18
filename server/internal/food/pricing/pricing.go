@@ -195,6 +195,9 @@ const (
 	// EndRefused: the customer refused the bag at the door (seal broken). Everything goes back; the restaurant
 	// and the rider are paid until a review finds one of them at fault. The tip is refunded.
 	EndRefused
+	// EndNoRider: the kitchen cooked but no rider could be found. Everything goes back to the customer and the
+	// restaurant is still paid for the food, as it was promised; NeighborDoor bears it.
+	EndNoRider
 )
 
 // Closing is what Close needs to know beyond the bill.
@@ -233,6 +236,10 @@ func Close(b Bill, lines []Line, c Closing, s Settings) Split {
 		sp.Restaurant, sp.Tax = full.Restaurant, full.CommissionGST
 		sp.RiderBonus = c.WaitBonus
 		sp.Rider = b.DeliveryFee + c.WaitBonus
+		sp.Refund = b.ToPay
+	case EndNoRider:
+		sp.Commission, sp.CommissionGST = full.Commission, full.CommissionGST
+		sp.Restaurant, sp.Tax = full.Restaurant, full.CommissionGST
 		sp.Refund = b.ToPay
 	default: // EndRefundAll, and anything unknown gives the money back
 		sp.Refund = b.ToPay
