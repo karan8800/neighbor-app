@@ -1,0 +1,490 @@
+package app
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/neighbor-app/server/internal/food/pricing"
+)
+
+// Money for food orders (docs/designs/food-delivery-v1.md §7).
+//
+//   - The amount is always the server's: the Razorpay order is created for the order's own to_pay_paise.
+//   - A payment counts only after the signature check and a re-fetch from Razorpay (rule 10), and finishing
+//     it is idempotent: the app's callback and the webhook may both arrive, in any order, any number of times.
+//   - A refund is decided inside the order's transaction as a `pending` row and sent to Razorpay afterwards,
+//     with the row's id as the idempotency key. A crash between the two cannot lose or repeat a refund.
+//   - Every paid order ends with ledger rows that sum to zero (settleFoodOrderTx checks it before commit).
+
+// ---------- checkout ----------
+
+// foodPayOn: food orders need the Razorpay keys and the webhook secret. Without the webhook a payment whose
+// answer never reaches the app would be found only by the sweep.
+func (a *App) foodPayOn() bool { return a.rzpOn() && a.cfg.RazorpayWebhookSecret != "" }
+
+type foodPayment struct {
+	ID           int64
+	RzpOrderID   string
+	RzpPaymentID sql.NullString
+	AmountPaise  int64
+	GatewayPaise int64
+	Status       string
+}
+
+func loadFoodPayment(ctx context.Context, q rowQueryer, orderID int64) (*foodPayment, error) {
+	var p foodPayment
+	err := q.QueryRowContext(ctx, `SELECT id, rzp_order_id, rzp_payment_id, amount_paise, gateway_paise, status FROM food_payments WHERE order_id = $1`,
+		orderID).Scan(&p.ID, &p.RzpOrderID, &p.RzpPaymentID, &p.AmountPaise, &p.GatewayPaise, &p.Status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return &p, err
+}
+
+// foodOrderWithCheckout returns the order with what the app's Razorpay checkout needs. The Razorpay order is
+// created outside any database transaction (it is a slow outside call) and stored once: the order's id is the
+// idempotency key, and food_payments allows one row per order.
+func (a *App) foodOrderWithCheckout(ctx context.Context, o *foodOrderRow) (map[string]any, error) {
+	items, err := loadFoodOrderItems(ctx, a.db, o.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"order": o.customerJSON(items)}
+	if o.Status != "pending_payment" || !a.serviceOn(ctx, "food") {
+		return out, nil // nothing to pay, or food is switched off: a payment now would only be refunded
+	}
+	if !a.foodPayOn() {
+		return nil, errPayOff
+	}
+	p, err := loadFoodPayment(ctx, a.db, o.ID)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		created, err := a.rzp(ctx, http.MethodPost, "/v1/orders", map[string]any{"amount": o.Bill.ToPay, "currency": "INR",
+			"receipt": o.PublicID, "notes": map[string]string{"kind": "food", "ref": o.ref()}}, "food-"+o.PublicID)
+		if err != nil {
+			return nil, err
+		}
+		id := jstr(created, "id")
+		if !rzpID.MatchString(id) || jnum(created, "amount") != o.Bill.ToPay {
+			return nil, errf(http.StatusBadGateway, "rzp_failed", "Razorpay had a problem. Try again in a moment.")
+		}
+		if _, err := a.db.ExecContext(ctx, `INSERT INTO food_payments (order_id, rzp_order_id, amount_paise) VALUES ($1, $2, $3)
+			ON CONFLICT (order_id) DO NOTHING`, o.ID, id, o.Bill.ToPay); err != nil {
+			return nil, err
+		}
+		if p, err = loadFoodPayment(ctx, a.db, o.ID); err != nil || p == nil {
+			return nil, errors.Join(err, errors.New("food payment row missing after insert"))
+		}
+	}
+	out["checkout"] = map[string]any{"keyId": a.cfg.RazorpayKeyID, "rzpOrderId": p.RzpOrderID, "amountPaise": p.AmountPaise, "currency": "INR"}
+	return out, nil
+}
+
+// POST /v1/food/orders/{id}/pay {paymentId, signature}: the checkout's signed answer.
+func (a *App) foodVerifyPayment(w http.ResponseWriter, r *http.Request) error {
+	if !a.rzpOn() {
+		return errPayOff
+	}
+	me := currentUser(r)
+	if !a.rl.allow("fpay:"+me.PublicID, 20, 10) {
+		return errRate
+	}
+	var in struct {
+		PaymentID string `json:"paymentId"`
+		Signature string `json:"signature"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if !rzpID.MatchString(in.PaymentID) {
+		return badRequest("That payment doesn't look right.")
+	}
+	o, err := loadFoodOrder(r.Context(), a.db, false, `o.public_id = $1 AND o.customer_id = $2`, chi.URLParam(r, "id"), me.ID)
+	if err != nil {
+		return err
+	}
+	p, err := loadFoodPayment(r.Context(), a.db, o.ID)
+	if err != nil {
+		return err
+	}
+	if p == nil {
+		return badRequest("This order has no payment to confirm.")
+	}
+	m := hmac.New(sha256.New, []byte(a.cfg.RazorpayKeySecret))
+	m.Write([]byte(p.RzpOrderID + "|" + in.PaymentID))
+	if subtle.ConstantTimeCompare([]byte(hex.EncodeToString(m.Sum(nil))), []byte(strings.ToLower(in.Signature))) != 1 {
+		return badRequest("We couldn't confirm this payment. If money was taken, it will show in the app in a few minutes.")
+	}
+	// A signed answer reached us: finish recording it even if the app closes now.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
+	defer cancel()
+	if err := a.finishFoodPayment(ctx, p.RzpOrderID, in.PaymentID); err != nil {
+		return err
+	}
+	a.kickFoodRefunds()
+	o, err = loadFoodOrder(ctx, a.db, false, `o.id = $1`, o.ID)
+	if err != nil {
+		return err
+	}
+	items, err := loadFoodOrderItems(ctx, a.db, o.ID)
+	if err != nil {
+		return err
+	}
+	return ok(w, map[string]any{"order": o.customerJSON(items)})
+}
+
+// foodWebhookPayment is the webhook's path for a captured payment that belongs to a food order. It reports
+// whether the Razorpay order was a food order at all.
+func (a *App) foodWebhookPayment(ctx context.Context, rzpOrderID, paymentID string) (bool, error) {
+	var known bool
+	if err := a.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM food_payments WHERE rzp_order_id = $1)`, rzpOrderID).Scan(&known); err != nil || !known {
+		return false, err
+	}
+	err := a.finishFoodPayment(context.WithoutCancel(ctx), rzpOrderID, paymentID)
+	a.kickFoodRefunds()
+	return true, err
+}
+
+var errFoodCheckoutGone = conflict("checkout_gone", "This order can no longer be paid for. Nothing was charged. Please order again.")
+
+// finishFoodPayment records a payment for a food order after asking Razorpay itself what happened. It is safe
+// to call any number of times for the same payment.
+//
+//   - Order still waiting and still makeable → the payment is captured and the order becomes `placed`.
+//   - Order expired, cancelled, or the restaurant can no longer make it → an authorized payment is left alone
+//     (Razorpay releases it); a captured one is recorded and refunded in full.
+func (a *App) finishFoodPayment(ctx context.Context, rzpOrderID, paymentID string) error {
+	pay, err := a.rzp(ctx, http.MethodGet, "/v1/payments/"+url.PathEscape(paymentID), nil, "")
+	if err != nil {
+		return err
+	}
+	if jstr(pay, "order_id") != rzpOrderID {
+		return badRequest("That payment belongs to another order.")
+	}
+	status := jstr(pay, "status")
+	if status != "captured" && status != "authorized" {
+		return badRequest("The payment didn't go through. Nothing was charged.")
+	}
+	tx, err := a.begin(ctx, "razorpay")
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	o, err := loadFoodOrder(ctx, tx, true, `o.id = (SELECT order_id FROM food_payments WHERE rzp_order_id = $1)`, rzpOrderID)
+	if err != nil {
+		return err
+	}
+	p, err := loadFoodPayment(ctx, tx, o.ID)
+	if err != nil || p == nil {
+		return errors.Join(err, errNotFound)
+	}
+	if p.Status == "captured" {
+		if p.RzpPaymentID.String != paymentID {
+			// Razorpay allows one successful payment per order, so this should not happen. Never guess with money.
+			slog.Error("food order paid twice", "order", o.PublicID, "recorded", p.RzpPaymentID.String, "second", paymentID)
+		}
+		return nil // already recorded: the callback and the webhook both arrived
+	}
+	if jnum(pay, "amount") != p.AmountPaise || p.AmountPaise != o.Bill.ToPay {
+		return badRequest("The amount paid doesn't match the order.")
+	}
+	makeable, err := foodOrderMakeable(ctx, tx, o)
+	if err != nil {
+		return err
+	}
+	if status == "authorized" {
+		if !makeable {
+			return errFoodCheckoutGone
+		}
+		// The order row stays locked through the capture, so a cancel or the expiry sweep cannot race it.
+		captured, err := a.rzp(ctx, http.MethodPost, "/v1/payments/"+url.PathEscape(paymentID)+"/capture",
+			map[string]any{"amount": p.AmountPaise, "currency": "INR"}, "")
+		if err != nil {
+			// The account may capture automatically, or an earlier capture call may have worked although its
+			// answer was lost. Ask again before giving up: if the money is captured, the order must go on.
+			again, ferr := a.rzp(ctx, http.MethodGet, "/v1/payments/"+url.PathEscape(paymentID), nil, "")
+			if ferr != nil || jstr(again, "status") != "captured" {
+				return errf(http.StatusBadGateway, "capture_pending", "We couldn't confirm the payment yet. If money was taken, your order will appear in a few minutes or the money comes back automatically.")
+			}
+			captured = again
+		}
+		if jstr(captured, "status") != "captured" || jstr(captured, "order_id") != rzpOrderID || jnum(captured, "amount") != p.AmountPaise {
+			return errf(http.StatusBadGateway, "capture_pending", "We couldn't confirm the payment yet. Please check the order before paying again.")
+		}
+		pay = captured
+	}
+	gateway := jnum(pay, "fee") // Razorpay's fee including its GST, in paise
+	if gateway < 0 || gateway > p.AmountPaise {
+		gateway = 0
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE food_payments SET status = 'captured', rzp_payment_id = $2, gateway_paise = $3, method = $4, captured_at = now()
+		WHERE id = $1`, p.ID, paymentID, gateway, clean(jstr(pay, "method"), 20)); err != nil {
+		return err
+	}
+	if err := ledgerTx(ctx, tx, o.ID, "customer", "payment", -p.AmountPaise, o.CustomerID, nil, paymentID); err != nil {
+		return err
+	}
+	if makeable {
+		settings, err := loadFoodSettings(ctx, tx, false)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE food_orders SET status = 'placed', placed_at = now(), accept_by = now() + make_interval(mins => $2), updated_at = now()
+			WHERE id = $1`, o.ID, settings.AcceptMinutes); err != nil {
+			return err
+		}
+		staff, err := restaurantStaffIDs(ctx, tx, o.RestaurantID)
+		if err != nil {
+			return err
+		}
+		if err := a.enqueuePushTx(ctx, tx, staff, foodNote(o, "New order "+o.ref(), "Open NeighborDoor to accept it.")); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	// Money arrived for an order that can no longer be made: give all of it back.
+	if !foodOrderFinal[o.Status] {
+		if err := a.closeFoodOrderTx(ctx, tx, o, "cancelled", "system", "The restaurant could not take this order.", settleRefundAll, nil); err != nil {
+			return err
+		}
+	} else if err := a.settleFoodOrderTx(ctx, tx, o, settleRefundAll, nil); err != nil {
+		return err
+	}
+	if err := a.enqueuePushTx(ctx, tx, []int64{o.CustomerID}, foodNote(o, "Order "+o.ref()+" not placed", "Your payment is being refunded in full.")); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// foodOrderMakeable reports whether a still-unpaid order can go to the kitchen right now: the restaurant is
+// live and open, every dish is still available, and food ordering is neither paused nor switched off.
+func foodOrderMakeable(ctx context.Context, tx *sql.Tx, o *foodOrderRow) (bool, error) {
+	if o.Status != "pending_payment" {
+		return false, nil
+	}
+	var okNow bool
+	err := tx.QueryRowContext(ctx, `SELECT r.status = 'live' AND r.is_open AND r.archived_at IS NULL
+			AND NOT (SELECT orders_paused FROM food_settings WHERE id = 1)
+			AND COALESCE((SELECT enabled FROM services WHERE key = 'food'), false)
+			AND NOT EXISTS (SELECT 1 FROM food_order_items x JOIN menu_items i ON i.id = x.item_id
+				WHERE x.order_id = $2 AND (NOT i.available OR i.archived_at IS NOT NULL))
+		FROM restaurants r WHERE r.id = $1`, o.RestaurantID, o.ID).Scan(&okNow)
+	return okNow, err
+}
+
+// ---------- ledger and settlement ----------
+
+// ledgerTx posts one ledger row. The unique index makes each (order, party, kind, ref) post once, so a
+// code path that runs twice cannot pay twice.
+func ledgerTx(ctx context.Context, tx *sql.Tx, orderID int64, party, kind string, amount int64, partyRef any, actor *int64, ref string) error {
+	if amount == 0 {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO food_ledger (order_id, party, kind, amount_paise, party_ref, actor_id, ref)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (order_id, party, kind, ref) DO NOTHING`, orderID, party, kind, amount, partyRef, actor, ref)
+	return err
+}
+
+type settleOutcome int
+
+const (
+	// settleRefundAll: the customer gets everything back. NeighborDoor bears the gateway fee.
+	settleRefundAll settleOutcome = iota
+	// settleCustomerCancel: the customer cancelled after Accept. Delivery fee and tip go back; the restaurant
+	// is paid for the food it started (commission applies); tax and the platform fee stay.
+	settleCustomerCancel
+)
+
+// settleFoodOrderTx writes the final money rows of a closed order: who gets what, and what goes back to the
+// customer. It runs once per order (settled_at) and does nothing for an order that was never paid.
+func (a *App) settleFoodOrderTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow, outcome settleOutcome, actor *int64) error {
+	if o.SettledAt.Valid {
+		return nil
+	}
+	p, err := loadFoodPayment(ctx, tx, o.ID)
+	if err != nil {
+		return err
+	}
+	if p == nil || p.Status != "captured" {
+		return nil // nothing was paid; if money arrives later, finishFoodPayment refunds it
+	}
+	paid := p.AmountPaise
+	var refund int64
+	reason := o.Status
+	switch outcome {
+	case settleRefundAll:
+		refund = paid
+		if err := ledgerTx(ctx, tx, o.ID, "gateway", "fee", p.GatewayPaise, nil, actor, ""); err != nil {
+			return err
+		}
+		if err := ledgerTx(ctx, tx, o.ID, "platform", "gateway_cost", -p.GatewayPaise, nil, actor, ""); err != nil {
+			return err
+		}
+	case settleCustomerCancel:
+		var settings pricing.Settings
+		if err := json.Unmarshal(o.Settings, &settings); err != nil {
+			return fmt.Errorf("order %s: settings snapshot: %w", o.PublicID, err)
+		}
+		items, err := loadFoodOrderItems(ctx, tx, o.ID)
+		if err != nil {
+			return err
+		}
+		lines := make([]pricing.Line, len(items))
+		for i, x := range items {
+			lines[i] = pricing.Line{UnitPaise: x.UnitPaise, Qty: x.Qty, GSTBps: x.GSTBps, CommissionBps: x.CommissionBps}
+		}
+		sp := pricing.Settle(o.Bill, lines, false, p.GatewayPaise, settings)
+		refund = sp.Rider // the delivery fee and the tip: no rider is paid in this plan
+		reason = "customer_cancel"
+		for _, row := range []struct {
+			party, kind string
+			amount      int64
+			ref         any
+		}{
+			{"restaurant", "food", sp.Restaurant, o.RestaurantID},
+			{"tax", "gst", sp.Tax, nil},
+			{"gateway", "fee", sp.Gateway, nil},
+			{"platform", "earning", sp.Platform, nil},
+		} {
+			if err := ledgerTx(ctx, tx, o.ID, row.party, row.kind, row.amount, row.ref, actor, ""); err != nil {
+				return err
+			}
+		}
+	default:
+		return fmt.Errorf("unknown settle outcome %d", outcome)
+	}
+	if refund > 0 {
+		refundID := newPublicID('f')
+		if _, err := tx.ExecContext(ctx, `INSERT INTO food_refunds (public_id, order_id, payment_id, amount_paise, reason, decided_by)
+			VALUES ($1, $2, $3, $4, $5, $6)`, refundID, o.ID, p.ID, refund, reason, actor); err != nil {
+			return err
+		}
+		if err := ledgerTx(ctx, tx, o.ID, "customer", "refund", refund, o.CustomerID, actor, refundID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE food_orders SET refunded_paise = refunded_paise + $2, settled_at = now(), updated_at = now() WHERE id = $1`,
+		o.ID, refund); err != nil {
+		return err
+	}
+	o.RefundedPaise += refund
+	o.SettledAt = sql.NullTime{Time: time.Now(), Valid: true}
+	// The books must balance before this transaction may commit.
+	var sum int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(sum(amount_paise), 0) FROM food_ledger WHERE order_id = $1`, o.ID).Scan(&sum); err != nil {
+		return err
+	}
+	if sum != 0 {
+		return fmt.Errorf("order %s: ledger is off by %d paise", o.PublicID, sum)
+	}
+	return nil
+}
+
+// ---------- sending refunds ----------
+
+const (
+	foodRefundMaxTries = 12
+	foodRefundBatch    = 20
+)
+
+// kickFoodRefunds sends pending refunds now instead of waiting for the next sweep. Best effort.
+func (a *App) kickFoodRefunds() {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		if _, err := a.sendFoodRefunds(ctx); err != nil {
+			slog.Warn("food refunds", "err", err)
+		}
+	}()
+}
+
+// sendFoodRefunds sends every due pending refund to Razorpay. Each refund is first claimed in its own short
+// transaction (which also schedules the retry), so two servers never send the same row at the same moment,
+// and the row's public id is the idempotency key in case one answer is lost.
+func (a *App) sendFoodRefunds(ctx context.Context) (int, error) {
+	if !a.rzpOn() {
+		return 0, nil
+	}
+	sent := 0
+	for i := 0; i < foodRefundBatch; i++ {
+		var id, amount int64
+		var publicID, paymentID, orderRef string
+		var tries int
+		err := a.db.QueryRowContext(ctx, `UPDATE food_refunds f SET tries = tries + 1, updated_at = now(),
+				next_try_at = now() + make_interval(secs => LEAST(3600, 30 * power(2, tries)))
+			FROM food_payments p, food_orders o
+			WHERE f.id = (SELECT id FROM food_refunds WHERE status = 'pending' AND next_try_at <= now() ORDER BY next_try_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+			  AND p.id = f.payment_id AND o.id = f.order_id
+			RETURNING f.id, f.public_id, f.amount_paise, f.tries, p.rzp_payment_id, 'ND-' || o.number`).
+			Scan(&id, &publicID, &amount, &tries, &paymentID, &orderRef)
+		if errors.Is(err, sql.ErrNoRows) {
+			return sent, nil
+		}
+		if err != nil {
+			return sent, err
+		}
+		// From the second try on, an earlier request may have reached Razorpay although we never saw its answer
+		// (a timeout, or our own update failing). We do not rely on Razorpay de-duplicating by header: look for a
+		// refund carrying this row's id as its receipt and adopt it, so the same refund is never paid twice.
+		var res map[string]any
+		if tries > 1 {
+			res, err = a.findFoodRefund(ctx, paymentID, publicID)
+		}
+		if err == nil && res == nil {
+			res, err = a.rzp(ctx, http.MethodPost, "/v1/payments/"+url.PathEscape(paymentID)+"/refund",
+				map[string]any{"amount": amount, "speed": "normal", "receipt": publicID, "notes": map[string]string{"order": orderRef}}, publicID)
+		}
+		if err != nil {
+			next := "pending"
+			if tries >= foodRefundMaxTries {
+				next = "failed" // staff see it in the refunds queue (admin panel, plan 4)
+				slog.Error("food refund gave up", "refund", publicID, "order", orderRef, "err", err)
+			}
+			if _, uerr := a.db.ExecContext(ctx, `UPDATE food_refunds SET status = $2, last_error = $3, updated_at = now() WHERE id = $1 AND status = 'pending'`,
+				id, next, clean(err.Error(), 300)); uerr != nil {
+				return sent, uerr
+			}
+			continue
+		}
+		status := "started"
+		if jstr(res, "status") == "processed" {
+			status = "processed"
+		}
+		if _, err := a.db.ExecContext(ctx, `UPDATE food_refunds SET status = $2, rzp_refund_id = NULLIF($3, ''), last_error = '', updated_at = now() WHERE id = $1`,
+			id, status, jstr(res, "id")); err != nil {
+			return sent, err
+		}
+		sent++
+	}
+	return sent, nil
+}
+
+// findFoodRefund returns the refund Razorpay already holds for this refund row (matched by receipt), or nil.
+func (a *App) findFoodRefund(ctx context.Context, paymentID, receipt string) (map[string]any, error) {
+	list, err := a.rzp(ctx, http.MethodGet, "/v1/payments/"+url.PathEscape(paymentID)+"/refunds?count=100", nil, "")
+	if err != nil {
+		return nil, err
+	}
+	items, _ := list["items"].([]any)
+	for _, it := range items {
+		if r, _ := it.(map[string]any); jstr(r, "receipt") == receipt {
+			return r, nil
+		}
+	}
+	return nil, nil
+}

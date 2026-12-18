@@ -598,6 +598,15 @@ func (a *App) rzpWebhook(w http.ResponseWriter, r *http.Request) error {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err // ask Razorpay to retry database failures
 		}
+		if errors.Is(err, sql.ErrNoRows) {
+			// Not a deal payment: it may belong to a food order (food_order_money.go re-fetches and checks it).
+			if _, ferr := a.foodWebhookPayment(r.Context(), p.OrderID, p.ID); ferr != nil {
+				var ae *apiError
+				if !errors.As(ferr, &ae) || ae.Status >= 500 {
+					return ferr // ask Razorpay to retry
+				}
+			}
+		}
 		if err == nil && p.Amount == amount*100 {
 			pay, err := a.rzp(r.Context(), http.MethodGet, "/v1/payments/"+url.PathEscape(p.ID), nil, "")
 			if err != nil {

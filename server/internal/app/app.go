@@ -32,7 +32,7 @@ type App struct {
 	stmts   sync.Map // prepared statements for hot queries, keyed by SQL text
 	// section on/off switches, cached briefly (services.go)
 	services serviceCache
-	cache   struct {
+	cache    struct {
 		sync.Mutex
 		at     time.Time
 		cfg    appConfig
@@ -40,13 +40,15 @@ type App struct {
 	}
 	// per-IP login budgets (burst, per minute); tests raise them because every client shares 127.0.0.1
 	otpIPBurst, verifyIPBurst float64
+	// new food orders one customer may start (burst); tests raise it
+	foodOrderBurst float64
 	// billable Google Maps calls today: lookups (place details + addresses) and suggestions
 	geoGoogle, geoGoogleSuggest googleBudget
 	geoOla, geoOlaSuggest       googleBudget
 }
 
 func New(db *sql.DB, cfg config.Config) *App {
-	a := &App{db: db, cfg: cfg, rl: newLimiter(), sms: newSMS(cfg.SMSProvider, cfg.MSG91AuthKey, cfg.MSG91Template), otpIPBurst: 10, verifyIPBurst: 20,
+	a := &App{db: db, cfg: cfg, rl: newLimiter(), sms: newSMS(cfg.SMSProvider, cfg.MSG91AuthKey, cfg.MSG91Template), otpIPBurst: 10, verifyIPBurst: 20, foodOrderBurst: 10,
 		mail: newMailer(cfg.EmailProvider, cfg.EmailAPIKey, cfg.EmailFrom)}
 	if a.cfg.UploadStore == "" {
 		a.cfg.UploadStore = "db"
@@ -244,9 +246,21 @@ func (a *App) Routes() http.Handler {
 						r.Put("/items/{itemId}/available", h(a.partnerItemAvailable))
 						r.Delete("/items/{itemId}", h(a.partnerArchiveItem))
 						r.Put("/open", h(a.partnerSetOpen))
+						r.Get("/orders", h(a.partnerOrders))
+						r.Post("/orders/{orderId}", h(a.partnerOrderAction))
 					})
+					// An order that exists stays reachable while the switch is off: its owner can still see it,
+					// finish paying (and be refunded) or cancel it. Only starting something new is behind the switch.
+					r.Get("/orders/{id}", h(a.foodMyOrder))
+					r.Post("/orders/{id}/pay", h(a.foodVerifyPayment))
+					r.Post("/orders/{id}/cancel", h(a.foodCancelOrder))
 					r.Group(func(r chi.Router) {
 						r.Use(a.requireService("food"))
+						r.Get("/addresses", h(a.foodAddresses))
+						r.Post("/addresses", h(a.foodAddAddress))
+						r.Delete("/addresses/{id}", h(a.foodRemoveAddress))
+						r.Post("/orders", h(a.foodPlaceOrder))
+						r.Get("/orders", h(a.foodMyOrders))
 						r.Get("/home", h(a.foodHome))
 						r.Get("/restaurants/{id}", h(a.foodRestaurant))
 						r.Get("/items/{id}", h(a.foodItem))
