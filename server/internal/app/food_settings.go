@@ -1,0 +1,180 @@
+package app
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+
+	"github.com/neighbor-app/server/internal/food/pricing"
+)
+
+// Food settings (docs/designs/food-delivery-v1.md §5, §7): the owner-editable numbers behind every bill.
+// One row, changed only by staff with manage_settings, with the before and after values in the audit log.
+
+type foodSettings struct {
+	pricing.Settings
+	DefaultFoodGSTBps int
+	OrdersPaused      bool
+}
+
+const foodSettingsCols = `platform_fee_paise, platform_gst_bps, base_delivery_paise, base_distance_m, per_km_paise,
+	max_distance_m, commission_cap_bps, commission_gst_bps, reel_share_num, reel_share_den, default_food_gst_bps, orders_paused`
+
+type rowQueryer interface {
+	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
+}
+
+// loadFoodSettings reads the settings row; pass lock=true inside a transaction that will change it.
+func loadFoodSettings(ctx context.Context, q rowQueryer, lock bool) (foodSettings, error) {
+	query := `SELECT ` + foodSettingsCols + ` FROM food_settings WHERE id = 1`
+	if lock {
+		query += ` FOR UPDATE`
+	}
+	var s foodSettings
+	err := q.QueryRowContext(ctx, query).Scan(&s.PlatformFeePaise, &s.PlatformGSTBps, &s.BaseDeliveryPaise, &s.BaseDistanceM,
+		&s.PerKmPaise, &s.MaxDistanceM, &s.CommissionCapBps, &s.CommissionGSTBps, &s.ReelShareNum, &s.ReelShareDen,
+		&s.DefaultFoodGSTBps, &s.OrdersPaused)
+	return s, err
+}
+
+func (s foodSettings) json() map[string]any {
+	return map[string]any{
+		"platformFeePaise": s.PlatformFeePaise, "platformGstBps": s.PlatformGSTBps,
+		"baseDeliveryPaise": s.BaseDeliveryPaise, "baseDistanceM": s.BaseDistanceM, "perKmPaise": s.PerKmPaise,
+		"maxDistanceM": s.MaxDistanceM, "commissionCapBps": s.CommissionCapBps, "commissionGstBps": s.CommissionGSTBps,
+		"reelShareNum": s.ReelShareNum, "reelShareDen": s.ReelShareDen, "defaultFoodGstBps": s.DefaultFoodGSTBps,
+		"ordersPaused": s.OrdersPaused,
+	}
+}
+
+// The hard ceilings. The database repeats them as CHECK constraints.
+const (
+	hardCommissionCapBps = 1700
+	maxGSTBps            = pricing.MaxGSTBps
+)
+
+func (s foodSettings) validate() error {
+	switch {
+	case s.PlatformFeePaise < 0 || s.PlatformFeePaise > 10000:
+		return badRequest("The platform fee must be between ₹0 and ₹100.")
+	case s.BaseDeliveryPaise < 0 || s.BaseDeliveryPaise > 20000:
+		return badRequest("The base delivery fee must be between ₹0 and ₹200.")
+	case s.PerKmPaise < 0 || s.PerKmPaise > 5000:
+		return badRequest("The per-km fee must be between ₹0 and ₹50.")
+	case s.BaseDistanceM < 500 || s.BaseDistanceM > 10000:
+		return badRequest("The base distance must be between 0.5 km and 10 km.")
+	case s.MaxDistanceM < s.BaseDistanceM || s.MaxDistanceM > 15000:
+		return badRequest("The longest delivery must be at least the base distance and at most 15 km.")
+	case s.CommissionCapBps < 0 || s.CommissionCapBps > hardCommissionCapBps:
+		return badRequest("Commission can never be more than 17%.")
+	case s.PlatformGSTBps < 0 || s.PlatformGSTBps > maxGSTBps || s.CommissionGSTBps < 0 || s.CommissionGSTBps > maxGSTBps ||
+		s.DefaultFoodGSTBps < 0 || s.DefaultFoodGSTBps > maxGSTBps:
+		return badRequest("GST must be between 0% and 28%.")
+	case s.ReelShareNum < 0 || s.ReelShareDen < 1 || s.ReelShareDen > 10000 || s.ReelShareNum > s.ReelShareDen:
+		return badRequest("The reel share must be a fraction between 0 and 1.")
+	}
+	return nil
+}
+
+// GET /v1/admin/food/settings
+func (a *App) adminFoodSettings(w http.ResponseWriter, r *http.Request) error {
+	if err := a.requireAdminPermission(r, "manage_settings"); err != nil {
+		return err
+	}
+	s, err := loadFoodSettings(r.Context(), a.db, false)
+	if err != nil {
+		return err
+	}
+	return ok(w, s.json())
+}
+
+// PUT /v1/admin/food/settings {reason, …any of the fields}: only the fields that are sent change.
+func (a *App) adminSetFoodSettings(w http.ResponseWriter, r *http.Request) error {
+	if err := a.requireAdminPermission(r, "manage_settings"); err != nil {
+		return err
+	}
+	var in struct {
+		Reason            string `json:"reason"`
+		PlatformFeePaise  *int64 `json:"platformFeePaise"`
+		PlatformGSTBps    *int   `json:"platformGstBps"`
+		BaseDeliveryPaise *int64 `json:"baseDeliveryPaise"`
+		BaseDistanceM     *int   `json:"baseDistanceM"`
+		PerKmPaise        *int64 `json:"perKmPaise"`
+		MaxDistanceM      *int   `json:"maxDistanceM"`
+		CommissionCapBps  *int   `json:"commissionCapBps"`
+		CommissionGSTBps  *int   `json:"commissionGstBps"`
+		ReelShareNum      *int   `json:"reelShareNum"`
+		ReelShareDen      *int   `json:"reelShareDen"`
+		DefaultFoodGSTBps *int   `json:"defaultFoodGstBps"`
+		OrdersPaused      *bool  `json:"ordersPaused"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	reason, err := adminReason(in.Reason)
+	if err != nil {
+		return err
+	}
+	ctx := r.Context()
+	tx, err := a.begin(ctx, "admin")
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := a.requireAdminPermissionTx(r, tx, "manage_settings"); err != nil {
+		return err
+	}
+	before, err := loadFoodSettings(ctx, tx, true)
+	if err != nil {
+		return err
+	}
+	after := before
+	setInt64(&after.PlatformFeePaise, in.PlatformFeePaise)
+	setInt(&after.PlatformGSTBps, in.PlatformGSTBps)
+	setInt64(&after.BaseDeliveryPaise, in.BaseDeliveryPaise)
+	setInt(&after.BaseDistanceM, in.BaseDistanceM)
+	setInt64(&after.PerKmPaise, in.PerKmPaise)
+	setInt(&after.MaxDistanceM, in.MaxDistanceM)
+	setInt(&after.CommissionCapBps, in.CommissionCapBps)
+	setInt(&after.CommissionGSTBps, in.CommissionGSTBps)
+	setInt(&after.ReelShareNum, in.ReelShareNum)
+	setInt(&after.ReelShareDen, in.ReelShareDen)
+	setInt(&after.DefaultFoodGSTBps, in.DefaultFoodGSTBps)
+	if in.OrdersPaused != nil {
+		after.OrdersPaused = *in.OrdersPaused
+	}
+	if after == before {
+		return badRequest("Nothing to change.")
+	}
+	if err := after.validate(); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE food_settings SET platform_fee_paise = $1, platform_gst_bps = $2, base_delivery_paise = $3,
+		base_distance_m = $4, per_km_paise = $5, max_distance_m = $6, commission_cap_bps = $7, commission_gst_bps = $8,
+		reel_share_num = $9, reel_share_den = $10, default_food_gst_bps = $11, orders_paused = $12, updated_by = $13, updated_at = now()
+		WHERE id = 1`,
+		after.PlatformFeePaise, after.PlatformGSTBps, after.BaseDeliveryPaise, after.BaseDistanceM, after.PerKmPaise,
+		after.MaxDistanceM, after.CommissionCapBps, after.CommissionGSTBps, after.ReelShareNum, after.ReelShareDen,
+		after.DefaultFoodGSTBps, after.OrdersPaused, currentUser(r).ID); err != nil {
+		return err
+	}
+	if err := a.auditTx(r, tx, "food.settings", "food_settings", map[string]any{"before": before.json(), "after": after.json(), "reason": reason}); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return ok(w, after.json())
+}
+
+func setInt(dst *int, v *int) {
+	if v != nil {
+		*dst = *v
+	}
+}
+
+func setInt64(dst *int64, v *int64) {
+	if v != nil {
+		*dst = *v
+	}
+}

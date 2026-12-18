@@ -30,6 +30,8 @@ type App struct {
 	push    *pushState
 	updates *appUpdateState
 	stmts   sync.Map // prepared statements for hot queries, keyed by SQL text
+	// section on/off switches, cached briefly (services.go)
+	services serviceCache
 	cache   struct {
 		sync.Mutex
 		at     time.Time
@@ -231,6 +233,26 @@ func (a *App) Routes() http.Handler {
 					r.Post("/me/captain/jobs/{id}", h(a.captainJobAction))
 					r.Get("/me/captain/ledger", h(a.captainLedger))
 				})
+				// Food (food_*.go). A restaurant's team sets up its menu before launch, so the partner side is not
+				// behind the `food` switch; everything a customer can reach is.
+				r.Route("/food", func(r chi.Router) {
+					r.Route("/partner/restaurants/{id}", func(r chi.Router) {
+						r.Get("/menu", h(a.partnerMenu))
+						r.Post("/categories", h(a.partnerCreateCategory))
+						r.Post("/items", h(a.partnerCreateItem))
+						r.Patch("/items/{itemId}", h(a.partnerUpdateItem))
+						r.Put("/items/{itemId}/available", h(a.partnerItemAvailable))
+						r.Delete("/items/{itemId}", h(a.partnerArchiveItem))
+						r.Put("/open", h(a.partnerSetOpen))
+					})
+					r.Group(func(r chi.Router) {
+						r.Use(a.requireService("food"))
+						r.Get("/home", h(a.foodHome))
+						r.Get("/restaurants/{id}", h(a.foodRestaurant))
+						r.Get("/items/{id}", h(a.foodItem))
+						r.Post("/quote", h(a.foodQuoteHandler))
+					})
+				})
 				r.Post("/uploads", h(a.upload))
 				r.Post("/uploads/{id}/link", h(a.fileLink))
 				r.Get("/push/config", h(a.pushConfig))
@@ -289,6 +311,17 @@ func (a *App) Routes() http.Handler {
 						r.Post("/ledger/{code}", h(a.adminLedgerSettle))
 						r.Put("/config", h(a.adminConfig))
 						r.Post("/push", h(a.adminPush))
+						r.Get("/services", h(a.adminServices))
+						r.Put("/services/{key}", h(a.adminSetService))
+						r.Get("/food/settings", h(a.adminFoodSettings))
+						r.Put("/food/settings", h(a.adminSetFoodSettings))
+						r.Get("/food/restaurants", h(a.adminRestaurants))
+						r.Post("/food/restaurants", h(a.adminCreateRestaurant))
+						r.Patch("/food/restaurants/{id}", h(a.adminUpdateRestaurant))
+						r.Post("/food/restaurants/{id}/inspection", h(a.adminInspectRestaurant))
+						r.Post("/food/restaurants/{id}/status", h(a.adminRestaurantStatus))
+						r.Patch("/food/restaurants/{id}/items/{itemId}/commission", h(a.adminItemCommission))
+						r.Post("/food/areas", h(a.adminCreateArea))
 					})
 				})
 			})
