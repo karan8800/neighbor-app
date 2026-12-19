@@ -31,7 +31,7 @@ func (a *App) staffRefundLimit(u *user) int64 {
 	switch a.adminRole(u) {
 	case "owner":
 		return math.MaxInt64 / 2
-	case "operations":
+	case "operations", "support_lead":
 		return operationsRefundLimitPaise
 	case "support":
 		return supportRefundLimitPaise
@@ -52,12 +52,13 @@ var errOwnOrder = errf(http.StatusForbidden, "own_order", "You can't act on an o
 //	refund    give amountPaise back on a closed order. bearer: platform | restaurant
 func (a *App) adminFoodOrderAction(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Action      string `json:"action"`
-		Reason      string `json:"reason"`
-		Fault       string `json:"fault"`
-		Which       string `json:"which"`
-		AmountPaise int64  `json:"amountPaise"`
-		Bearer      string `json:"bearer"`
+		Action          string `json:"action"`
+		Reason          string `json:"reason"`
+		Fault           string `json:"fault"`
+		Which           string `json:"which"`
+		AmountPaise     int64  `json:"amountPaise"`
+		Bearer          string `json:"bearer"`
+		RequestApproval bool   `json:"requestApproval"` // refund only: ask a second person instead of refunding
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
@@ -122,6 +123,7 @@ func (a *App) adminFoodOrderAction(w http.ResponseWriter, r *http.Request) error
 		return nil
 	}
 	also := []int64{}
+	auditAs := in.Action
 	wasRefunded := o.RefundedPaise
 	switch in.Action {
 	case "note", "reviewed":
@@ -223,7 +225,12 @@ func (a *App) adminFoodOrderAction(w http.ResponseWriter, r *http.Request) error
 			return err
 		}
 	case "refund":
-		if err := a.staffRefundTx(r, tx, o, in.AmountPaise, in.Bearer, detail, push); err != nil {
+		if in.RequestApproval {
+			auditAs = "refund_request"
+			if err := a.refundRequestTx(r, tx, o, in.AmountPaise, in.Bearer, reason, detail, push); err != nil {
+				return err
+			}
+		} else if err := a.staffRefundTx(r, tx, o, in.AmountPaise, in.Bearer, detail, push); err != nil {
 			return err
 		}
 	}
@@ -236,7 +243,7 @@ func (a *App) adminFoodOrderAction(w http.ResponseWriter, r *http.Request) error
 		after["delivery"] = now.Status
 	}
 	detail["after"] = after
-	if err := a.auditTx(r, tx, "admin.food.order."+in.Action, o.PublicID, detail); err != nil {
+	if err := a.auditTx(r, tx, "admin.food.order."+auditAs, o.PublicID, detail); err != nil {
 		return err
 	}
 	for _, send := range notes {
@@ -309,7 +316,7 @@ func (a *App) staffRefundTx(r *http.Request, tx *sql.Tx, o *foodOrderRow, amount
 		return err
 	}
 	if limit := a.staffRefundLimit(me); staffSoFar+amount > limit {
-		return errf(http.StatusForbidden, "over_limit", fmt.Sprintf("You can refund up to %s on one order. Ask the Owner for more.", paiseText(limit)))
+		return errf(http.StatusForbidden, "over_limit", fmt.Sprintf("You can refund up to %s on one order. Ask for approval for more.", paiseText(limit)))
 	}
 	if bearer == "restaurant" && amount > restaurantEarned {
 		return conflict("over_earned", "The restaurant earned only "+paiseText(max(restaurantEarned, 0))+" on this order.")

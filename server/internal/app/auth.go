@@ -536,7 +536,11 @@ func (a *App) pinUnlock(w http.ResponseWriter, r *http.Request) error {
 	if totp == "enroll" {
 		column, until = "admin_setup_until", time.Now().Add(totpSetupWindow)
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE sessions SET `+column+`=$2 WHERE token_hash=$1 AND user_id=$3 AND revoked_at IS NULL AND expires_at>now()`, s.TokenHash, until, u.ID)
+	var fresh any // a code typed at unlock also counts as fresh for high-risk actions
+	if totp == "on" {
+		fresh = time.Now().Add(freshCodeFor)
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE sessions SET `+column+`=$2, admin_fresh_until=$4 WHERE token_hash=$1 AND user_id=$3 AND revoked_at IS NULL AND expires_at>now()`, s.TokenHash, until, u.ID, fresh)
 	if err != nil {
 		return err
 	}

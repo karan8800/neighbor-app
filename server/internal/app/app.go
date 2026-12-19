@@ -285,6 +285,7 @@ func (a *App) Routes() http.Handler {
 				r.Get("/push/config", h(a.pushConfig))
 				r.Put("/push/device", h(a.putPushDevice))
 				r.Delete("/push/device", h(a.deletePushDevice))
+				r.Post("/staff/invite/accept", h(a.staffInviteAccept)) // the only way to become staff
 
 				// customer care desk (/crm page): staff with support_desk, unlocked with the admin PIN
 				r.Route("/crm", func(r chi.Router) {
@@ -317,6 +318,12 @@ func (a *App) Routes() http.Handler {
 						r.Delete("/pin", h(a.pinClear))
 						r.Post("/pin/lock", h(a.pinLock))
 						r.Post("/totp/reset", h(a.totpReset))
+						r.Post("/fresh", h(a.adminFresh))
+						r.Get("/staff/invites", h(a.adminInvites))
+						r.Post("/staff/invites", h(a.adminInviteCreate))
+						r.Post("/staff/invites/{id}/revoke", h(a.adminInviteRevoke))
+						r.Get("/approvals", h(a.adminApprovals))
+						r.Post("/approvals/{id}", h(a.adminApprovalAction))
 						r.Get("/overview", h(a.adminOverview))
 						r.Get("/search-report", h(a.searchReport))
 						r.Get("/stores", h(a.adminStores))
@@ -356,6 +363,7 @@ func (a *App) Routes() http.Handler {
 						r.Get("/food/orders", h(a.adminFoodOrders))
 						r.Get("/food/orders/{id}", h(a.adminFoodOrder))
 						r.Post("/food/orders/{id}", h(a.adminFoodOrderAction))
+						r.Post("/food/orders/{id}/reveal", h(a.adminFoodReveal))
 						r.Get("/food/refunds", h(a.adminFoodRefunds))
 						r.Post("/food/refunds/{id}/retry", h(a.adminFoodRefundRetry))
 						r.Get("/food/riders", h(a.adminFoodRiders))
