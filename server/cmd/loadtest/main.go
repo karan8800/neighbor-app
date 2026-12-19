@@ -41,7 +41,9 @@ func main() {
 	dur := flag.Duration("d", 30*time.Second, "test duration")
 	writes := flag.Float64("writes", 0.1, "share of requests that are writes (offers, or store orders)")
 	scenario := flag.String("scenario", "feed", "feed (posts and offers) or store (store orders, bags and captain jobs; see store.go)")
+	allowRemote := flag.Bool("allow-remote-db", false, "allow a database that is not on this machine (it must be disposable: users are deleted)")
 	flag.Parse()
+	must(checkTarget(*dbURL, *allowRemote))
 
 	db, err := sql.Open("postgres", *dbURL)
 	must(err)
