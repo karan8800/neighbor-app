@@ -9,6 +9,8 @@ feed refresh (90%) or an offer (10%, which also triggers realtime fan-out to eve
 
 ```
 go run ./cmd/loadtest -db $DATABASE_URL -url http://localhost:8081 -users 3000 -posts 2000 -c <clients> -d 30s
+# The tool deletes test users, so it refuses any database that is not on this machine (localhost) unless you
+# pass -allow-remote-db. Never point it at production.
 ```
 
 | Concurrent clients | Requests/s | p50 | p95 | p99 | Errors |
