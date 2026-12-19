@@ -289,6 +289,7 @@ function pinScreen() {
   gate(`<form id="pinForm" novalidate style="display:flex;flex-direction:column;gap:12px">
       <h2>Care desk locked</h2><p>Enter your PIN to open the care desk</p>
       <input id="pinIn" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" aria-label="PIN">
+      <input id="codeIn" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="6-digit code from your authenticator app" aria-label="6-digit code from your authenticator app" hidden>
       <p class="err" id="pinErr" role="alert" hidden></p>
       <button class="btn" type="submit" id="pinBtn">Unlock</button></form>`);
   const inp = $("#pinIn"), errEl = $("#pinErr"), btn = $("#pinBtn");
@@ -299,8 +300,22 @@ function pinScreen() {
     const show = m => { errEl.textContent = m; errEl.hidden = false; };
     if (!/^\d{4,8}$/.test(pin)) return show("The PIN is 4 to 8 digits.");
     btn.disabled = true;
-    try { await api("POST", "/admin/pin/unlock", { pin }); st.screen = ""; await boot(); }
-    catch (err) { inp.value = ""; if (err.status === 401) return signInScreen(); show(err.message || "That PIN is wrong."); }
+    const codeIn = $("#codeIn"), code = codeIn.value.trim(), body = { pin };
+    if (!codeIn.hidden) {
+      if (!code) return show("Enter the 6-digit code from your authenticator app.");
+      if (/^\d{6}$/.test(code)) body.code = code; else body.backupCode = code;
+    }
+    try {
+      const r = await api("POST", "/admin/pin/unlock", body);
+      if (r && r.totp === "enroll") return show("Two-step login is not set up yet. Open the NeighborDoor website, go to Admin, enter your PIN and follow the setup. Then come back here.");
+      st.screen = ""; await boot();
+    }
+    catch (err) {
+      if (err.status === 401) return signInScreen();
+      if (err.code === "totp_required") { codeIn.hidden = false; codeIn.focus(); return show("Now enter the 6-digit code from your authenticator app."); }
+      if (codeIn.hidden) inp.value = ""; else codeIn.value = "";
+      show(err.message || "That PIN is wrong.");
+    }
     finally { if (btn.isConnected) btn.disabled = false; }
   });
 }

@@ -7249,7 +7249,7 @@ async function loadSearchReport(days) {
   } finally { if (my === adminUI.reportSeq) el.removeAttribute('aria-busy'); }
 }
 function adminLockCard() {
-  return `<div class="card admin-record"><b>Protected admin session</b><p class="muted">${PIN.dedicated ? 'Your separate admin PIN protects this panel.' : 'Your account PIN protects this panel.'} The panel locks after ${PIN_IDLE_MIN} minutes without use.</p><div class="acts"><button class="btn sm ghost" data-act="${PIN.dedicated ? 'pin-change' : 'pin-set'}">${PIN.dedicated ? 'Change admin PIN' : 'Add separate admin PIN'}</button><button class="btn sm ghost" data-act="pin-lock">Lock now</button></div></div>`;
+  return `<div class="card admin-record"><b>Protected admin session</b><p class="muted">${PIN.dedicated ? 'Your separate admin PIN protects this panel.' : 'Your account PIN protects this panel.'} The panel locks after ${PIN_IDLE_MIN} minutes without use.</p><div class="acts"><button class="btn sm ghost" data-act="${PIN.dedicated ? 'pin-change' : 'pin-set'}">${PIN.dedicated ? 'Change admin PIN' : 'Add separate admin PIN'}</button>${PIN.totp === 'on' ? '<button class="btn sm ghost" data-act="totp-reset">Move authenticator to a new phone</button>' : ''}<button class="btn sm ghost" data-act="pin-lock">Lock now</button></div></div>`;
 }
 function adminSelect(id, label, values, selected) {
   return `<label class="field"><span>${label}</span><select id="${id}" data-admin-filter="${id.replace('admFilter_', '')}">${values.map(([value, title]) => `<option value="${value}" ${selected === value ? 'selected' : ''}>${title}</option>`).join('')}</select></label>`;
@@ -7803,11 +7803,11 @@ function adminRoleSheet(uid) {
 
 // ---------- admin PIN lock (checked by the server) ----------
 const PIN_IDLE_MIN = 15;
-const PIN = { set: false, dedicated: false, unlocked: false, loaded: false, expires: 0 };
+const PIN = { set: false, dedicated: false, unlocked: false, loaded: false, expires: 0, totp: "off" };
 const adminOk = () => S.isAdmin && PIN.loaded && PIN.unlocked && Date.now() < PIN.expires;
 async function loadPin() {
   const auth = authGeneration;
-  try { const r = await http("GET", "/admin/pin"); if (auth !== authGeneration || !S.isAdmin) return; PIN.set = r.pinSet === true; PIN.dedicated = r.dedicatedPinSet === true; PIN.unlocked = r.unlocked === true; PIN.loaded = true; PIN.expires = Date.now() + PIN_IDLE_MIN * 60000; }
+  try { const r = await http("GET", "/admin/pin"); if (auth !== authGeneration || !S.isAdmin) return; PIN.set = r.pinSet === true; PIN.dedicated = r.dedicatedPinSet === true; PIN.unlocked = r.unlocked === true; PIN.totp = ["on", "enroll"].includes(r.totp) ? r.totp : "off"; PIN.loaded = true; PIN.expires = Date.now() + PIN_IDLE_MIN * 60000; }
   catch (e) { PIN.loaded = false; if (e.code !== "forbidden") toast("Couldn't check your admin lock. Try again in a moment."); }
 }
 function lockAdmin(msg) {
@@ -7823,6 +7823,7 @@ function pinLockSheet() {
   showSheet(`<div class="sh-head"><span class="ic-sm" style="--k:var(--ink)">${ic("shield")}</span><div class="mid"><h3>Admin panel locked</h3><p>${PIN.dedicated ? 'Enter your separate admin PIN' : 'Enter your account PIN'}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <form class="sh-body" id="pinForm" novalidate>
       <label class="field" id="pinWrap"><span>PIN</span><input id="pinIn" class="pin-in" type="password" inputmode="numeric" autocomplete="off" maxlength="8"></label>
+      <label class="field" id="codeWrap" ${PIN.totp === "on" ? "" : "hidden"}><span>6-DIGIT CODE FROM YOUR AUTHENTICATOR APP</span><input id="codeIn" inputmode="numeric" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="123456 or a backup code"></label>
       <label class="field" id="recWrap" hidden><span>RECOVERY CODE</span><input id="recIn" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="ABCD-EFGH-JKLM"></label>
       <button class="btn full" type="submit" id="pinBtn">Unlock</button>
       ${PIN.dedicated ? '<button class="btn full ghost" type="button" id="pinForgot">Forgot admin PIN? Use recovery code</button>' : '<p class="muted">Forgot your account PIN? Log out and use the recovery option on the login screen.</p><button class="btn full ghost" type="button" data-act="logout">Log out</button>'}
@@ -7836,15 +7837,83 @@ function pinLockSheet() {
     busy($("#pinBtn"), async () => {
       const body = recMode ? { recovery: $("#recIn").value } : { pin: $("#pinIn").value };
       if (!recMode && !/^\d{4,8}$/.test(body.pin)) return toast("The PIN is 4 to 8 digits");
-      try { await http("POST", "/admin/pin/unlock", body); }
-      catch (err) { if (!recMode) $("#pinIn").value = ""; return toast(err.serverMessage || "That PIN is wrong"); }
+      const codeShown = !$("#codeWrap").hidden, code = $("#codeIn").value.trim();
+      if (codeShown) {
+        if (!code) return toast("Enter the 6-digit code from your authenticator app");
+        if (/^\d{6}$/.test(code)) body.code = code; else body.backupCode = code;
+      }
+      let r;
+      try { r = await http("POST", "/admin/pin/unlock", body); }
+      catch (err) {
+        if (err.code === "totp_required") { $("#codeWrap").hidden = false; $("#codeIn").focus(); return toast("Now enter the 6-digit code from your authenticator app"); }
+        if (codeShown) $("#codeIn").value = ""; else if (!recMode) $("#pinIn").value = "";
+        return toast(err.serverMessage || "That PIN is wrong");
+      }
+      if (r && r.totp === "enroll") return totpSetupSheet();
       await loadPin();
       if (recMode) toast('Separate admin PIN recovered. Your account PIN remains protected.');
       closeSheet(); go("admin");
     });
   });
 }
+// Two-step login: after the PIN, staff connect an authenticator app once. The server decides when this is needed.
+async function totpSetupSheet() {
+  let s;
+  try { s = await http("POST", "/admin/totp/setup", {}); }
+  catch (err) { closeSheet(); return toast(err.serverMessage || "Couldn't start the setup. Enter your PIN again."); }
+  const key = str(s.secret, 64), uri = str(s.uri, 300);
+  showSheet(`<div class="sh-head"><span class="ic-sm" style="--k:var(--ink)">${ic("shield")}</span><div class="mid"><h3>Set up two-step login</h3><p>Needed once. It keeps the admin panel safe even if someone learns your PIN.</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <form class="sh-body" id="totpForm" novalidate>
+      <p>1. Install <b>Google Authenticator</b> (or any authenticator app) on your phone.</p>
+      <p>2. In the app tap <b>+</b> and <b>Scan a QR code</b>, then scan this:</p>
+      <div style="display:flex;justify-content:center"><div id="totpQR" style="background:#fff;padding:10px;border-radius:12px"></div></div>
+      <p class="muted">Can't scan? Choose <b>Enter a setup key</b>, name it NeighborDoor and type this key:</p>
+      <div class="code" style="word-break:break-all">${esc(key.replace(/(.{4})/g, "$1 ").trim())}</div>
+      <div class="acts" style="justify-content:center">${copyBtn(key)}${uri.startsWith("otpauth://") ? `<a class="btn sm ghost" href="${esc(uri)}">Open authenticator on this phone</a>` : ""}</div>
+      <p>3. Type the 6-digit code the app shows now.</p>
+      <label class="field"><span>6-DIGIT CODE</span><input id="totpIn" class="pin-in" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
+      <button class="btn full" type="submit">Turn on two-step login</button>
+    </form>`);
+  if (uri.startsWith("otpauth://")) renderQR($("#totpQR"), uri); else $("#totpQR").parentElement.remove();
+  setTimeout(() => $("#totpIn")?.focus(), 50);
+  const f = $("#totpForm");
+  f.addEventListener("submit", e => {
+    e.preventDefault();
+    busy(f.querySelector("button[type=submit]"), async () => {
+      const code = $("#totpIn").value.trim();
+      if (!/^\d{6}$/.test(code)) return toast("The code is 6 digits");
+      let r;
+      try { r = await http("POST", "/admin/totp/confirm", { code }); }
+      catch (err) { $("#totpIn").value = ""; return toast(err.serverMessage || "That code is wrong"); }
+      await loadPin();
+      const codes = (Array.isArray(r.backupCodes) ? r.backupCodes : []).map(c => str(c, 20)).filter(Boolean);
+      showSheet(`<div class="sh-head"><div class="mid"><h3>Save your backup codes</h3><p>Shown only once</p></div></div>
+        <div class="sh-body"><p>If you lose your phone, one of these codes works in place of the 6-digit code. Each works once. Write them down or keep them in your password manager.</p>
+          <div class="code" style="white-space:pre-line">${esc(codes.join("\n"))}</div><div class="acts" style="justify-content:center">${copyBtn(codes.join("\n"))}</div>
+          <button class="btn full" data-act="close-sheet">I've saved them</button></div>`, () => go("admin"));
+    });
+  });
+}
+function totpResetSheet() {
+  showSheet(`<div class="sh-head"><span class="ic-sm" style="--k:var(--ink)">${ic("shield")}</span><div class="mid"><h3>Move to a new phone</h3><p>This removes your authenticator. You set it up again after your PIN.</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
+    <form class="sh-body" id="totpResetForm" novalidate>
+      <label class="field"><span>6-DIGIT CODE OR A BACKUP CODE</span><input id="totpResetIn" inputmode="numeric" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12"></label>
+      <button class="btn full danger" type="submit">Remove my authenticator</button>
+    </form>`);
+  const f = $("#totpResetForm");
+  f.addEventListener("submit", e => {
+    e.preventDefault();
+    busy(f.querySelector("button[type=submit]"), async () => {
+      const code = $("#totpResetIn").value.trim();
+      if (!code) return toast("Enter a code");
+      try { await http("POST", "/admin/totp/reset", /^\d{6}$/.test(code) ? { code } : { backupCode: code }); }
+      catch (err) { $("#totpResetIn").value = ""; return toast(err.serverMessage || "That code is wrong"); }
+      PIN.totp = "enroll"; closeSheet(); lockAdmin("Authenticator removed. Enter your PIN to set up a new one.");
+    });
+  });
+}
 function pinSetSheet(mode) { // A separate PIN never changes the account login PIN.
+
   if (!['set','change'].includes(mode)) return;
   showSheet(`<div class="sh-head"><span class="ic-sm" style="--k:var(--ink)">${ic("shield")}</span><div class="mid"><h3>${mode === "change" ? "Change admin PIN" : "Set an admin PIN"}</h3><p>4 to 8 digits. Your account PIN stays unchanged.</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div>
     <form class="sh-body" id="pinSetForm" novalidate>
@@ -8461,6 +8530,7 @@ document.addEventListener("click", e => {
   if (act === "photo") return lightbox([a.dataset.img]);
   if (act === "vplay") return voiceToggle(a.dataset.id, a.closest(".m-voice")?.dataset.d);
   if (act.startsWith("adm-")) return adminAction(a);
+  if (act === "totp-reset") { if (!adminOk()) return pinLockSheet(); return totpResetSheet(); }
   if (act === "pin-set" || act === "pin-change") { if (!adminOk()) return pinLockSheet(); return pinSetSheet(act.slice(4)); }
   if (act === "pin-lock") return lockAdmin("Admin panel locked");
   if (act === "copy") {

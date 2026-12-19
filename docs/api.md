@@ -508,8 +508,11 @@ Permission checks are server-side. Explicit `OWNER_EMAILS` / `OWNER_PHONES` iden
 | Method | Path | Body / response |
 |---|---|---|
 | GET | `/admin/access` | role, permissions, current staff identity, ownerConfigured |
-| GET | `/admin/pin` | pinSet, dedicatedPinSet, unlocked |
-| POST | `/admin/pin/unlock` | `{pin}` or one-use `{recovery}`; separate panel PIN or account PIN fallback |
+| GET | `/admin/pin` | pinSet, dedicatedPinSet, unlocked, `totp`: `off` (the server has no `ADMIN_SECRET_KEY`: PIN only), `on` (the unlock also needs a code) or `enroll` (set up the authenticator after the PIN) |
+| POST | `/admin/pin/unlock` | `{pin}` or one-use `{recovery}`; separate panel PIN or account PIN fallback. With two-step login `on` also `{code}` (6 digits) or `{backupCode}` (one use): 400 `totp_required` when missing; a wrong code counts as a failed try (5 lock for 15 min). With `enroll` the answer is `{unlocked: false, totp: "enroll"}` and only the two setup calls below work, for 10 minutes. Logging in no longer opens the panel when two-step login is on |
+| POST | `/admin/totp/setup` | → `{secret, uri}` (base32 key and `otpauth://` link for the authenticator app). Only in the setup window. 409 `totp_off`, `totp_set`; 423 `admin_locked` |
+| POST | `/admin/totp/confirm` | `{code}` → `{unlocked: true, backupCodes: [8 codes]}`, shown once. Audited `admin.totp_enrolled`. 409 `totp_no_setup` |
+| POST | `/admin/totp/reset` | `{code}` or `{backupCode}`; unlocked panel. Removes the staff member's own authenticator and locks their sessions. Audited `admin.totp_reset`. The Owner resets another staff member with `POST /admin/users/{id}` `{action: "reset_2fa", reason}` (`manage_staff`) |
 | PUT / DELETE | `/admin/pin` | `{pin}` set separate panel PIN / remove it while retaining account PIN protection |
 | POST | `/admin/pin/lock` | Locks this session |
 | GET | `/admin/overview` | Global stats/byKind; financial totals only with view_finance; config/access |

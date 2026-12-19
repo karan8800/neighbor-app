@@ -161,7 +161,9 @@ func (a *App) loginPin(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if t.role == "admin" { // a separate panel PIN, when configured, still needs its own unlock
+	// A separate panel PIN, when configured, still needs its own unlock. With two-step login on, logging in
+	// never opens the panel: that always takes the PIN and a code (pinUnlock).
+	if t.role == "admin" && !a.totpOn() {
 		if _, err := tx.ExecContext(ctx, `UPDATE sessions SET admin_unlocked_until = $2 WHERE token_hash = $1
 			AND NOT EXISTS (SELECT 1 FROM users WHERE id=$3 AND admin_pin_hash<>'')`, sha(token), time.Now().Add(adminUnlockIdle), t.userID); err != nil {
 			return err
