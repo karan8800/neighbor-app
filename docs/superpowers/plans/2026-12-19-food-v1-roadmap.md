@@ -13,7 +13,9 @@ A plan is written in detail only when the one before it is merged, so it can use
 | **2** | **Ordering and money** ([plan](2026-12-19-food-v1-plan-2-ordering.md)) | Addresses, server cart, orders state machine, Razorpay payment and refunds, ledger, every row of spec 7.4 | 1 |
 | **3** | **Dispatch** ([plan](2026-12-19-food-v1-plan-3-dispatch.md)) | Rider offers, pickup/delivery codes, seal photo, tracking, timers, rider pay and every delivery ending | 2 |
 | **3b** | **Kitchen controls** ([plan](2026-12-19-food-v1-plan-3b-kitchen-controls.md)) | A dish that cannot be made (customer chooses, partial refund), more time once, busy mode | 3 |
-| 4 | Admin panel | RBAC levels, TOTP, approvals, audit before/after; Restaurants, Riders, Orders, Refunds modules | 1 (parallel with 2–3) |
+| **4a** | **Staff tools for orders** ([plan](2026-12-19-food-v1-plan-4a-staff-tools.md)) | Staff see every order, the ones that need a person, refunds, riders and kitchen health; cancel, fail, move to another rider, unlock a code, refund within a role limit, retry a stuck refund | 3b |
+| 4b | Staff accounts | `admin_users`, levels 0–3, roles with limits, invites, TOTP and recovery codes, approvals, PII reveal log; replaces `users.role`, `admin_scope` and the admin PIN in one release | 4a |
+| 4c | Admin panel pages | The web pages for 4a and 4b on the admin origin with its own CSP | 4a, 4b |
 | 5 | Flutter base + customer app | Three flavors, shared design system, customer app to the Penpot design | 2, 3 |
 | 6 | Partner app and rider app | Restaurant and rider apps to their Penpot wiring | 3, 5 |
 | 7 | Trust | Ratings, reviews, complaints, flags, strikes, appeals | 2 |

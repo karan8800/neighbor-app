@@ -369,6 +369,11 @@ func (a *App) settleFoodOrderTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow
 	case pricing.EndNoRider:
 		reason = "no_rider"
 		rows = append(rows, row{"platform", "no_rider_cost", sp.Platform, nil})
+	case pricing.EndPlatformCancel:
+		riderKind, reason = "cancel_pay", "staff_cancel"
+		rows = append(rows, row{"platform", "staff_cancel_cost", sp.Platform, nil})
+	case pricing.EndFailed, pricing.EndFailedRider:
+		rows = append(rows, row{"platform", "failed_cost", sp.Platform, nil})
 	default:
 		rows = append(rows, row{"platform", "earning", sp.Platform, nil})
 	}

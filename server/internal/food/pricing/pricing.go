@@ -198,6 +198,15 @@ const (
 	// EndNoRider: the kitchen cooked but no rider could be found. Everything goes back to the customer and the
 	// restaurant is still paid for the food, as it was promised; NeighborDoor bears it.
 	EndNoRider
+	// EndPlatformCancel: NeighborDoor staff ended it after Accept and before pickup, and neither the customer nor
+	// the kitchen is to blame. Everything goes back, the restaurant is paid for the food, and a rider who was
+	// already assigned gets the cancel pay; NeighborDoor bears it.
+	EndPlatformCancel
+	// EndFailed: staff ended it after pickup (an accident, spilled food). Everything goes back and the restaurant
+	// is paid, and so is the rider for the ride. The tip is refunded. NeighborDoor bears it.
+	EndFailed
+	// EndFailedRider: as EndFailed, but the rider caused it and is not paid.
+	EndFailedRider
 )
 
 // Closing is what Close needs to know beyond the bill.
@@ -240,6 +249,19 @@ func Close(b Bill, lines []Line, c Closing, s Settings) Split {
 	case EndNoRider:
 		sp.Commission, sp.CommissionGST = full.Commission, full.CommissionGST
 		sp.Restaurant, sp.Tax = full.Restaurant, full.CommissionGST
+		sp.Refund = b.ToPay
+	case EndPlatformCancel:
+		sp.Commission, sp.CommissionGST = full.Commission, full.CommissionGST
+		sp.Restaurant, sp.Tax = full.Restaurant, full.CommissionGST
+		sp.Rider = cancelPay
+		sp.Refund = b.ToPay
+	case EndFailed, EndFailedRider:
+		sp.Commission, sp.CommissionGST = full.Commission, full.CommissionGST
+		sp.Restaurant, sp.Tax = full.Restaurant, full.CommissionGST
+		if c.Ending == EndFailed {
+			sp.RiderBonus = c.WaitBonus
+			sp.Rider = b.DeliveryFee + c.WaitBonus
+		}
 		sp.Refund = b.ToPay
 	default: // EndRefundAll, and anything unknown gives the money back
 		sp.Refund = b.ToPay
