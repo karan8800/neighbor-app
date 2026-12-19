@@ -294,15 +294,45 @@ func (a *App) changePin(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	u := currentUser(r)
-	if !a.rl.allow(fmt.Sprintf("pin:%d", u.ID), 5, 1) {
+	if !a.rl.allow(fmt.Sprintf("pin:%d", u.ID), 10, 2) { // spam guard only; the stored lock below stops guessing
 		return errf(http.StatusTooManyRequests, "pin_locked", "Too many tries. Wait a few minutes and try again.")
 	}
-	var cur string
-	if err := a.db.QueryRowContext(r.Context(), `SELECT pin_hash FROM users WHERE id = $1`, u.ID).Scan(&cur); err != nil {
+	// Wrong tries here count against the same stored lock as wrong PINs at login. The in-memory limiter above
+	// alone let a stolen, logged-in phone try about 1,400 PINs a day.
+	ctx := r.Context()
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	if cur != "" && !checkSecret(cur, in.Current) {
-		return errf(http.StatusBadRequest, "pin_wrong", "Your current PIN is wrong.")
+	defer tx.Rollback()
+	var cur, email string
+	var fails int
+	var locked sql.NullTime
+	if err := tx.QueryRowContext(ctx, `SELECT pin_hash, COALESCE(email, ''), pin_fails, pin_locked_until FROM users WHERE id = $1 FOR UPDATE`, u.ID).Scan(&cur, &email, &fails, &locked); err != nil {
+		return err
+	}
+	if cur != "" {
+		canEmail := email != "" && a.mail != nil
+		if locked.Valid && locked.Time.After(time.Now()) {
+			return a.pinLocked(locked.Time, canEmail)
+		}
+		if !checkSecret(cur, in.Current) {
+			fails++
+			var lock any
+			if fails >= pinMaxFails {
+				lock, fails = time.Now().Add(pinLockFor), 0
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE users SET pin_fails = $2, pin_locked_until = $3 WHERE id = $1`, u.ID, fails, lock); err != nil {
+				return err
+			}
+			if err := tx.Commit(); err != nil {
+				return err
+			}
+			if lock != nil {
+				return a.pinLocked(lock.(time.Time), canEmail)
+			}
+			return errf(http.StatusBadRequest, "pin_wrong", "Your current PIN is wrong.")
+		}
 	}
 	if !validPin(in.Pin) {
 		return badRequest("Use 4 to 8 digits that aren't easy to guess (not 1234 or 1111).")
@@ -310,8 +340,11 @@ func (a *App) changePin(w http.ResponseWriter, r *http.Request) error {
 	if in.Pin == in.Current {
 		return badRequest("The new PIN is the same as the old one.")
 	}
-	if _, err := a.db.ExecContext(r.Context(), `UPDATE users SET pin_hash = $2, recovery_hash = '', pin_fails = 0, pin_locked_until = NULL, updated_at = now() WHERE id = $1`,
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET pin_hash = $2, recovery_hash = '', pin_fails = 0, pin_locked_until = NULL, updated_at = now() WHERE id = $1`,
 		u.ID, hashSecret(in.Pin)); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	a.audit(r, "pin.changed", u.PublicID, nil)

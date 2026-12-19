@@ -117,7 +117,7 @@ func (a *App) Routes() http.Handler {
 	})
 
 	r.Route("/v1", func(r chi.Router) {
-		r.Use(a.cors, a.csrf, a.ipLimit)
+		r.Use(a.cors, a.csrf, a.ipLimit, a.deadline)
 
 		// Public downloads never need a login or a database lookup. The GitHub token remains
 		// inside the server; clients only see a vetted, same-origin download path.
@@ -378,6 +378,25 @@ func (a *App) Routes() http.Handler {
 }
 
 // ---------- middleware ----------
+
+// requestTimeout bounds every API request. database/sql cancels the running query when the request's context
+// ends, so a stuck query or a slow outside service gives its pooled connection back instead of holding it.
+const requestTimeout = 25 * time.Second
+
+// deadline puts requestTimeout on API requests. The realtime socket and file transfers are long-lived by
+// nature and keep the plain request context.
+func (a *App) deadline(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if p == "/v1/ws" || strings.HasPrefix(p, "/v1/uploads") || strings.HasPrefix(p, "/v1/app-update/apk/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
 
 type ctxKey int
 

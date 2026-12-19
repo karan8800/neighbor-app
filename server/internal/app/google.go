@@ -210,9 +210,16 @@ func (a *App) googleLogin(w http.ResponseWriter, r *http.Request) error {
 		if other.Valid {
 			return conflict("google_taken", "This Google account is already used by another NeighborDoor account.")
 		}
-		if _, err := a.db.ExecContext(ctx, `UPDATE users SET google_sub = $2, email = $3, updated_at = now() WHERE id = $1`, u.ID, c.Sub, c.Email); err != nil {
+		// Only an account without Google, or with this same Google account, is updated. Swapping to a different
+		// one is refused: with a stolen logged-in phone it would hand the account over for good.
+		res, err := a.db.ExecContext(ctx, `UPDATE users SET google_sub = $2, email = $3, updated_at = now() WHERE id = $1 AND (google_sub IS NULL OR google_sub = $2)`, u.ID, c.Sub, c.Email)
+		if err != nil {
 			return err
 		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return conflict("google_linked", "This account already uses another Google account. Contact support to change it.")
+		}
+		a.audit(r, "google.linked", u.PublicID, nil)
 		return ok(w, map[string]any{"ok": true, "email": c.Email})
 	}
 	tx, err := a.db.BeginTx(ctx, nil)

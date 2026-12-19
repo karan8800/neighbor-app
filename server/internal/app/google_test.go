@@ -120,6 +120,17 @@ func TestGoogleLoginAndOneDevice(t *testing.T) {
 	if c.must("GET", "/v1/me", nil)["phone"] != "+919876500201" {
 		t.Fatal("linked Google login should open the phone account")
 	}
+	// a logged-in session cannot quietly swap the account's Google identity for another one (a stolen phone
+	// would otherwise keep the account for good); linking the same one again is harmless
+	swap := g.token(claims(map[string]any{"sub": "3003", "email": "thief@gmail.com"}), "k1", g.key)
+	if code, res := c.do("POST", "/v1/auth/google", map[string]any{"credential": swap, "link": true}); code != 409 || errCode(res) != "google_linked" {
+		t.Fatalf("a second Google account replaced the first: %d %v", code, res)
+	}
+	var sub, email string
+	if err := testApp.db.QueryRow(`SELECT google_sub, email FROM users WHERE phone = '+919876500201'`).Scan(&sub, &email); err != nil || sub != "2002" || email != "ravi@gmail.com" {
+		t.Fatalf("the Google identity changed: %q %q (%v)", sub, email, err)
+	}
+	c.must("POST", "/v1/auth/google", map[string]any{"credential": link, "link": true})
 	// a Google account already used elsewhere can't be linked to another account
 	d := client("d")
 	d.login("+919876500202", 28.42, 77.33, "Dev")
