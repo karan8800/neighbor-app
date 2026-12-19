@@ -327,10 +327,7 @@ func (a *App) settleFoodOrderTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow
 	if err != nil {
 		return err
 	}
-	lines := make([]pricing.Line, len(items))
-	for i, x := range items {
-		lines[i] = pricing.Line{UnitPaise: x.UnitPaise, Qty: x.Qty, GSTBps: x.GSTBps, CommissionBps: x.CommissionBps}
-	}
+	lines, _ := splitLines(items) // a dish taken off the bill was refunded then and is nobody's money now
 	closing := pricing.Closing{Ending: ending, GatewayPaise: p.GatewayPaise}
 	var rider any
 	t, err := loadDeliveryTask(ctx, tx, false, o.ID)

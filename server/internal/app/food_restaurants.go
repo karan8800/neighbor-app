@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -31,20 +32,30 @@ type restaurantRow struct {
 	IsOpen        bool
 	RatingSum     int64
 	RatingCount   int
+	BusyUntil     sql.NullTime // busy mode: orders accepted before this time get BusyExtraMin more minutes
+	BusyExtraMin  int
 }
 
 const restaurantCols = `r.id, r.public_id, r.name, r.kind, r.status, r.address, ST_Y(r.loc::geometry), ST_X(r.loc::geometry),
-	r.fssai_no, r.gstin, r.commission_bps, r.min_order_paise, r.prep_minutes, r.is_open, r.rating_sum, r.rating_count, r.phone`
+	r.fssai_no, r.gstin, r.commission_bps, r.min_order_paise, r.prep_minutes, r.is_open, r.rating_sum, r.rating_count, r.phone, r.busy_until, r.busy_extra_min`
 
 // scanRestaurant reads restaurantCols, then any extra columns the query selected after them.
 func scanRestaurant(s interface{ Scan(...any) error }, extra ...any) (*restaurantRow, error) {
 	var x restaurantRow
 	err := s.Scan(append([]any{&x.ID, &x.PublicID, &x.Name, &x.Kind, &x.Status, &x.Address, &x.Lat, &x.Lng, &x.FSSAI, &x.GSTIN,
-		&x.CommissionBps, &x.MinOrderPaise, &x.PrepMinutes, &x.IsOpen, &x.RatingSum, &x.RatingCount, &x.Phone}, extra...)...)
+		&x.CommissionBps, &x.MinOrderPaise, &x.PrepMinutes, &x.IsOpen, &x.RatingSum, &x.RatingCount, &x.Phone, &x.BusyUntil, &x.BusyExtraMin}, extra...)...)
 	if err != nil {
 		return nil, err
 	}
 	return &x, nil
+}
+
+// busyExtra is the extra cooking time right now: busy mode ends by itself.
+func (x *restaurantRow) busyExtra() int {
+	if x.BusyUntil.Valid && x.BusyUntil.Time.After(time.Now()) {
+		return x.BusyExtraMin
+	}
+	return 0
 }
 
 func (x *restaurantRow) rating() any {
@@ -60,6 +71,7 @@ func (x *restaurantRow) adminJSON() map[string]any {
 		"id": x.PublicID, "name": x.Name, "kind": x.Kind, "status": x.Status, "address": x.Address, "lat": x.Lat, "lng": x.Lng,
 		"fssaiNo": x.FSSAI, "gstin": x.GSTIN, "commissionBps": x.CommissionBps, "minOrderPaise": x.MinOrderPaise,
 		"prepMinutes": x.PrepMinutes, "isOpen": x.IsOpen, "rating": x.rating(), "ratingCount": x.RatingCount, "phone": x.Phone,
+		"busyExtraMin": x.busyExtra(),
 	}
 }
 

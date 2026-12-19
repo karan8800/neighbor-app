@@ -2,7 +2,6 @@ package app
 
 import (
 	"database/sql"
-	"math"
 	"net/http"
 	"time"
 
@@ -21,6 +20,7 @@ func (o *foodOrderRow) partnerJSON(items []foodOrderItem, customerName, delivery
 		"itemTotalPaise": o.Bill.ItemTotal, "cancelBy": o.CancelBy, "cancelReason": o.CancelReason,
 		"placedAt": nullTime(o.PlacedAt), "acceptBy": nullTime(o.AcceptBy), "acceptedAt": nullTime(o.AcceptedAt), "readyAt": nullTime(o.ReadyAt),
 		"pickedAt": nullTime(o.PickedAt), "delivery": nil,
+		"holdUntil": nullTime(o.HoldUntil), "extendedMin": o.ExtendedMin, "promisedAt": nullTime(o.PromisedAt),
 	}
 	if deliveryStatus != "" {
 		j["delivery"] = map[string]any{"status": deliveryStatus, "rider": firstName(riderName)}
@@ -93,19 +93,23 @@ func (a *App) partnerOrders(w http.ResponseWriter, r *http.Request) error {
 	return ok(w, map[string]any{"items": items})
 }
 
-// POST /v1/food/partner/restaurants/{id}/orders/{orderId} {action, reason, photoId, otp}
+// POST /v1/food/partner/restaurants/{id}/orders/{orderId} {action, reason, photoId, otp, itemIds, minutes}
 //
-//	accept  start cooking; a rider is searched from this moment
+//	accept       start cooking; a rider is searched from this moment
+//	unavailable  before accepting: itemIds cannot be made; the customer chooses (food_order_changes.go)
+//	extend       while cooking, once: minutes (5 or 10) more
 //	reject  before accepting, with a reason: full refund
 //	ready   packed and sealed: needs photoId, a photo of the sealed bag taken by this staff member
 //	pickup  hand the bag to the rider: needs otp, the 4-digit code the rider reads out
 //	cancel  after accepting, with a reason: full refund
 func (a *App) partnerOrderAction(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Action  string `json:"action"`
-		Reason  string `json:"reason"`
-		PhotoID string `json:"photoId"`
-		OTP     string `json:"otp"`
+		Action  string   `json:"action"`
+		Reason  string   `json:"reason"`
+		PhotoID string   `json:"photoId"`
+		OTP     string   `json:"otp"`
+		ItemIDs []string `json:"itemIds"`
+		Minutes int      `json:"minutes"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
@@ -113,6 +117,12 @@ func (a *App) partnerOrderAction(w http.ResponseWriter, r *http.Request) error {
 	reason := clean(in.Reason, 200)
 	if (in.Action == "reject" || in.Action == "cancel") && len([]rune(reason)) < 3 {
 		return badRequest("Tell the customer why, in a few words.")
+	}
+	if in.Action == "extend" && in.Minutes != 5 && in.Minutes != 10 {
+		return badRequest("Add 5 or 10 minutes.")
+	}
+	if in.Action == "unavailable" && (len(in.ItemIDs) == 0 || len(in.ItemIDs) > pricing.MaxLines) {
+		return badRequest("Pick the dish that isn't available.")
 	}
 	if in.Action == "ready" && !uploadIDRe.MatchString(in.PhotoID) {
 		return badRequest("Take a photo of the sealed bag first.")
@@ -147,23 +157,21 @@ func (a *App) partnerOrderAction(w http.ResponseWriter, r *http.Request) error {
 		if o.Status != "placed" {
 			return wrongStep
 		}
-		s, err := loadFoodSettings(ctx, tx, false)
-		if err != nil {
-			return err
+		if o.HoldUntil.Valid {
+			return errWaitingCustomer
 		}
-		// Promised time (design §8.3): cooking + the ride at the settings speed + 5 minutes.
-		ride := int(math.Ceil(float64(o.DistanceM) * 60 / (float64(s.RideSpeedKmph) * 1000)))
-		if err := tx.QueryRowContext(ctx, `UPDATE food_orders o SET status = 'accepted', accepted_at = now(), updated_at = now(),
-				ready_by = now() + make_interval(mins => r.prep_minutes + CASE WHEN r.busy_until > now() THEN r.busy_extra_min ELSE 0 END),
-				promised_at = now() + make_interval(mins => r.prep_minutes + CASE WHEN r.busy_until > now() THEN r.busy_extra_min ELSE 0 END + $2 + 5)
-			FROM restaurants r WHERE o.id = $1 AND r.id = o.restaurant_id RETURNING o.promised_at`, o.ID, ride).Scan(&o.PromisedAt); err != nil {
-			return err
-		}
-		o.Status, o.AcceptedAt = "accepted", now
-		if err := a.startDeliveryTx(ctx, tx, o, s); err != nil {
+		if err := a.acceptFoodOrderTx(ctx, tx, o); err != nil {
 			return err
 		}
 		note = foodNote(o, "Order accepted", o.RestaurantName+" is cooking your order "+o.ref()+".")
+	case "unavailable":
+		if note, err = a.itemsUnavailableTx(ctx, tx, o, in.ItemIDs, me.ID); err != nil {
+			return err
+		}
+	case "extend":
+		if note, err = extendFoodOrderTx(ctx, tx, o, in.Minutes); err != nil {
+			return err
+		}
 	case "ready":
 		if o.Status != "accepted" {
 			return wrongStep

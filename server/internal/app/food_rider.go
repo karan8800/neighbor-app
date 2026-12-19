@@ -93,7 +93,8 @@ func (a *App) riderTaskJSON(ctx context.Context, q rowQueryer, o *foodOrderRow, 
 	var itemCount int
 	var seal sql.NullString
 	if err := q.QueryRowContext(ctx, `SELECT r.address, r.phone, ST_Y(r.loc::geometry), ST_X(r.loc::geometry), u.name, COALESCE(u.phone, ''),
-			(SELECT COALESCE(sum(x.qty), 0) FROM food_order_items x WHERE x.order_id = o.id),
+			(SELECT COALESCE(sum(x.qty), 0) FROM food_order_items x WHERE x.order_id = o.id
+				AND NOT EXISTS (SELECT 1 FROM food_order_item_removals rm WHERE rm.order_item_id = x.id)),
 			(SELECT p.upload_id FROM order_photos p WHERE p.order_id = o.id AND p.kind = 'seal' ORDER BY p.id DESC LIMIT 1)
 		FROM food_orders o JOIN restaurants r ON r.id = o.restaurant_id JOIN users u ON u.id = o.customer_id WHERE o.id = $1`, o.ID).
 		Scan(&restAddress, &restPhone, &restLat, &restLng, &customerName, &customerPhone, &itemCount, &seal); err != nil {

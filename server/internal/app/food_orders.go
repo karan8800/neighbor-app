@@ -52,13 +52,16 @@ type foodOrderRow struct {
 	PromisedAt     sql.NullTime
 	ClosedAt       sql.NullTime
 	SettledAt      sql.NullTime
+	HoldUntil      sql.NullTime // waiting for the customer's choice about a dish that cannot be made
+	RemovedPaise   int64        // dishes taken off the bill, with their tax; refunded when they were removed
+	ExtendedMin    int
 }
 
 const foodOrderCols = `o.id, o.public_id, o.number, o.customer_id, o.restaurant_id, r.public_id, r.name, o.status,
 	o.drop_flat, o.drop_landmark, o.drop_area, ST_Y(o.drop_loc::geometry), ST_X(o.drop_loc::geometry), o.distance_m, o.note,
 	o.item_total_paise, o.delivery_fee_paise, o.food_tax_paise, o.platform_fee_paise, o.platform_gst_paise, o.tip_paise, o.to_pay_paise,
 	o.refunded_paise, o.settings, o.cancel_by, o.cancel_reason, o.pay_by, o.accept_by, o.created_at, o.placed_at, o.accepted_at,
-	o.ready_at, o.closed_at, o.settled_at, o.picked_at, o.arrived_at, o.promised_at`
+	o.ready_at, o.closed_at, o.settled_at, o.picked_at, o.arrived_at, o.promised_at, o.hold_until, o.removed_paise, o.extended_min`
 
 const foodOrderFrom = ` FROM food_orders o JOIN restaurants r ON r.id = o.restaurant_id `
 
@@ -69,7 +72,7 @@ func scanFoodOrder(s interface{ Scan(...any) error }, extra ...any) (*foodOrderR
 		&o.DropFlat, &o.DropLandmark, &o.DropArea, &o.DropLat, &o.DropLng, &o.DistanceM, &o.Note,
 		&o.Bill.ItemTotal, &o.Bill.DeliveryFee, &o.Bill.FoodTax, &o.Bill.PlatformFee, &o.Bill.PlatformGST, &o.Bill.Tip, &o.Bill.ToPay,
 		&o.RefundedPaise, &o.Settings, &o.CancelBy, &o.CancelReason, &o.PayBy, &o.AcceptBy, &o.CreatedAt, &o.PlacedAt, &o.AcceptedAt,
-		&o.ReadyAt, &o.ClosedAt, &o.SettledAt, &o.PickedAt, &o.ArrivedAt, &o.PromisedAt}, extra...)...)
+		&o.ReadyAt, &o.ClosedAt, &o.SettledAt, &o.PickedAt, &o.ArrivedAt, &o.PromisedAt, &o.HoldUntil, &o.RemovedPaise, &o.ExtendedMin}, extra...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -104,6 +107,8 @@ func nullTime(t sql.NullTime) any {
 }
 
 type foodOrderItem struct {
+	ID            int64 // the order line
+	Removed       bool  // the kitchen could not make it
 	ItemID        int64
 	ItemPID       string
 	Name          string
@@ -116,8 +121,8 @@ type foodOrderItem struct {
 }
 
 func loadFoodOrderItems(ctx context.Context, q queryer, orderID int64) ([]foodOrderItem, error) {
-	rows, err := q.QueryContext(ctx, `SELECT x.item_id, i.public_id, x.name, x.portion, x.is_veg, x.unit_paise, x.qty, x.gst_bps, x.commission_bps
-		FROM food_order_items x JOIN menu_items i ON i.id = x.item_id WHERE x.order_id = $1 ORDER BY x.id`, orderID)
+	rows, err := q.QueryContext(ctx, `SELECT x.id, rm.id IS NOT NULL, x.item_id, i.public_id, x.name, x.portion, x.is_veg, x.unit_paise, x.qty, x.gst_bps, x.commission_bps
+		FROM food_order_items x JOIN menu_items i ON i.id = x.item_id LEFT JOIN food_order_item_removals rm ON rm.order_item_id = x.id WHERE x.order_id = $1 ORDER BY x.id`, orderID)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +130,7 @@ func loadFoodOrderItems(ctx context.Context, q queryer, orderID int64) ([]foodOr
 	var items []foodOrderItem
 	for rows.Next() {
 		var x foodOrderItem
-		if err := rows.Scan(&x.ItemID, &x.ItemPID, &x.Name, &x.Portion, &x.IsVeg, &x.UnitPaise, &x.Qty, &x.GSTBps, &x.CommissionBps); err != nil {
+		if err := rows.Scan(&x.ID, &x.Removed, &x.ItemID, &x.ItemPID, &x.Name, &x.Portion, &x.IsVeg, &x.UnitPaise, &x.Qty, &x.GSTBps, &x.CommissionBps); err != nil {
 			return nil, err
 		}
 		items = append(items, x)
@@ -133,11 +138,27 @@ func loadFoodOrderItems(ctx context.Context, q queryer, orderID int64) ([]foodOr
 	return items, rows.Err()
 }
 
+func (x foodOrderItem) line() pricing.Line {
+	return pricing.Line{UnitPaise: x.UnitPaise, Qty: x.Qty, GSTBps: x.GSTBps, CommissionBps: x.CommissionBps}
+}
+
+// splitLines returns the lines the kitchen makes and the ones it could not.
+func splitLines(items []foodOrderItem) (kept, removed []pricing.Line) {
+	for _, x := range items {
+		if x.Removed {
+			removed = append(removed, x.line())
+		} else {
+			kept = append(kept, x.line())
+		}
+	}
+	return kept, removed
+}
+
 func itemsJSON(items []foodOrderItem) []map[string]any {
 	out := make([]map[string]any, len(items))
 	for i, x := range items {
 		out[i] = map[string]any{"itemId": x.ItemPID, "name": x.Name, "portion": x.Portion, "isVeg": x.IsVeg,
-			"unitPaise": x.UnitPaise, "qty": x.Qty, "totalPaise": x.UnitPaise * int64(x.Qty)}
+			"unitPaise": x.UnitPaise, "qty": x.Qty, "totalPaise": x.UnitPaise * int64(x.Qty), "removed": x.Removed}
 	}
 	return out
 }
@@ -147,10 +168,11 @@ func (o *foodOrderRow) customerJSON(items []foodOrderItem) map[string]any {
 	j := map[string]any{
 		"id": o.PublicID, "ref": o.ref(), "status": o.Status, "restaurant": map[string]any{"id": o.RestaurantPID, "name": o.RestaurantName},
 		"address":   map[string]any{"flat": o.DropFlat, "landmark": o.DropLandmark, "area": o.DropArea, "lat": o.DropLat, "lng": o.DropLng},
-		"distanceM": o.DistanceM, "note": o.Note, "bill": billJSON(o.Bill), "refundedPaise": o.RefundedPaise,
+		"distanceM": o.DistanceM, "note": o.Note, "bill": billJSON(o.Bill), "refundedPaise": o.RefundedPaise, "removedPaise": o.RemovedPaise,
 		"cancelBy": o.CancelBy, "cancelReason": o.CancelReason, "createdAt": o.CreatedAt.UTC().Format(time.RFC3339),
 		"placedAt": nullTime(o.PlacedAt), "acceptedAt": nullTime(o.AcceptedAt), "readyAt": nullTime(o.ReadyAt), "closedAt": nullTime(o.ClosedAt),
 		"pickedAt": nullTime(o.PickedAt), "arrivedAt": nullTime(o.ArrivedAt), "promisedAt": nullTime(o.PromisedAt),
+		"holdUntil": nullTime(o.HoldUntil), "extendedMin": o.ExtendedMin,
 		"canCancel": o.Status == "pending_payment" || o.Status == "placed" || o.Status == "accepted" || o.Status == "ready",
 	}
 	if o.Status == "pending_payment" {
@@ -412,11 +434,12 @@ func (a *App) closeFoodOrderTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow,
 	if foodOrderFinal[o.Status] {
 		return conflict("wrong_step", "This order is already closed.")
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE food_orders SET status = $2, cancel_by = $3, cancel_reason = $4, closed_at = now(), updated_at = now()
+	if _, err := tx.ExecContext(ctx, `UPDATE food_orders SET status = $2, cancel_by = $3, cancel_reason = $4, hold_until = NULL, closed_at = now(), updated_at = now()
 		WHERE id = $1`, o.ID, status, by, reason); err != nil {
 		return err
 	}
 	o.Status, o.CancelBy, o.CancelReason = status, by, reason
+	o.HoldUntil = sql.NullTime{}
 	o.ClosedAt = sql.NullTime{Time: time.Now(), Valid: true}
 	if err := a.settleFoodOrderTx(ctx, tx, o, ending, actor); err != nil {
 		return err

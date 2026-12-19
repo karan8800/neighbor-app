@@ -247,6 +247,7 @@ func (a *App) Routes() http.Handler {
 						r.Put("/items/{itemId}/available", h(a.partnerItemAvailable))
 						r.Delete("/items/{itemId}", h(a.partnerArchiveItem))
 						r.Put("/open", h(a.partnerSetOpen))
+						r.Put("/busy", h(a.partnerSetBusy))
 						r.Get("/orders", h(a.partnerOrders))
 						r.Post("/orders/{orderId}", h(a.partnerOrderAction))
 					})
@@ -265,6 +266,7 @@ func (a *App) Routes() http.Handler {
 					r.Get("/orders/{id}", h(a.foodMyOrder))
 					r.Post("/orders/{id}/pay", h(a.foodVerifyPayment))
 					r.Post("/orders/{id}/cancel", h(a.foodCancelOrder))
+					r.Post("/orders/{id}/choice", h(a.foodOrderChoice))
 					r.Group(func(r chi.Router) {
 						r.Use(a.requireService("food"))
 						r.Get("/addresses", h(a.foodAddresses))

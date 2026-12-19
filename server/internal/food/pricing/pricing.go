@@ -247,3 +247,17 @@ func Close(b Bill, lines []Line, c Closing, s Settings) Split {
 	sp.Platform = b.ToPay - sp.Restaurant - sp.Rider - sp.Tax - sp.Creator - sp.Gateway - sp.Refund
 	return sp
 }
+
+// Remove takes whole lines off a bill that Quote produced for a cart containing them: the dishes and their tax
+// come off, everything else stays. It returns the smaller bill and what goes back to the customer, so
+// smaller.ToPay + refund == b.ToPay. The caller keeps at least one line on the order.
+func Remove(b Bill, removed []Line) (smaller Bill, refund int64) {
+	smaller = b
+	for _, l := range removed {
+		smaller.ItemTotal -= l.total()
+		smaller.FoodTax -= halfUp(l.total(), int64(l.GSTBps), bpsBase)
+	}
+	refund = (b.ItemTotal - smaller.ItemTotal) + (b.FoodTax - smaller.FoodTax)
+	smaller.ToPay = b.ToPay - refund
+	return smaller, refund
+}

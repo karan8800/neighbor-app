@@ -216,3 +216,31 @@ func TestCloseAlwaysBalances(t *testing.T) {
 		}
 	}
 }
+
+// A dish taken off the bill gives back exactly the dish and its tax, and what is left is the bill the
+// remaining cart would have had.
+func TestRemoveLines(t *testing.T) {
+	s := Defaults()
+	keep := Line{UnitPaise: 12000, Qty: 1, GSTBps: 500, CommissionBps: 1700}
+	gone := Line{UnitPaise: 3333, Qty: 3, GSTBps: 500, CommissionBps: 1500}
+	both, err := Quote([]Line{keep, gone}, 2000, 2000, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alone, err := Quote([]Line{keep}, 2000, 2000, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	smaller, refund := Remove(both, []Line{gone})
+	if smaller != alone {
+		t.Fatalf("after removal: %+v, want %+v", smaller, alone)
+	}
+	if refund != 9999+500 || smaller.ToPay+refund != both.ToPay {
+		t.Fatalf("refund %d, bills %d → %d", refund, both.ToPay, smaller.ToPay)
+	}
+	// What is left still splits to the paisa.
+	sp := Close(smaller, []Line{keep}, Closing{Ending: EndDelivered, GatewayPaise: 300}, s)
+	if got := sp.Restaurant + sp.Rider + sp.Tax + sp.Creator + sp.Gateway + sp.Platform + sp.Refund; got != smaller.ToPay {
+		t.Fatalf("split sums to %d, want %d", got, smaller.ToPay)
+	}
+}

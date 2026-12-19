@@ -23,8 +23,12 @@ func (a *App) sweepFoodOrders(ctx context.Context) {
 			return a.closeDueFoodOrders(ctx, `o.status = 'pending_payment' AND o.pay_by < now()`, "expired", "Payment was not completed in time.", "", "")
 		}},
 		{"unanswered orders missed", func(ctx context.Context) (int, error) {
-			return a.closeDueFoodOrders(ctx, `o.status = 'placed' AND o.accept_by < now()`, "missed", "The restaurant did not answer in time.",
+			return a.closeDueFoodOrders(ctx, `o.status = 'placed' AND o.accept_by < now() AND o.hold_until IS NULL`, "missed", "The restaurant did not answer in time.",
 				"Order %s not accepted", "The restaurant didn't answer. Your payment is being refunded in full.")
+		}},
+		{"unanswered item choices cancelled", func(ctx context.Context) (int, error) {
+			return a.closeDueFoodOrders(ctx, `o.status = 'placed' AND o.hold_until < now()`, "cancelled", "No answer about the dish that wasn't available.",
+				"Order %s cancelled", "We didn't hear from you about the missing dish. Your payment is being refunded in full.")
 		}},
 		{"refunds sent", a.sendFoodRefunds},
 	} {

@@ -21,11 +21,12 @@ type foodSettings struct {
 	RiderAlertMinutes int // staff are told when no rider was found for this long
 	NotFoundMinutes   int // how long a rider waits at the door before "customer not found"
 	RideSpeedKmph     int // used for the promised time
+	ItemChoiceMinutes int // how long the customer has to choose when a dish cannot be made
 }
 
 const foodSettingsCols = `platform_fee_paise, platform_gst_bps, base_delivery_paise, base_distance_m, per_km_paise,
 	max_distance_m, commission_cap_bps, commission_gst_bps, reel_share_num, reel_share_den, default_food_gst_bps, orders_paused, pay_minutes, accept_minutes,
-	rider_cancel_paise, wait_bonus_paise, wait_bonus_after_min, offer_seconds, rider_alert_minutes, not_found_minutes, ride_speed_kmph`
+	rider_cancel_paise, wait_bonus_paise, wait_bonus_after_min, offer_seconds, rider_alert_minutes, not_found_minutes, ride_speed_kmph, item_choice_minutes`
 
 type rowQueryer interface {
 	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
@@ -41,7 +42,7 @@ func loadFoodSettings(ctx context.Context, q rowQueryer, lock bool) (foodSetting
 	err := q.QueryRowContext(ctx, query).Scan(&s.PlatformFeePaise, &s.PlatformGSTBps, &s.BaseDeliveryPaise, &s.BaseDistanceM,
 		&s.PerKmPaise, &s.MaxDistanceM, &s.CommissionCapBps, &s.CommissionGSTBps, &s.ReelShareNum, &s.ReelShareDen,
 		&s.DefaultFoodGSTBps, &s.OrdersPaused, &s.PayMinutes, &s.AcceptMinutes,
-		&s.RiderCancelPaise, &s.WaitBonusPaise, &s.WaitBonusAfterMin, &s.OfferSeconds, &s.RiderAlertMinutes, &s.NotFoundMinutes, &s.RideSpeedKmph)
+		&s.RiderCancelPaise, &s.WaitBonusPaise, &s.WaitBonusAfterMin, &s.OfferSeconds, &s.RiderAlertMinutes, &s.NotFoundMinutes, &s.RideSpeedKmph, &s.ItemChoiceMinutes)
 	return s, err
 }
 
@@ -54,6 +55,7 @@ func (s foodSettings) json() map[string]any {
 		"ordersPaused": s.OrdersPaused, "payMinutes": s.PayMinutes, "acceptMinutes": s.AcceptMinutes,
 		"riderCancelPaise": s.RiderCancelPaise, "waitBonusPaise": s.WaitBonusPaise, "waitBonusAfterMin": s.WaitBonusAfterMin,
 		"offerSeconds": s.OfferSeconds, "riderAlertMinutes": s.RiderAlertMinutes, "notFoundMinutes": s.NotFoundMinutes, "rideSpeedKmph": s.RideSpeedKmph,
+		"itemChoiceMinutes": s.ItemChoiceMinutes,
 	}
 }
 
@@ -98,6 +100,8 @@ func (s foodSettings) validate() error {
 		return badRequest("The wait at the door must be between 2 and 30 minutes.")
 	case s.RideSpeedKmph < 5 || s.RideSpeedKmph > 60:
 		return badRequest("The ride speed must be between 5 and 60 km/h.")
+	case s.ItemChoiceMinutes < 1 || s.ItemChoiceMinutes > 15:
+		return badRequest("The time to choose must be between 1 and 15 minutes.")
 	}
 	return nil
 }
@@ -142,6 +146,7 @@ func (a *App) adminSetFoodSettings(w http.ResponseWriter, r *http.Request) error
 		RiderAlertMinutes *int   `json:"riderAlertMinutes"`
 		NotFoundMinutes   *int   `json:"notFoundMinutes"`
 		RideSpeedKmph     *int   `json:"rideSpeedKmph"`
+		ItemChoiceMinutes *int   `json:"itemChoiceMinutes"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
@@ -184,6 +189,7 @@ func (a *App) adminSetFoodSettings(w http.ResponseWriter, r *http.Request) error
 	setInt(&after.RiderAlertMinutes, in.RiderAlertMinutes)
 	setInt(&after.NotFoundMinutes, in.NotFoundMinutes)
 	setInt(&after.RideSpeedKmph, in.RideSpeedKmph)
+	setInt(&after.ItemChoiceMinutes, in.ItemChoiceMinutes)
 	if in.OrdersPaused != nil {
 		after.OrdersPaused = *in.OrdersPaused
 	}
@@ -197,13 +203,13 @@ func (a *App) adminSetFoodSettings(w http.ResponseWriter, r *http.Request) error
 		base_distance_m = $4, per_km_paise = $5, max_distance_m = $6, commission_cap_bps = $7, commission_gst_bps = $8,
 		reel_share_num = $9, reel_share_den = $10, default_food_gst_bps = $11, orders_paused = $12, updated_by = $13, pay_minutes = $14, accept_minutes = $15,
 		rider_cancel_paise = $16, wait_bonus_paise = $17, wait_bonus_after_min = $18, offer_seconds = $19, rider_alert_minutes = $20,
-		not_found_minutes = $21, ride_speed_kmph = $22, updated_at = now()
+		not_found_minutes = $21, ride_speed_kmph = $22, item_choice_minutes = $23, updated_at = now()
 		WHERE id = 1`,
 		after.PlatformFeePaise, after.PlatformGSTBps, after.BaseDeliveryPaise, after.BaseDistanceM, after.PerKmPaise,
 		after.MaxDistanceM, after.CommissionCapBps, after.CommissionGSTBps, after.ReelShareNum, after.ReelShareDen,
 		after.DefaultFoodGSTBps, after.OrdersPaused, currentUser(r).ID, after.PayMinutes, after.AcceptMinutes,
 		after.RiderCancelPaise, after.WaitBonusPaise, after.WaitBonusAfterMin, after.OfferSeconds, after.RiderAlertMinutes,
-		after.NotFoundMinutes, after.RideSpeedKmph); err != nil {
+		after.NotFoundMinutes, after.RideSpeedKmph, after.ItemChoiceMinutes); err != nil {
 		return err
 	}
 	if err := a.auditTx(r, tx, "food.settings", "food_settings", map[string]any{"before": before.json(), "after": after.json(), "reason": reason}); err != nil {
