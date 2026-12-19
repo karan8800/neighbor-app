@@ -301,6 +301,8 @@ func (a *App) Routes() http.Handler {
 					r.Use(a.requireAdmin)
 					r.Get("/pin", h(a.pinStatus))
 					r.Post("/pin/unlock", h(a.pinUnlock))
+					r.Post("/totp/setup", h(a.totpSetup))
+					r.Post("/totp/confirm", h(a.totpConfirm))
 					r.Group(func(r chi.Router) {
 						r.Use(a.requireAdminUnlocked)
 						r.Get("/access", h(a.adminAccess))
@@ -314,6 +316,7 @@ func (a *App) Routes() http.Handler {
 						r.Put("/pin", h(a.pinSet))
 						r.Delete("/pin", h(a.pinClear))
 						r.Post("/pin/lock", h(a.pinLock))
+						r.Post("/totp/reset", h(a.totpReset))
 						r.Get("/overview", h(a.adminOverview))
 						r.Get("/search-report", h(a.searchReport))
 						r.Get("/stores", h(a.adminStores))

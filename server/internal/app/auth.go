@@ -431,14 +431,21 @@ func normRecovery(c string) string {
 
 func (a *App) pinStatus(w http.ResponseWriter, r *http.Request) error {
 	u, s := currentUser(r), currentSession(r)
+	// totp: "off" (PIN only), "on" (the unlock also needs a code) or "enroll" (set up the authenticator after the PIN)
+	totp, err := a.totpState(r.Context(), a.db, u.ID)
+	if err != nil {
+		return err
+	}
 	return ok(w, map[string]any{"pinSet": u.PinSet || u.AdminPinSet, "dedicatedPinSet": u.AdminPinSet,
-		"unlocked": (u.PinSet || u.AdminPinSet) && s != nil && s.AdminUnlocked})
+		"unlocked": (u.PinSet || u.AdminPinSet) && s != nil && s.AdminUnlocked, "totp": totp})
 }
 
 func (a *App) pinUnlock(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
-		Pin      string `json:"pin"`
-		Recovery string `json:"recovery"`
+		Pin        string `json:"pin"`
+		Recovery   string `json:"recovery"`
+		Code       string `json:"code"`       // the 6-digit code from the authenticator app
+		BackupCode string `json:"backupCode"` // or a one-time backup code
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
@@ -472,8 +479,8 @@ func (a *App) pinUnlock(w http.ResponseWriter, r *http.Request) error {
 	if pinHash == "" {
 		return errf(http.StatusLocked, "admin_pin_required", "Log out and sign in to create your account PIN before opening admin.")
 	}
-	recovered := in.Recovery != "" && recHash != "" && checkSecret(recHash, normRecovery(in.Recovery))
-	if !recovered && (in.Pin == "" || !checkSecret(pinHash, in.Pin)) {
+	// wrong counts a wrong PIN or a wrong second-step code: five in a row lock the panel for 15 minutes.
+	wrong := func(msg string) error {
 		fails++
 		var lockUntil any
 		if fails >= pinMaxFails {
@@ -488,7 +495,28 @@ func (a *App) pinUnlock(w http.ResponseWriter, r *http.Request) error {
 		if lockUntil != nil {
 			return errf(http.StatusTooManyRequests, "pin_locked", "Too many tries. Wait 15 minutes before trying again.")
 		}
-		return badRequest("That PIN or code is wrong.")
+		return badRequest(msg)
+	}
+	recovered := in.Recovery != "" && recHash != "" && checkSecret(recHash, normRecovery(in.Recovery))
+	if !recovered && (in.Pin == "" || !checkSecret(pinHash, in.Pin)) {
+		return wrong("That PIN or code is wrong.")
+	}
+	// The second step. A staff member who has not set up an authenticator yet gets a short window to do only that.
+	totp, err := a.totpState(ctx, tx, u.ID)
+	if err != nil {
+		return err
+	}
+	if totp == "on" {
+		if in.Code == "" && in.BackupCode == "" {
+			return errf(http.StatusBadRequest, "totp_required", "Enter the 6-digit code from your authenticator app.")
+		}
+		good, err := a.secondFactorTx(ctx, tx, u.ID, in.Code, in.BackupCode)
+		if err != nil {
+			return err
+		}
+		if !good {
+			return wrong("That code is wrong. Use the newest 6-digit code from your authenticator app.")
+		}
 	}
 	if recovered {
 		if _, err := tx.ExecContext(ctx, `UPDATE users SET admin_pin_hash='', admin_recovery_hash='', updated_at=now() WHERE id=$1`, u.ID); err != nil {
@@ -504,7 +532,11 @@ func (a *App) pinUnlock(w http.ResponseWriter, r *http.Request) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET admin_pin_fails=0, admin_pin_locked_until=NULL WHERE id=$1`, u.ID); err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE sessions SET admin_unlocked_until=$2 WHERE token_hash=$1 AND user_id=$3 AND revoked_at IS NULL AND expires_at>now()`, s.TokenHash, time.Now().Add(adminUnlockIdle), u.ID)
+	column, until := "admin_unlocked_until", time.Now().Add(adminUnlockIdle)
+	if totp == "enroll" {
+		column, until = "admin_setup_until", time.Now().Add(totpSetupWindow)
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE sessions SET `+column+`=$2 WHERE token_hash=$1 AND user_id=$3 AND revoked_at IS NULL AND expires_at>now()`, s.TokenHash, until, u.ID)
 	if err != nil {
 		return err
 	}
@@ -514,7 +546,7 @@ func (a *App) pinUnlock(w http.ResponseWriter, r *http.Request) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	return ok(w, map[string]any{"ok": true, "unlocked": true})
+	return ok(w, map[string]any{"ok": true, "unlocked": totp != "enroll", "totp": totp})
 }
 
 func (a *App) pinSet(w http.ResponseWriter, r *http.Request) error {

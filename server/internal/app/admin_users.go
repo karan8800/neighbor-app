@@ -32,7 +32,7 @@ func (a *App) adminUserAction(w http.ResponseWriter, r *http.Request) error {
 	case "pause", "unpause", "edit", "edit_profile":
 	case "dues_confirm":
 		permission = "manage_finance"
-	case "reset_pin", "make_admin", "remove_admin", "set_role":
+	case "reset_pin", "reset_2fa", "make_admin", "remove_admin", "set_role":
 		permission = "manage_staff"
 	default:
 		return badRequest("Unknown action.")
@@ -70,7 +70,7 @@ func (a *App) adminUserAction(w http.ResponseWriter, r *http.Request) error {
 	if target.isAdmin() && a.adminRole(me) != "owner" && in.Action != "dues_confirm" {
 		return errForbidden
 	}
-	if a.isOwnerIdentity(target) && (in.Action == "pause" || in.Action == "reset_pin" || in.Action == "set_role" || in.Action == "make_admin" || in.Action == "remove_admin") {
+	if a.isOwnerIdentity(target) && (in.Action == "pause" || in.Action == "reset_pin" || in.Action == "reset_2fa" || in.Action == "set_role" || in.Action == "make_admin" || in.Action == "remove_admin") {
 		return badRequest("Owner access is managed by the verified owner configuration. Use the account's own PIN recovery for this owner.")
 	}
 	before, after := map[string]any{}, map[string]any{}
@@ -123,6 +123,15 @@ func (a *App) adminUserAction(w http.ResponseWriter, r *http.Request) error {
 		_, err = tx.ExecContext(ctx, `UPDATE users SET pin_hash='', recovery_hash='', pin_fails=0, pin_locked_until=NULL, updated_at=now() WHERE id=$1`, target.ID)
 		after["requiresNewLoginPIN"] = true
 		revoke = true
+	case "reset_2fa": // a staff member lost their phone: they set up the authenticator again after their PIN
+		if target.ID == me.ID {
+			return badRequest("Use Replace authenticator in your own admin settings.")
+		}
+		if !target.isAdmin() {
+			return badRequest("Only staff have two-step login.")
+		}
+		err = clearTOTPTx(ctx, tx, target.ID)
+		after["requiresNewAuthenticator"] = true
 	case "make_admin", "remove_admin", "set_role":
 		if target.ID == me.ID {
 			return badRequest("You can't change your own staff access.")
@@ -151,6 +160,9 @@ func (a *App) adminUserAction(w http.ResponseWriter, r *http.Request) error {
 		_, err = tx.ExecContext(ctx, `UPDATE users SET role=$2, admin_scope=$3, admin_access_revoked=$4,
 			paused=CASE WHEN $2='admin' THEN FALSE ELSE paused END, updated_at=now() WHERE id=$1`, target.ID, role, storedScope, role == "user")
 		revoke = changedRole
+		if err == nil && role == "user" { // staff who leave take no authenticator with them
+			err = clearTOTPTx(ctx, tx, target.ID)
+		}
 	}
 	if err != nil {
 		return err

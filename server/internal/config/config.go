@@ -34,6 +34,7 @@ type Config struct {
 	WebDir           string   // folder with the website (served at /)
 	UploadDir        string   // where photos are stored (local disk; swap for S3 in production)
 	OTPPepper        string   // secret mixed into OTP hashes
+	AdminSecretKey   string   // secret that encrypts staff authenticator secrets; empty = staff two-step login is off
 	SMSProvider      string   // console | msg91
 	MSG91AuthKey     string
 	MSG91Template    string
@@ -107,6 +108,7 @@ func Load() (Config, error) {
 		WebDir:                env("WEB_DIR", "../web"),
 		UploadDir:             env("UPLOAD_DIR", "./uploads"),
 		OTPPepper:             env("OTP_PEPPER", ""),
+		AdminSecretKey:        strings.TrimSpace(env("ADMIN_SECRET_KEY", "")),
 		SMSProvider:           env("SMS_PROVIDER", "console"),
 		MSG91AuthKey:          env("MSG91_AUTH_KEY", ""),
 		MSG91Template:         env("MSG91_TEMPLATE_ID", ""),
@@ -202,6 +204,9 @@ func Load() (Config, error) {
 	}
 	if len(c.OTPPepper) < 16 {
 		return c, errors.New("OTP_PEPPER must be at least 16 characters")
+	}
+	if c.AdminSecretKey != "" && len(c.AdminSecretKey) < 32 {
+		return c, errors.New("ADMIN_SECRET_KEY must be at least 32 random characters (or unset to keep staff two-step login off)")
 	}
 	if !c.DevMode && c.SMSProvider == "console" {
 		return c, errors.New("SMS_PROVIDER=console is only allowed with DEV_MODE=true")
