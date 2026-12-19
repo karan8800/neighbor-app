@@ -22,6 +22,11 @@ type fakeRazorpay struct {
 	orders   map[string]map[string]any
 	payments map[string]map[string]any
 	captured []string
+	// refunds the server asked for. Like the real API, the fake does NOT de-duplicate by Idempotency-Key.
+	refunds          []map[string]any
+	failRefunds      bool // answer 502 and refund nothing
+	loseRefundAnswer bool // refund, but answer 502 (a lost answer)
+	down             bool // every call answers 502
 }
 
 func newFakeRazorpay(t *testing.T) *fakeRazorpay {
@@ -31,6 +36,10 @@ func newFakeRazorpay(t *testing.T) *fakeRazorpay {
 		defer f.mu.Unlock()
 		if u, p, ok := r.BasicAuth(); !ok || u != "rzp_test_key" || p != "rzp_test_secret" {
 			w.WriteHeader(401)
+			return
+		}
+		if f.down {
+			w.WriteHeader(502)
 			return
 		}
 		var body map[string]any
@@ -53,6 +62,24 @@ func newFakeRazorpay(t *testing.T) *fakeRazorpay {
 			body["id"] = id
 			f.orders[id] = body
 			out = body
+		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v1/orders/") && strings.HasSuffix(r.URL.Path, "/payments"):
+			orderID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/orders/"), "/payments")
+			items := []any{}
+			for _, p := range f.payments {
+				if p["order_id"] == orderID {
+					items = append(items, p)
+				}
+			}
+			out = map[string]any{"items": items}
+		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v1/payments/") && strings.HasSuffix(r.URL.Path, "/refunds"):
+			payID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/payments/"), "/refunds")
+			items := []any{}
+			for _, rf := range f.refunds {
+				if rf["payment_id"] == payID {
+					items = append(items, rf)
+				}
+			}
+			out = map[string]any{"items": items}
 		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v1/payments/"):
 			p, ok := f.payments[strings.TrimPrefix(r.URL.Path, "/v1/payments/")]
 			if !ok {
@@ -65,6 +92,18 @@ func newFakeRazorpay(t *testing.T) *fakeRazorpay {
 			f.payments[id]["status"] = "captured"
 			f.captured = append(f.captured, id)
 			out = f.payments[id]
+		case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/refund"):
+			if f.failRefunds {
+				w.WriteHeader(502)
+				return
+			}
+			out = map[string]any{"id": "rfnd_Test" + strings.Repeat("R", len(f.refunds)+1), "status": "processed", "amount": body["amount"], "receipt": body["receipt"],
+				"payment_id": strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/payments/"), "/refund")}
+			f.refunds = append(f.refunds, out)
+			if f.loseRefundAnswer {
+				w.WriteHeader(502)
+				return
+			}
 		default:
 			w.WriteHeader(404)
 			return

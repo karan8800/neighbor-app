@@ -230,7 +230,11 @@ func (a *App) uploadAccess(ctx context.Context, id string, u *user) (mime, name 
 			OR EXISTS (SELECT 1 FROM posts p WHERE p.kind = 'sell' AND p.extra ? 'bill' AND p.extra->>'bill' = up.id AND NOT p.hidden
 				AND (p.user_id = $2 OR p.helper_id = $2
 					OR EXISTS (SELECT 1 FROM offers o WHERE o.post_id = p.id AND o.user_id = $2)
-					OR EXISTS (SELECT 1 FROM messages m2 WHERE m2.post_id = p.id AND m2.helper_id = $2))))
+					OR EXISTS (SELECT 1 FROM messages m2 WHERE m2.post_id = p.id AND m2.helper_id = $2)))
+			OR EXISTS (SELECT 1 FROM order_photos ph JOIN food_orders fo ON fo.id = ph.order_id WHERE ph.upload_id = up.id AND (fo.customer_id = $2
+				OR EXISTS (SELECT 1 FROM restaurant_staff rs WHERE rs.restaurant_id = fo.restaurant_id AND rs.user_id = $2)
+				OR EXISTS (SELECT 1 FROM delivery_tasks dt WHERE dt.order_id = fo.id AND dt.rider_id = $2
+					AND dt.status IN ('assigned', 'at_restaurant', 'picked_up', 'at_door')))))
 		FROM uploads up WHERE up.id = $1`, id, u.ID).Scan(&mime, &name, &at, &public, &allowed)
 	return
 }

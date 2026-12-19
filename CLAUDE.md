@@ -102,12 +102,14 @@ To install PostGIS on a fresh Ubuntu VM: `sudo apt-get install -y postgresql pos
 2. **The repo stays private.** Don't add analytics, trackers or third-party scripts. The website's CSP lives in
    `server/internal/app/app.go`; a new outside domain must be added there on purpose.
 3. **Web and Android must stay in sync.** A user-visible feature or rule change goes into `web/index.html`
-   **and** `mobile/lib/...` (and the Go server if needed). Same wording, same rules.
+   **and** `mobile/lib/...` (and the Go server if needed). Same wording, same rules. Food v1 is the one
+   exception, on purpose (`docs/designs/food-delivery-v1.md` §9): customers, restaurants and riders use the
+   Android apps and staff use the web admin panel, so a food rule lives in Go and in the app that shows it.
 4. **The server decides.** Every permission, price, fee and state change is checked in Go, inside a
    transaction with row locks where money or a deal's state is involved. Client checks only make screens
    friendlier.
 5. **Migrations only go forward.** Add `server/internal/db/migrations/00NN_<name>.sql` (next number; the
-   latest is `0028_store_orders.sql`). Never edit an old migration because production has already run it. Use
+   latest is `0033_food_staff_tools.sql`). Never edit an old migration because production has already run it. Use
    `IF NOT EXISTS` and avoid long table locks.
 6. **Tests must pass** (`make test-server`, with a real disposable PostGIS database; skipped tests fail). Add a test for every new endpoint or rule. Integration tests live
    in `server/internal/app/*_test.go` and use the helpers in `app_test.go`: `setup(t)` (a test server plus

@@ -218,6 +218,13 @@ func (a *App) setCaptainOnline(w http.ResponseWriter, r *http.Request) error {
 		} else if ref != "" {
 			return conflict("has_job", "Finish delivery "+ref+" before you go offline.")
 		}
+		var foodNo int64
+		if err := tx.QueryRowContext(ctx, `SELECT o.number FROM delivery_tasks t JOIN food_orders o ON o.id = t.order_id
+			WHERE t.rider_id = $1 AND t.status IN `+deliveryActiveSQL, me.ID).Scan(&foodNo); err == nil {
+			return conflict("has_job", fmt.Sprintf("Finish delivery ND-%d before you go offline.", foodNo))
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
 		// offline: forget the location too; it has no use and should not linger
 		if _, err := tx.ExecContext(ctx, `UPDATE captains SET online = false, loc = NULL, loc_at = NULL, updated_at = now() WHERE user_id = $1`, me.ID); err != nil {
 			return err

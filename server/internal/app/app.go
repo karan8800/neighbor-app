@@ -30,7 +30,9 @@ type App struct {
 	push    *pushState
 	updates *appUpdateState
 	stmts   sync.Map // prepared statements for hot queries, keyed by SQL text
-	cache   struct {
+	// section on/off switches, cached briefly (services.go)
+	services serviceCache
+	cache    struct {
 		sync.Mutex
 		at     time.Time
 		cfg    appConfig
@@ -38,13 +40,15 @@ type App struct {
 	}
 	// per-IP login budgets (burst, per minute); tests raise them because every client shares 127.0.0.1
 	otpIPBurst, verifyIPBurst float64
+	// new food orders one customer may start (burst); tests raise it
+	foodOrderBurst float64
 	// billable Google Maps calls today: lookups (place details + addresses) and suggestions
 	geoGoogle, geoGoogleSuggest googleBudget
 	geoOla, geoOlaSuggest       googleBudget
 }
 
 func New(db *sql.DB, cfg config.Config) *App {
-	a := &App{db: db, cfg: cfg, rl: newLimiter(), sms: newSMS(cfg.SMSProvider, cfg.MSG91AuthKey, cfg.MSG91Template), otpIPBurst: 10, verifyIPBurst: 20,
+	a := &App{db: db, cfg: cfg, rl: newLimiter(), sms: newSMS(cfg.SMSProvider, cfg.MSG91AuthKey, cfg.MSG91Template), otpIPBurst: 10, verifyIPBurst: 20, foodOrderBurst: 10,
 		mail: newMailer(cfg.EmailProvider, cfg.EmailAPIKey, cfg.EmailFrom)}
 	if a.cfg.UploadStore == "" {
 		a.cfg.UploadStore = "db"
@@ -94,6 +98,7 @@ func (a *App) Start(ctx context.Context) {
 	go a.hub.listen(ctx)
 	go a.janitor(ctx)
 	go a.sweeper(ctx)
+	go a.dispatcher(ctx)
 	go a.pusher(ctx)
 }
 
@@ -231,6 +236,50 @@ func (a *App) Routes() http.Handler {
 					r.Post("/me/captain/jobs/{id}", h(a.captainJobAction))
 					r.Get("/me/captain/ledger", h(a.captainLedger))
 				})
+				// Food (food_*.go). A restaurant's team sets up its menu before launch, so the partner side is not
+				// behind the `food` switch; everything a customer can reach is.
+				r.Route("/food", func(r chi.Router) {
+					r.Route("/partner/restaurants/{id}", func(r chi.Router) {
+						r.Get("/menu", h(a.partnerMenu))
+						r.Post("/categories", h(a.partnerCreateCategory))
+						r.Post("/items", h(a.partnerCreateItem))
+						r.Patch("/items/{itemId}", h(a.partnerUpdateItem))
+						r.Put("/items/{itemId}/available", h(a.partnerItemAvailable))
+						r.Delete("/items/{itemId}", h(a.partnerArchiveItem))
+						r.Put("/open", h(a.partnerSetOpen))
+						r.Put("/busy", h(a.partnerSetBusy))
+						r.Get("/orders", h(a.partnerOrders))
+						r.Post("/orders/{orderId}", h(a.partnerOrderAction))
+					})
+					// The rider app. Not behind the `food` switch: a delivery in hand must be finishable.
+					r.Route("/rider", func(r chi.Router) {
+						r.Get("/", h(a.riderHome))
+						r.Get("/earnings", h(a.riderEarnings))
+						r.Put("/online", h(a.riderSetOnline))
+						r.Put("/loc", h(a.riderSetLoc))
+						r.Put("/break", h(a.riderBreak))
+						r.Post("/offers/{id}", h(a.riderOfferAction))
+						r.Post("/tasks/{id}", h(a.riderTaskAction))
+					})
+					// An order that exists stays reachable while the switch is off: its owner can still see it,
+					// finish paying (and be refunded) or cancel it. Only starting something new is behind the switch.
+					r.Get("/orders/{id}", h(a.foodMyOrder))
+					r.Post("/orders/{id}/pay", h(a.foodVerifyPayment))
+					r.Post("/orders/{id}/cancel", h(a.foodCancelOrder))
+					r.Post("/orders/{id}/choice", h(a.foodOrderChoice))
+					r.Group(func(r chi.Router) {
+						r.Use(a.requireService("food"))
+						r.Get("/addresses", h(a.foodAddresses))
+						r.Post("/addresses", h(a.foodAddAddress))
+						r.Delete("/addresses/{id}", h(a.foodRemoveAddress))
+						r.Post("/orders", h(a.foodPlaceOrder))
+						r.Get("/orders", h(a.foodMyOrders))
+						r.Get("/home", h(a.foodHome))
+						r.Get("/restaurants/{id}", h(a.foodRestaurant))
+						r.Get("/items/{id}", h(a.foodItem))
+						r.Post("/quote", h(a.foodQuoteHandler))
+					})
+				})
 				r.Post("/uploads", h(a.upload))
 				r.Post("/uploads/{id}/link", h(a.fileLink))
 				r.Get("/push/config", h(a.pushConfig))
@@ -289,6 +338,25 @@ func (a *App) Routes() http.Handler {
 						r.Post("/ledger/{code}", h(a.adminLedgerSettle))
 						r.Put("/config", h(a.adminConfig))
 						r.Post("/push", h(a.adminPush))
+						r.Get("/services", h(a.adminServices))
+						r.Put("/services/{key}", h(a.adminSetService))
+						r.Get("/food/settings", h(a.adminFoodSettings))
+						r.Put("/food/settings", h(a.adminSetFoodSettings))
+						r.Get("/food/restaurants", h(a.adminRestaurants))
+						r.Post("/food/restaurants", h(a.adminCreateRestaurant))
+						r.Patch("/food/restaurants/{id}", h(a.adminUpdateRestaurant))
+						r.Post("/food/restaurants/{id}/inspection", h(a.adminInspectRestaurant))
+						r.Post("/food/restaurants/{id}/status", h(a.adminRestaurantStatus))
+						r.Patch("/food/restaurants/{id}/items/{itemId}/commission", h(a.adminItemCommission))
+						r.Post("/food/areas", h(a.adminCreateArea))
+						r.Get("/food/overview", h(a.adminFoodOverview))
+						r.Get("/food/orders", h(a.adminFoodOrders))
+						r.Get("/food/orders/{id}", h(a.adminFoodOrder))
+						r.Post("/food/orders/{id}", h(a.adminFoodOrderAction))
+						r.Get("/food/refunds", h(a.adminFoodRefunds))
+						r.Post("/food/refunds/{id}/retry", h(a.adminFoodRefundRetry))
+						r.Get("/food/riders", h(a.adminFoodRiders))
+						r.Get("/food/kitchens/health", h(a.adminFoodKitchenHealth))
 					})
 				})
 			})

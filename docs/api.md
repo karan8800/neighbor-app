@@ -380,6 +380,87 @@ job back to the others; with a picked job the suspend is refused with 409 `has_j
 | GET | `/admin/ledger/{G-1001\|CPT-1001}` | `view_finance`. `{party, code, name, balance, items}`; 404 `no_party`. |
 | POST | `/admin/ledger/{code}` | `manage_finance`. `{direction: paid_to\|received_from, amount, note (the payment reference), reason}` adds a `settlement` row (append-only), audited in the same transaction. |
 
+## Food v1 (foundation; server only so far)
+
+Design: [designs/food-delivery-v1.md](designs/food-delivery-v1.md). All food money is integer **paise**; rates are basis points (1700 = 17%). Every path below is under `/v1` and needs a login.
+
+Customer paths answer 503 `service_off` while the `food` switch is off. `GET /auth/config` lists the switches as `services` (`{"food": false, "bike": true, …}`).
+
+| Method | Path | Body / response |
+|---|---|---|
+| GET | `/food/home?lat=&lng=` | `{served, area, ordersPaused, restaurants: [{id, name, kind, address, isOpen, prepMinutes, minOrderPaise, rating, ratingCount, distanceM}]}`: live restaurants that can deliver to this point, open ones first, then nearest. `served: false` outside every delivery area |
+| GET | `/food/restaurants/{id}` | `{restaurant, categories: [{id, name, items: [{id, name, description, pricePaise, isVeg, portion, photos, available, tags}]}]}`. 404 unless the restaurant is live |
+| GET | `/food/items/{id}` | `{item, restaurant}` |
+| POST | `/food/quote` | `{restaurantId, lat, lng, tipPaise, lines: [{itemId, qty}]}` → `{bill: {itemTotal, deliveryFee, foodTax, platformFee, platformGst, tip, toPay}, lines: [{itemId, name, portion, isVeg, unitPaise, qty, totalPaise}], distanceM, belowMinimumBy}`. Prices always come from the menu; a cart cannot carry its own. Up to 50 different dishes, quantity 1–50 each, tip ₹0–₹1,000. Errors: 409 `not_served`, `too_far`, `restaurant_closed`, `item_unavailable`; 503 `orders_paused`; 404 when the restaurant is not live |
+
+Ordering (plan 2). Amounts are always the server's; there is no cash on delivery.
+
+| Method | Path | Body / response |
+|---|---|---|
+| GET | `/food/addresses` | `{items: [{id, label, flat, landmark, area, lat, lng}]}` |
+| POST | `/food/addresses` | `{label?: home/work/other, flat, landmark?, area, lat, lng}` → the address plus `served`. At most 10 (409 `too_many`) |
+| DELETE | `/food/addresses/{id}` | hides the address; orders keep their own copy |
+| POST | `/food/orders` | `{restaurantId, addressId, tipPaise?, note?, lines: [{itemId, qty}], idempotencyKey}` (key: 8–64 of `A-Za-z0-9_-`, one per checkout attempt) → `{order, checkout: {keyId, rzpOrderId, amountPaise, currency}}`. The order starts as `pending_payment`; the same key returns the same order. Errors: the quote's errors, 404 `address_gone`, 409 `below_minimum`, 409 `order_closed` (the key belongs to an order that has ended: start again with a new key), 503 `pay_off` (Razorpay keys or webhook secret missing) |
+| POST | `/food/orders/{id}/pay` | `{paymentId, signature}` from the Razorpay checkout → `{order}` (`placed`). 409 `checkout_gone` when the order can no longer be made and nothing was charged; if money was already captured for such an order it is refunded in full and the order comes back `cancelled`. Works while `food` is off |
+| GET | `/food/orders?after=` | `{items, next}`: the customer's orders, newest first, 20 a page |
+| GET | `/food/orders/{id}` | `{order: {id, ref, status, restaurant, address, distanceM, note, bill, items (each with `removed`), refundedPaise, removedPaise, holdUntil, extendedMin, refundNote?, cancelBy, cancelReason, canCancel, cancelRefundPaise?, payBy?, createdAt, placedAt, acceptedAt, readyAt, pickedAt, arrivedAt, promisedAt, closedAt, delivery?, deliveryOtp?, sealPhoto?}}`, plus `checkout` while `pending_payment` (not while `food` is off). After the restaurant accepts: `delivery: {status, rider: null \| {name, phone?, lat?, lng?, locAt?}}` (phone and position only while the rider holds the order), `deliveryOtp` (the 4-digit code the customer tells the rider; gone once the order ends), `sealPhoto` (upload id of the sealed bag) and `promisedAt`. `cancelRefundPaise` is what cancelling right now would give back. An order for which no rider is found in three times `riderAlertMinutes` is cancelled by the server with a full refund (`cancelBy: system`). Works while `food` is off |
+| POST | `/food/orders/{id}/cancel` | `{reason?}` → `{order}`. Allowed until pickup. Before the restaurant accepts: full refund. After: delivery fee and tip only, less the rider's cancel pay (₹20) when a rider is already assigned. Full refund again when no rider was found within `riderAlertMinutes` and the search is still on. 409 `wrong_step` otherwise. Works while `food` is off |
+| POST | `/food/orders/{id}/choice` | `{choice: send_rest \| cancel}` → `{order}`. Only while the order has a `holdUntil`: the kitchen said a dish (`removed: true`) cannot be made. `send_rest` refunds that dish and its tax at once (`removedPaise`), makes `bill` the smaller bill and starts cooking (`accepted`). `cancel` refunds everything. No answer by `holdUntil` cancels with a full refund. 409 `wrong_step`, `choice_gone`. Works while `food` is off |
+
+Order states: `pending_payment → placed → accepted → ready → picked_up → arrived`; final: `delivered`, `expired` (not paid in `payMinutes`), `rejected`, `missed` (no answer in `acceptMinutes`), `cancelled`, `not_found`, `refused`. Delivery task states: `searching → assigned → at_restaurant → picked_up → at_door`; final: `delivered`, `not_found`, `refused`, `cancelled`.
+
+The restaurant's own team (works while `food` is off; 404 for anyone not on the team):
+
+| Method | Path | Body / response |
+|---|---|---|
+| GET | `/food/partner/restaurants/{id}/menu` | `{restaurant, categories}` with `gstBps` and `commissionBps` on each dish, empty categories included |
+| POST | `/food/partner/restaurants/{id}/categories` | `{name}`; at most 40 (409 `too_many`) |
+| POST | `/food/partner/restaurants/{id}/items` | `{categoryId, name, pricePaise, isVeg, portion, description?, photos?, tags?}`. `portion` is required ("250 g · serves 1"); price ₹1–₹50,000; up to 6 photos (the caller's own uploads) and 12 tags; at most 500 dishes |
+| PATCH | `/food/partner/restaurants/{id}/items/{itemId}` | any of the fields above; the rest stay |
+| PUT | `/food/partner/restaurants/{id}/items/{itemId}/available` | `{available}` |
+| DELETE | `/food/partner/restaurants/{id}/items/{itemId}` | archives the dish |
+| PUT | `/food/partner/restaurants/{id}/open` | `{open}`; 409 `not_live` when opening a restaurant that is not live |
+| PUT | `/food/partner/restaurants/{id}/busy` | `{extraMinutes: 0 \| 10 \| 20}` → `{busyExtraMin, busyUntil}`. Busy mode: for one hour customers see the longer cooking time (`prepMinutes`) and accepted orders are promised later. `0` switches it off |
+| GET | `/food/partner/restaurants/{id}/orders?tab=new|active|done` | `{items: [{id, ref, status, customer (first name only), note, itemTotalPaise, items, placedAt, acceptBy, acceptedAt, readyAt, pickedAt, promisedAt, holdUntil, extendedMin, cancelBy, cancelReason, delivery: null \| {status, rider (first name)}}]}`. Unpaid orders are never listed. The kitchen is never sent either hand-over code |
+| POST | `/food/partner/restaurants/{id}/orders/{orderId}` | `{action, reason?, photoId?, otp?, itemIds?, minutes?}`. `accept` (from `placed`) starts the rider search and sets the promised time; 409 `waiting_customer` while the customer is choosing. `unavailable` (from `placed`, once) needs `itemIds`, the dishes that cannot be made: at least one dish must remain (409 `all_gone`), the dishes are switched off on the menu, and the customer gets `itemChoiceMinutes` to choose. `extend` (from `accepted`, once: 409 `extended_once`) needs `minutes` 5 or 10 and moves the promised time. `reject` (from `placed`) and `cancel` (from `accepted`/`ready`) need a reason and refund the customer in full. `ready` needs `photoId`: a photo of the sealed bag uploaded by the same staff member after the order was accepted and not used for anything else (one photo, one order). A paused staff account gets 403 `paused` on every action except `pickup`. `pickup` (from `ready`) needs `otp`, the 4-digit code the rider reads out: 409 `no_rider`, `otp_wrong`, `otp_locked` (three wrong codes lock entry for 2 minutes). 409 `wrong_step` |
+
+The rider app (an approved rider only: 403 `not_rider`, `rider_suspended`; works while `food` is off so a delivery in hand can be finished). A rider is a user whose captain application (`POST /me/captain/apply`) was approved by staff:
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/food/rider/` | `{rider: {number, vehicle, online, battery, breakUntil, offersPausedUntil}, task, offer, today: {deliveries, earnedPaise}}`. `offer` is the one delivery this rider is being asked about: `{id, expiresAt, payPaise, feePaise, tipPaise, restaurant: {name, address}, dropArea, toRestaurantM, distanceM}` (never the flat or the customer). `task` is the delivery in hand: `{id, status, ref, orderStatus, itemCount, distanceM, pay: {feePaise, tipPaise, waitBonusPaise}, restaurant: {name, address, phone, lat, lng}, drop: {flat, landmark, area, lat, lng}, customer: {name, phone}, note, sealPhoto?, pickupOtp?, callTries?, notFoundAt?, …times}`. `drop.flat`, `drop.landmark` and the customer's phone are sent only after pickup; before it the rider sees the area and the map point. `pickupOtp` is shown until pickup; the rider is never sent the customer's code |
+| PUT | `/food/rider/online` | `{online, lat, lng, battery}`. Going online needs a position and a battery of 15% or more (409 `battery_low`); a rider whose battery is not known gets no offers. Going offline is refused with a delivery in hand (409 `has_task`) and forgets the position |
+| PUT | `/food/rider/loc` | `{lat, lng, battery?}`: the position ping while online (409 `offline`); a rider holding picked-up food can always send it. A rider on the way to the restaurant who sends no position for 3 minutes loses the order (counted as a drop, no cancel pay), and it is offered to the next rider. During a delivery a point is kept about every 20 s and the customer is told at most every 5 s |
+| PUT | `/food/rider/break` | `{minutes: 15 \| 30 \| 0}`: no offers until the break ends |
+| POST | `/food/rider/offers/{id}` | `{action: accept \| decline}` → `{task}`. 409 `offer_gone` after its time, `has_task`, `offline`. Refused for a rider with a store job in hand. A declined order is not offered to this rider again; three offers in a row left unanswered take the rider offline |
+| POST | `/food/rider/tasks/{id}` | `{action, otp?, photoId?, note?}` → `{task}`. `at_restaurant` and `arrived` are checked against the rider's position (409 `not_there`). `seal_problem` (photo + note, only at the restaurant) sends the order back to the kitchen for a new seal photo. `called` records a call from the door; a second call counts only 2 minutes after the first (409 `call_wait`). `deliver` needs the customer's 4-digit `otp` (409 `otp_wrong`, `otp_locked`). `not_found` needs two calls, the wait at the door and the rider still being at the address (409 `call_first`, `wait_more`, `not_there`); staff are alerted. Photos must be the rider's own, new and taken during this delivery. `refused` (photo + note) refunds the customer in full and alerts staff. `drop` (note) gives the order back before pickup (409 `cant_drop` after it); more than three drops in a day pause offers for an hour. 404 for a delivery that is not this rider's |
+| GET | `/food/rider/earnings?after=` | `{items: [{id, kind (delivery_fee, tip, wait_bonus, cancel_pay), amountPaise, ref, at}], next}` from the ledger, newest first |
+
+Realtime (`/ws`): `{"type":"food","food":"<order id>"}` tells everyone on an order (customer, kitchen team, rider, a rider being asked) to fetch it again; `{"type":"food_loc","food":"<order id>","loc":[lat,lng]}` goes only to that order's customer.
+
+Staff (admin panel unlocked; every change needs a `reason` and is audited). Only the `food` switch can be changed for now (409 `not_ready` for the others, which the server does not enforce yet). A restaurant goes live only when its latest inspection passed. A dish's tax rate starts at `defaultFoodGstBps`; the restaurant cannot change it:
+
+| Method | Path | Body / response |
+|---|---|---|
+| GET | `/admin/services` | `{services: {key: enabled}}` (`manage_settings`) |
+| PUT | `/admin/services/{key}` | `{enabled, reason}` (`manage_settings`) |
+| GET / PUT | `/admin/food/settings` | `{platformFeePaise, platformGstBps, baseDeliveryPaise, baseDistanceM, perKmPaise, maxDistanceM, commissionCapBps, commissionGstBps, reelShareNum, reelShareDen, defaultFoodGstBps, ordersPaused, payMinutes, acceptMinutes, riderCancelPaise, waitBonusPaise, waitBonusAfterMin, offerSeconds, riderAlertMinutes, notFoundMinutes, rideSpeedKmph, itemChoiceMinutes}`; PUT changes only the fields sent, plus `reason`. `commissionCapBps` can never exceed 1700 (`manage_settings`) |
+| POST | `/admin/food/areas` | `{name, lat, lng, radiusM, reason}`: a circular delivery area, 200 m–20 km (`manage_settings`) |
+| GET | `/admin/food/restaurants?status=&after=` | `{items, next}`, newest first, 50 a page; pass `next` as `after` (`manage_restaurants`) |
+| POST | `/admin/food/restaurants` | `{name, address, lat, lng, commissionBps, ownerPhone, phone?, fssaiNo?, gstin?, minOrderPaise?, prepMinutes?}`; the owner must already have an account; starts as `draft`. `phone` is the kitchen's number for the rider of an active order (the owner's number when not sent) |
+| PATCH | `/admin/food/restaurants/{id}` | any of those fields except `ownerPhone`, plus `reason` |
+| POST | `/admin/food/restaurants/{id}/inspection` | `{passed, checklist?, note?}`; a passed inspection moves `draft` → `inspected` |
+| POST | `/admin/food/restaurants/{id}/status` | `{to, reason}`: inspected → live/closed; live → paused/suspended/closed; paused → live/suspended/closed; suspended → live/closed; draft → closed. 409 `not_inspected`, `wrong_step` |
+| PATCH | `/admin/food/restaurants/{id}/items/{itemId}/commission` | `{commissionBps or null, reason}`: a dish's own rate; `null` goes back to the restaurant's rate |
+| GET | `/admin/food/overview` | `{live, attention, refundsFailed, refundsPending, ridersOnline, ridersBusy, kitchensOpen, ordersPaused, today: {placed, delivered, endedOtherwise}}` (`view_orders`) |
+| GET | `/admin/food/orders?view=attention\|live\|closed\|all&q=&after=` | `{view, items, next}`, newest first, 30 a page. `q`: an order number (`ND-100012`), an order id or part of a restaurant name. Each item has `flags`: `no_rider`, `late` (10 min past the promised time), `code_locked`, `review` (ended refused / not found / failed in the last 7 days and not yet reviewed), `refund_failed`. `attention` lists only flagged orders (`view_orders`) |
+| GET | `/admin/food/orders/{id}` | `{order}`: the customer's view plus `customer`, `restaurant`, `payment` (gateway ids and status only), `refunds`, `ledger`, `delivery` (with `rider` and `offers`), `events`, `photos`, `notes`, `flags`, `actions` (what this staff member may do now), `refundablePaise`, `refundLimitPaise`. Never the hand-over codes. Phones are masked without `view_contacts`; an unmasked read is audited (`admin.food.order.contacts`) |
+| POST | `/admin/food/orders/{id}` | `{action, reason, …}` → `{order}`; audited as `admin.food.order.<action>` with before/after. `note` (`view_orders`); `reviewed`, `cancel {fault?}`, `fail {fault}`, `reassign`, `unlock {which}` (`manage_orders`); `refund {amountPaise, bearer}` (`refund_orders`). `cancel`: before pickup; after Accept `fault` is `customer` (the app's own cancel terms), `restaurant` (it earns nothing) or `platform` (kitchen paid, assigned rider gets the cancel pay). `fail`: after pickup, `fault` `rider` (not paid) or `platform`; full refund, kitchen paid. `reassign`: before pickup, not counted as the rider's drop. `unlock`: `which` `pickup` or `delivery`; the code must still be entered. `refund`: closed orders only, `bearer` `platform` or `restaurant` (`manage_orders` too; never more than the kitchen earned). Per-order limit by role: support ₹500, operations ₹1,000, Owner none. 403 `own_order` (staff who are the customer, the rider or the kitchen's staff), `over_limit`; 409 `wrong_step`, `use_fail`, `no_rider`, `over_paid`, `over_earned`, `nothing_left` |
+| GET | `/admin/food/refunds?view=failed\|open\|all&after=` | `{view, items, next}` (`view_orders`) |
+| POST | `/admin/food/refunds/{id}/retry` | `{reason}`: a `failed` refund is sent again; Razorpay is first asked whether an earlier try got through (`refund_orders`). 409 `wrong_step` |
+| GET | `/admin/food/riders` | `{items}`: approved riders who are online or carrying an order, with position, battery, break, current order and today's deliveries and drops (`view_orders`) |
+| GET | `/admin/food/kitchens/health?days=7` | `{days, items}` per kitchen: `orders, delivered, rejected, missed, cancelledByKitchen, unavailable, acceptSeconds`, worst first (`view_orders`) |
+
 ## Payment lifecycle
 
 Cash, UPI and Razorpay payments on bike rides record payment but leave the ride `accepted`.
