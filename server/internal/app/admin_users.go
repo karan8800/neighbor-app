@@ -56,6 +56,11 @@ func (a *App) adminUserAction(w http.ResponseWriter, r *http.Request) error {
 	if err := a.requireAdminPermissionTx(r, tx, permission); err != nil {
 		return err
 	}
+	if permission == "manage_staff" {
+		if err := a.requireFreshTx(r, tx); err != nil {
+			return err
+		}
+	}
 	target := &user{}
 	var verified int
 	if err := tx.QueryRowContext(ctx, `SELECT id, public_id, role, admin_scope, COALESCE(phone,''), COALESCE(email,''), google_sub IS NOT NULL,
@@ -148,8 +153,12 @@ func (a *App) adminUserAction(w http.ResponseWriter, r *http.Request) error {
 		} else if in.Action == "remove_admin" {
 			scope = "user"
 		}
-		if scope != "user" && scope != "operations" && scope != "support" && scope != "finance" {
-			return badRequest("Choose customer, support, operations or finance access.")
+		if scope != "user" && !staffRoles[scope] {
+			return badRequest("Choose customer, support, support lead, operations or finance access.")
+		}
+		// Staff join by invitation only: this action changes or ends the access of someone who already is staff.
+		if !target.isAdmin() && scope != "user" {
+			return errInviteOnly
 		}
 		role, storedScope := "admin", scope
 		if scope == "user" {

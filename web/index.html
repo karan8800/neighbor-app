@@ -1819,6 +1819,9 @@ const api = {
   loadDrops: async () => {},
   adminPost: (key, act, extra = {}) => changed(http("POST", `/admin/posts/${encodeURIComponent(key)}`, { action: act, ...extra })),
   adminUser: (uid, act, extra = {}) => changed(http("POST", `/admin/users/${encodeURIComponent(uid)}`, { action: act, ...extra })),
+  adminInvite: body => http("POST", "/admin/staff/invites", body),
+  adminFresh: code => http("POST", "/admin/fresh", { code }),
+  staffInviteAccept: code => http("POST", "/staff/invite/accept", { code }),
   setCfg: (patch) => changed(http("PUT", "/admin/config", { adminName: patch.adminName, notice: patch.notice, fee: patch.fee, adminUpi: patch.adminUpi, reason: patch.reason }))
 };
 const ASSETS_API = { upload: blob => http("POST", "/uploads?kind=photo", undefined, blob).then(r => ({ id: r.id })) };
@@ -6205,6 +6208,7 @@ function accountSheet() {
       ${S.cfg.online ? `<button data-act="payout"><span>💳</span><span class="mid">Get paid online<small>Buyers pay in the app; money comes to your bank or UPI</small></span></button>` : ""}
       <button data-act="push"><span>🔔</span><span class="mid">Notifications<small>${pushState() === "on" ? "On: pop-ups for messages and offers" : "Get a pop-up for new messages"}</small></span></button>
       <button data-act="change-pin"><span>🔢</span><span class="mid">${S.me.pinSet ? "Change PIN" : "Create a PIN"}<small>Asked every time you log in</small></span></button>
+      ${S.isAdmin ? "" : `<button data-act="staff-invite"><span>🪪</span><span class="mid">Staff invite code<small>Only for people invited to the NeighborDoor team</small></span></button>`}
       <button data-act="logout"><span>↩️</span><span class="mid">Log out<small>Switch to another account</small></span></button>
     </div></div>`);
   // "Start a business" shows only when the server has something to start (no shop yet, or more sides later)
@@ -7661,14 +7665,19 @@ function bindAdminSettings() {
 function adminConfirm(title, description, perform, success = 'Change saved', after = null, back = null) {
   const auth = authGeneration; let saved = false;
   adminUI.detailGate.clear();
-  showSheet(`<div class="sh-head"><div class="mid"><h3>${esc(title)}</h3><p>Review before confirming</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div><form class="sh-body" id="admConfirmForm" novalidate><p>${esc(description)}</p><label class="field"><span>REASON FOR THIS CHANGE</span><textarea id="admReason" required minlength="5" maxlength="300" placeholder="Explain the customer request or issue"></textarea></label><p class="muted">Your account, reason and changes will be recorded in Activity.</p><div class="acts"><button class="btn ghost" type="button" data-act="close-sheet">Go back</button><button class="btn" type="submit">Confirm change</button></div></form>`, () => { if (!saved && back && auth === authGeneration) back(); });
+  showSheet(`<div class="sh-head"><div class="mid"><h3>${esc(title)}</h3><p>Review before confirming</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div><form class="sh-body" id="admConfirmForm" novalidate><p>${esc(description)}</p><label class="field"><span>REASON FOR THIS CHANGE</span><textarea id="admReason" required minlength="5" maxlength="300" placeholder="Explain the customer request or issue"></textarea></label><label class="field" id="admFreshWrap" hidden><span>NEW CODE FROM YOUR AUTHENTICATOR APP</span><input id="admFresh" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label><p class="muted">Your account, reason and changes will be recorded in Activity.</p><div class="acts"><button class="btn ghost" type="button" data-act="close-sheet">Go back</button><button class="btn" type="submit">Confirm change</button></div></form>`, () => { if (!saved && back && auth === authGeneration) back(); });
   const form = $('#admConfirmForm');
   form.addEventListener('submit', e => {
     e.preventDefault(); const reason = str($('#admReason').value,300);
     if (reason.length < 5) { $('#admReason').focus(); return toast('Add a clear reason (at least 5 characters)'); }
     busy(form.querySelector('[type=submit]'), async () => {
       if (auth !== authGeneration || !adminOk()) return pinLockSheet();
-      const result = await safe(() => perform(reason),'admin');
+      const result = await safe(async () => { // high-risk changes ask for a new authenticator code
+        const wrap = $('#admFreshWrap'), code = wrap && !wrap.hidden ? str($('#admFresh').value,6) : '';
+        if (code) await api.adminFresh(code);
+        try { return await perform(reason); }
+        catch (err) { if (err.code === 'fresh_code_required' && wrap) { wrap.hidden = false; $('#admFresh').value = ''; $('#admFresh').focus(); } throw err; }
+      },'admin');
       if (result === undefined || auth !== authGeneration) return;
       saved = true; closeSheet(); toast(typeof success === 'function' ? success(result) : success); scheduleFeed();
       await (after ? after(result) : loadAdmin());
@@ -7796,8 +7805,21 @@ function adminUserEditSheet(uid) {
 }
 function adminRoleSheet(uid) {
   const u = adminUI.detail; if (!u || u.id !== uid) return;
-  showSheet(`<div class="sh-head"><div class="mid"><h3>Staff access</h3><p>${esc(u.nick || uid)}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div><form class="sh-body" id="admRoleForm"><label class="field"><span>ROLE</span><select id="admRole">${[['user','Customer — no admin access'],['support','Support — view customers and orders'],['operations','Operations — manage customers and orders'],['finance','Finance — payments and fee receipts']].map(([role,label]) => `<option value="${role}" ${u.role === role ? 'selected' : ''}>${label}</option>`).join('')}</select></label><p class="muted">Staff contacts remain masked. Only the configured owner can grant staff access or change app settings.</p><button class="btn full" type="submit">Review access change</button></form>`);
-  $('#admRoleForm').addEventListener('submit',e => { e.preventDefault(); const role = $('#admRole').value; adminConfirm('Change staff access',`${u.nick || uid} will have the ${role} role. Their current sessions will need to sign in again.`,reason => api.adminUser(uid,'set_role',{role,reason})); });
+  const customer = u.role === 'user', roles = [['user','Customer — no admin access'],['support','Support — view customers and orders'],['support_lead','Support lead — also approves refunds'],['operations','Operations — manage customers and orders'],['finance','Finance — payments and fee receipts']].filter(([role]) => !customer || role !== 'user');
+  showSheet(`<div class="sh-head"><div class="mid"><h3>${customer ? 'Invite to the team' : 'Staff access'}</h3><p>${esc(u.nick || uid)}</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div><form class="sh-body" id="admRoleForm"><label class="field"><span>ROLE</span><select id="admRole">${roles.map(([role,label]) => `<option value="${role}" ${u.role === role ? 'selected' : ''}>${label}</option>`).join('')}</select></label><p class="muted">${customer ? 'Staff join by invitation. You get a code to give this person; they type it under Account → Staff invite code.' : 'Staff contacts remain masked. Only the configured owner can grant staff access or change app settings.'}</p><button class="btn full" type="submit">${customer ? 'Review invite' : 'Review access change'}</button></form>`);
+  $('#admRoleForm').addEventListener('submit',e => { e.preventDefault(); const role = $('#admRole').value, roleName = role.replace('_',' ');
+    if (customer) return adminConfirm('Invite to the team',`${u.nick || uid} will be invited with the ${roleName} role.`,reason => api.adminInvite({userId: uid, role, reason}),'Invite created',adminInviteCodeSheet);
+    adminConfirm('Change staff access',`${u.nick || uid} will have the ${roleName} role. Their current sessions will need to sign in again.`,reason => api.adminUser(uid,'set_role',{role,reason})); });
+}
+function adminInviteCodeSheet(inv) {
+  showSheet(`<div class="sh-head"><div class="mid"><h3>Invite code</h3><p>Shown only once</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div><div class="sh-body"><p style="font-size:1.6rem;font-weight:700;letter-spacing:.12em;text-align:center;overflow-wrap:anywhere">${esc(inv.code)}</p><p class="muted">Give this code to the person yourself (call or meet; do not post it). They log in with ${esc(inv.for)}, open Account → Staff invite code and type it. It works once and for 72 hours.</p><button class="btn full" data-act="close-sheet">Done</button></div>`);
+}
+function staffInviteSheet() {
+  showSheet(`<div class="sh-head"><div class="mid"><h3>Staff invite code</h3><p>Only for people invited to the NeighborDoor team</p></div><button class="x" data-act="close-sheet" aria-label="Close">×</button></div><form class="sh-body" id="staffInviteForm" novalidate><label class="field"><span>INVITE CODE</span><input id="staffInviteIn" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH" required></label><p class="muted">You must be logged in with the phone number or Google email that was invited.</p><button class="btn full" type="submit">Join the team</button></form>`);
+  const form = $('#staffInviteForm');
+  form.addEventListener('submit', e => { e.preventDefault(); const code = str($('#staffInviteIn').value,9);
+    if (code.replace(/[^a-z0-9]/gi,'').length !== 8) { $('#staffInviteIn').focus(); return toast('Enter the 8-character invite code'); }
+    busy(form.querySelector('[type=submit]'), async () => { if (await safe(() => api.staffInviteAccept(code),'invite') === undefined) return; closeSheet(); toast('You are on the team. Reloading…'); setTimeout(() => location.reload(), 900); }); });
 }
 
 
@@ -8490,6 +8512,7 @@ document.addEventListener("click", e => {
   if (act === "me") return accountSheet();
   if (act === "link-google") return linkGoogleSheet();
   if (act === "change-pin") return changePinSheet();
+  if (act === "staff-invite") return staffInviteSheet();
   if (act === "push") return pushSheet();
   if (act === "push-on") return pushTurnOn(a);
   if (act === "push-off") return pushTurnOff(a);

@@ -9,7 +9,24 @@ import (
 var ownerPermissions = []string{
 	"view_users", "view_orders", "manage_orders", "manage_users", "view_finance",
 	"manage_finance", "manage_staff", "manage_settings", "view_audit", "view_contacts", "view_private_files", "support_desk", "support_senior",
-	"manage_restaurants", "refund_orders",
+	"manage_restaurants", "refund_orders", "approve_refunds", "reveal_contacts",
+}
+
+// staffRoles are the roles a staff member can hold. The Owner is not one of them: Owner access comes only from
+// the server's OWNER_PHONES / OWNER_EMAILS settings, so the panel can never create a second Owner.
+var staffRoles = map[string]bool{"operations": true, "support": true, "support_lead": true, "finance": true}
+
+// adminLevel orders staff from 0 (not staff) to 3 (the Owner).
+func adminLevel(role string) int {
+	switch role {
+	case "owner":
+		return 3
+	case "operations", "support_lead", "finance":
+		return 2
+	case "support":
+		return 1
+	}
+	return 0
 }
 
 func containsIdentity(values []string, value string) bool {
@@ -38,7 +55,7 @@ func (a *App) adminRole(u *user) string {
 		return "owner"
 	}
 	switch u.AdminScope {
-	case "support", "finance":
+	case "support", "support_lead", "finance":
 		return u.AdminScope
 	case "", "operations":
 		return "operations"
@@ -52,7 +69,9 @@ func (a *App) adminPermissions(u *user) []string {
 	case "owner":
 		return append([]string{}, ownerPermissions...)
 	case "operations":
-		return []string{"view_users", "view_orders", "manage_orders", "manage_users", "support_desk", "support_senior", "manage_restaurants", "refund_orders"}
+		return []string{"view_users", "view_orders", "manage_orders", "manage_users", "support_desk", "support_senior", "manage_restaurants", "refund_orders", "approve_refunds", "reveal_contacts"}
+	case "support_lead":
+		return []string{"view_users", "view_orders", "support_desk", "support_senior", "refund_orders", "approve_refunds", "reveal_contacts"}
 	case "support":
 		return []string{"view_users", "view_orders", "support_desk", "refund_orders"}
 	case "finance":
@@ -117,7 +136,7 @@ func (a *App) adminAccess(w http.ResponseWriter, r *http.Request) error {
 
 func (a *App) adminAccessData(u *user) map[string]any {
 	return map[string]any{
-		"role": a.adminRole(u), "permissions": a.adminPermissions(u),
+		"role": a.adminRole(u), "level": adminLevel(a.adminRole(u)), "permissions": a.adminPermissions(u),
 		"me":              map[string]any{"id": u.PublicID, "nick": u.Name},
 		"ownerConfigured": len(a.cfg.OwnerPhones)+len(a.cfg.OwnerEmails) > 0,
 	}

@@ -146,10 +146,15 @@ with sync_playwright() as pw:
     fits(page)
     if OUT:
         page.screenshot(path=str(OUT / 'admin-settings-desktop-dark.png'), full_page=True)
-    # Grant only support, log back in after session revocation, then prove actual
-    # server contact redaction and capability-driven UI, not just hidden buttons.
-    api(owner, 'POST', '/admin/users/' + staff_me['id'], {'action': 'set_role', 'role': 'support',
+    # Staff join by invitation only: the panel can't turn a customer into staff directly.
+    direct = owner.request.fetch(BASE + '/v1/admin/users/' + staff_me['id'], method='POST', headers=HEADERS,
+        data={'action': 'set_role', 'role': 'support', 'reason': marker + ' direct grant must be refused'})
+    assert direct.status == 409 and direct.json()['error']['code'] == 'invite_only', direct.text()
+    # Invite only support, accept as that person, log in again (which opens the panel), then prove
+    # actual server contact redaction and capability-driven UI, not just hidden buttons.
+    invite = api(owner, 'POST', '/admin/staff/invites', {'userId': staff_me['id'], 'role': 'support',
         'reason': marker + ' least privilege support test'})
+    assert api(staff, 'POST', '/staff/invite/accept', {'code': invite['code']})['role'] == 'support'
     login(staff, staff_phone, 'Support fixture')
     data = api(staff, 'GET', '/admin/users?q=' + marker)
     assert data['items'] and customer_phone not in str(data['items'])
