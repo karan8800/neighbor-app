@@ -16,7 +16,7 @@ A plan is written in detail only when the one before it is merged, so it can use
 | **4a** | **Staff tools for orders** ([plan](2026-12-19-food-v1-plan-4a-staff-tools.md)) | Staff see every order, the ones that need a person, refunds, riders and kitchen health; cancel, fail, move to another rider, unlock a code, refund within a role limit, retry a stuck refund | 3b |
 | **4b-1** | **Staff two-step login** ([plan](2026-12-19-food-v1-plan-4b1-two-step-login.md)) | TOTP after the PIN for the admin panel and care desk, backup codes, resets; off until `ADMIN_SECRET_KEY` is set | 4a |
 | **4b-2** | **Staff accounts** ([plan](2026-12-19-food-v1-plan-4b2-staff-accounts.md)) | Invitation-only staff, the `support_lead` role and levels, refund approval by a second person, contact reveal with a reason, fresh code for high-risk actions. Staff stay in `users.role` / `admin_scope` | 4b-1 |
-| 4c | Admin panel pages | The web pages for 4a and 4b on the admin origin with its own CSP | 4a, 4b |
+| **4c** | **Food desk page** ([plan](2026-12-20-food-v1-plan-4c-food-desk-page.md)) | `/ops`: the web page for 4a and 4b (orders, approvals, refunds, riders, kitchens, team invites) with its own strict CSP. A separate admin domain comes later | 4a, 4b |
 | 5 | Flutter base + customer app | Three flavors, shared design system, customer app to the Penpot design | 2, 3 |
 | 6 | Partner app and rider app | Restaurant and rider apps to their Penpot wiring | 3, 5 |
 | 7 | Trust | Ratings, reviews, complaints, flags, strikes, appeals | 2 |

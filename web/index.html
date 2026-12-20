@@ -7102,7 +7102,7 @@ function clearAdminState() {
 }
 function adminHTML() {
   return `<section class="sec" style="--k:var(--ink)"><span class="ic">${ic('shield')}</span><div><h1>Admin panel</h1><p id="admIdentity">Checking your access…</p></div></section>
-    <div class="admin-top-actions"><button class="btn sm ghost" data-act="adm-reload">Refresh</button><button class="btn sm ghost" data-act="pin-lock">Lock panel</button><a class="btn sm ghost" id="admCrm" href="/crm" hidden>Open customer care desk</a></div>
+    <div class="admin-top-actions"><button class="btn sm ghost" data-act="adm-reload">Refresh</button><button class="btn sm ghost" data-act="pin-lock">Lock panel</button><a class="btn sm ghost" id="admCrm" href="/crm" hidden>Open customer care desk</a><a class="btn sm ghost" id="admOps" href="/ops" hidden>Open food desk</a></div>
     <nav class="admin-tabs" id="admTabs" aria-label="Admin sections"></nav>
     <div id="admPanel" class="admin-panel" aria-live="polite"><div class="empty">Loading your workspace…</div></div>`;
 }
@@ -7156,7 +7156,7 @@ async function loadAdmin() {
     const access = overview.access || await http('GET', '/admin/access');
     if (!adminUI.gate.current(ticket) || auth !== authGeneration || S.view !== 'admin') return;
     adminUI.access = access; adminUI.overview = overview;
-    const crmLink = $('#admCrm'); if (crmLink) crmLink.hidden = !adminCan('support_desk');
+    const crmLink = $('#admCrm'); if (crmLink) crmLink.hidden = !adminCan('support_desk'); const opsLink = $('#admOps'); if (opsLink) opsLink.hidden = !adminCan('view_orders');
     if (!adminTabs(access).includes(adminUI.tab)) adminUI.tab = 'dashboard';
     $('#admIdentity').textContent = `Signed in as ${access.me?.nick || S.me.nick || 'Staff'} · ${access.role || 'Staff'}`;
     drawAdminTabs(); await loadAdminSection(ticket);

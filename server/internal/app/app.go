@@ -644,6 +644,11 @@ func (a *App) static() http.Handler {
 			w.Header().Set("Cache-Control", "no-cache")
 			http.ServeFile(w, r, filepath.Join(root, "crm.html"))
 			return
+		case "/ops": // the food desk page for staff. It is one self-contained file, so its policy allows nothing from outside.
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Content-Security-Policy", opsPagePolicy)
+			http.ServeFile(w, r, filepath.Join(root, "ops.html"))
+			return
 		case "/privacy", "/terms", "/refund", "/shipping", "/contact":
 			w.Header().Set("Cache-Control", "public, max-age=3600")
 			http.ServeFile(w, r, filepath.Join(root, r.URL.Path[1:]+".html"))
@@ -659,3 +664,8 @@ func (a *App) static() http.Handler {
 		fs.ServeHTTP(w, r)
 	})
 }
+
+// opsPagePolicy is the Content-Security-Policy of /ops: inline script and style of the page itself, requests to this
+// server only, no images, frames, fonts or forms going anywhere else.
+const opsPagePolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; " +
+	"frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
