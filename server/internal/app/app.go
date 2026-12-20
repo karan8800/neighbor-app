@@ -133,6 +133,7 @@ func (a *App) Routes() http.Handler {
 			r.Post("/auth/google", h(a.googleLogin))
 			r.Post("/auth/pin", h(a.loginPin))
 			r.Post("/rzp/verify", h(a.verifyOnline))
+			r.Post("/food/pay/verify", h(a.foodPayVerify)) // the food payment page; the link's key says whose order it is
 			r.Post("/auth/pin/forgot", h(a.forgotPin))
 			r.Post("/auth/pin/forgot/verify", h(a.forgotPinVerify))
 			r.Get("/uploads/{id}", h(a.getUpload))
@@ -275,6 +276,7 @@ func (a *App) Routes() http.Handler {
 						r.Post("/orders", h(a.foodPlaceOrder))
 						r.Get("/orders", h(a.foodMyOrders))
 						r.Get("/home", h(a.foodHome))
+						r.Get("/gallery", h(a.foodGallery))
 						r.Get("/restaurants/{id}", h(a.foodRestaurant))
 						r.Get("/items/{id}", h(a.foodItem))
 						r.Post("/quote", h(a.foodQuoteHandler))
@@ -376,6 +378,7 @@ func (a *App) Routes() http.Handler {
 
 	// online payments: Razorpay checkout page and Razorpay's webhook (outside /v1: no app headers)
 	r.Get("/pay/{order}", a.payPage)
+	r.Get("/pay/food/{id}", a.foodPayPage)
 	r.Post("/hooks/razorpay", h(a.rzpWebhook))
 
 	// shared cards: public preview pages and the app download (outside /v1: opened by any browser or chat app)

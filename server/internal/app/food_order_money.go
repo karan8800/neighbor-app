@@ -2,17 +2,12 @@ package app
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -90,7 +85,8 @@ func (a *App) foodOrderWithCheckout(ctx context.Context, o *foodOrderRow) (map[s
 			return nil, errors.Join(err, errors.New("food payment row missing after insert"))
 		}
 	}
-	out["checkout"] = map[string]any{"keyId": a.cfg.RazorpayKeyID, "rzpOrderId": p.RzpOrderID, "amountPaise": p.AmountPaise, "currency": "INR"}
+	out["checkout"] = map[string]any{"keyId": a.cfg.RazorpayKeyID, "rzpOrderId": p.RzpOrderID, "amountPaise": p.AmountPaise, "currency": "INR",
+		"payUrl": a.foodPayURL(o)}
 	return out, nil
 }
 
@@ -110,37 +106,14 @@ func (a *App) foodVerifyPayment(w http.ResponseWriter, r *http.Request) error {
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	if !rzpID.MatchString(in.PaymentID) {
-		return badRequest("That payment doesn't look right.")
-	}
 	o, err := loadFoodOrder(r.Context(), a.db, false, `o.public_id = $1 AND o.customer_id = $2`, chi.URLParam(r, "id"), me.ID)
 	if err != nil {
 		return err
 	}
-	p, err := loadFoodPayment(r.Context(), a.db, o.ID)
-	if err != nil {
+	if o, err = a.confirmFoodPayment(r.Context(), o, in.PaymentID, in.Signature); err != nil {
 		return err
 	}
-	if p == nil {
-		return badRequest("This order has no payment to confirm.")
-	}
-	m := hmac.New(sha256.New, []byte(a.cfg.RazorpayKeySecret))
-	m.Write([]byte(p.RzpOrderID + "|" + in.PaymentID))
-	if subtle.ConstantTimeCompare([]byte(hex.EncodeToString(m.Sum(nil))), []byte(strings.ToLower(in.Signature))) != 1 {
-		return badRequest("We couldn't confirm this payment. If money was taken, it will show in the app in a few minutes.")
-	}
-	// A signed answer reached us: finish recording it even if the app closes now.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
-	defer cancel()
-	if err := a.finishFoodPayment(ctx, p.RzpOrderID, in.PaymentID); err != nil {
-		return err
-	}
-	a.kickFoodRefunds()
-	o, err = loadFoodOrder(ctx, a.db, false, `o.id = $1`, o.ID)
-	if err != nil {
-		return err
-	}
-	items, err := loadFoodOrderItems(ctx, a.db, o.ID)
+	items, err := loadFoodOrderItems(r.Context(), a.db, o.ID)
 	if err != nil {
 		return err
 	}
