@@ -171,7 +171,13 @@ jobs:
           NEIGHBOR_UPLOAD_STORE_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_STORE_PASSWORD }}
           NEIGHBOR_UPLOAD_KEY_ALIAS: ${{ secrets.NEIGHBOR_UPLOAD_KEY_ALIAS }}
           NEIGHBOR_UPLOAD_KEY_PASSWORD: ${{ secrets.NEIGHBOR_UPLOAD_KEY_PASSWORD }}
-        run: ./gradlew :app:testReleaseUnitTest -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-daemon
+        # The APK build leaves a Gradle daemon and a Kotlin daemon running. With --no-daemon below Gradle
+        # starts a second large JVM beside them, and the runner ran out of memory: the job then ended
+        # with "The operation was canceled" in this step. Stop the idle daemons first.
+        run: |
+          ./gradlew --stop
+          pkill -f KotlinCompileDaemon || true
+          ./gradlew :app:testReleaseUnitTest -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
