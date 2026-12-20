@@ -22,6 +22,7 @@ A plan is written in detail only when the one before it is merged, so it can use
 | 6 | Partner app and rider app | Restaurant and rider apps to their Penpot wiring | 3, 5 |
 | 7 | Trust | Ratings, reviews, complaints, flags, strikes, appeals | 2 |
 | 8 | Reels, sharing, Refer & Earn | Media storage, reels, creator commission, share links + App Links, credits | 5, 7 |
+| 8a | Reels storage and server (done early, 20 December 2026) | Cloudflare R2 bucket, presigned upload and play links, staff review, feed, migration 0036 | 5a |
 | 9 | Payouts and launch | Payout runs, reports, load test, independent break-it review, closed beta | all |
 
 Plans 0 and 1 do not touch each other's files and can run in either order; plan 0 must be merged before the

@@ -80,3 +80,31 @@ func TestAndroidReleaseConfig(t *testing.T) {
 		t.Fatalf("token without repository accepted: %v", err)
 	}
 }
+
+func TestReelsStoreConfig(t *testing.T) {
+	full := Config{ReelsS3Endpoint: "https://abc.r2.cloudflarestorage.com", ReelsS3Bucket: "reels", ReelsS3Region: "auto", ReelsS3KeyID: "id", ReelsS3KeySecret: "secret"}
+	if err := validateReelsStore(Config{ReelsS3Region: "auto"}); err != nil {
+		t.Fatalf("reels off must be fine: %v", err)
+	}
+	if err := validateReelsStore(full); err != nil {
+		t.Fatalf("a complete bucket: %v", err)
+	}
+	half := full
+	half.ReelsS3KeySecret = ""
+	plain := full
+	plain.ReelsS3Endpoint = "http://abc.r2.cloudflarestorage.com"
+	withPath := full
+	withPath.ReelsS3Endpoint = "https://abc.r2.cloudflarestorage.com/reels"
+	noRegion := full
+	noRegion.ReelsS3Region = ""
+	for name, c := range map[string]Config{"half set": half, "not https": plain, "bucket in the address": withPath, "no region": noRegion} {
+		if err := validateReelsStore(c); err == nil {
+			t.Errorf("%s must be refused at startup", name)
+		}
+	}
+	local := plain
+	local.DevMode, local.ReelsS3Endpoint = true, "http://127.0.0.1:9000"
+	if err := validateReelsStore(local); err != nil {
+		t.Fatalf("a local bucket in dev mode: %v", err)
+	}
+}

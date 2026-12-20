@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../web/ops.html'), 'utf8');
 const NAMES = ['OPS_TABS', 'OPS_STATUS', 'OPS_FLAGS', 'OPS_ACTIONS', 'opsEsc', 'opsInr', 'opsPaise', 'opsStatus', 'opsStatusTone', 'opsFlag', 'opsRole', 'opsCan', 'opsTabs',
-  'opsOrderFromHash', 'opsAgo', 'opsTime', 'opsRefundPlan', 'opsError'];
+  'opsOrderFromHash', 'opsAgo', 'opsTime', 'opsRefundPlan', 'opsError', 'opsVideoLink', 'opsSeconds', 'OPS_REEL_VIEWS', 'OPS_REEL_ACTIONS'];
 function helpers() {
   const from = '// ---------- ops helpers ----------', to = '// ---------- end ops helpers ----------';
   const start = html.indexOf(from), end = html.indexOf(to, start);
@@ -106,4 +106,19 @@ test('errors keep the server words and never show raw data', () => {
   assert.match(h.opsError(0, null).message, /Couldn't reach the server/);
   assert.match(h.opsError(502, 'Bad gateway').message, /Couldn't reach the server/);
   assert.equal(h.opsError(400, { error: { code: 'x', message: { a: 1 } } }).message, "That didn't go through. Please try again.");
+});
+test('reels: the tab needs its permission and a video link is only ever a plain web address', () => {
+  const h = helpers(), ids = me => Array.from(h.opsTabs(me), t => t[0]);
+  assert.deepEqual(ids({ permissions: ['manage_reels'] }), ['reels']);
+  assert.ok(!ids({ permissions: ['view_orders', 'refund_orders', 'manage_staff'] }).includes('reels'));
+  const good = 'https://abc.r2.cloudflarestorage.com/neighbordoor-reels/reels/u_1/v_2.mp4?X-Amz-Signature=ab12';
+  assert.equal(h.opsVideoLink(good), good);
+  assert.equal(h.opsVideoLink('http://127.0.0.1:9000/b/k.mp4?x=1'), 'http://127.0.0.1:9000/b/k.mp4?x=1');
+  for (const bad of ['', null, 'javascript:alert(1)', 'data:text/html,<script>1</script>', 'http://evil.example/v.mp4', 'https://a.example/v.mp4" onclick="x', 'https://a.example/<b>', '//a.example/v.mp4'])
+    assert.equal(h.opsVideoLink(bad), '', String(bad));
+  assert.equal(h.opsSeconds(21000), '21 s');
+  assert.equal(h.opsSeconds(undefined), '1 s');
+  assert.deepEqual(Array.from(h.OPS_REEL_VIEWS, v => v[0]), ['review', 'live', 'rejected', 'removed']);
+  assert.deepEqual(Object.keys(h.OPS_REEL_ACTIONS), ['approve', 'reject', 'remove']);
+  assert.match(html, /target="_blank" rel="noopener noreferrer"/, 'the video tab cannot reach back into the desk');
 });

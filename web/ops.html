@@ -111,7 +111,10 @@ form.stack{display:flex;flex-direction:column;gap:12px}
 // ---------- ops helpers ----------
 // Pure helpers for the food desk page. The server decides every permission and amount; these only format the screen.
 const OPS_TABS = [["overview", "Overview", "view_orders"], ["orders", "Orders", "view_orders"], ["approvals", "Approvals", "refund_orders"],
-  ["refunds", "Refunds", "view_orders"], ["riders", "Riders", "view_orders"], ["kitchens", "Kitchens", "view_orders"], ["team", "Team", "manage_staff"]];
+  ["refunds", "Refunds", "view_orders"], ["riders", "Riders", "view_orders"], ["kitchens", "Kitchens", "view_orders"], ["reels", "Reels", "manage_reels"], ["team", "Team", "manage_staff"]];
+const OPS_REEL_VIEWS = [["review", "Waiting"], ["live", "Live"], ["rejected", "Rejected"], ["removed", "Removed"]];
+const OPS_REEL_ACTIONS = { approve: ["Approve reel", "Everyone near the author can watch it", "Approve", "Reel is live"],
+  reject: ["Reject reel", "The author sees your reason", "Reject", "Reel rejected"], remove: ["Take reel down", "It leaves the feed now. The author sees your reason", "Take down", "Reel taken down"] };
 const OPS_STATUS = { pending_payment: ["Waiting for payment", ""], placed: ["New, waiting for kitchen", "info"], accepted: ["Cooking", "info"], ready: ["Ready for pickup", "info"],
   picked_up: ["On the way", "info"], arrived: ["At the door", "info"], delivered: ["Delivered", "good"], expired: ["Not paid", ""], rejected: ["Rejected by kitchen", "bad"],
   missed: ["Kitchen didn't answer", "bad"], cancelled: ["Cancelled", "warn"], not_found: ["Customer not found", "bad"], refused: ["Refused at the door", "bad"], failed: ["Could not be delivered", "bad"] };
@@ -136,6 +139,9 @@ const opsStatusTone = s => (OPS_STATUS[s] || ["", ""])[1];
 const opsFlag = f => OPS_FLAGS[f] || String(f || "").replace(/_/g, " ");
 const opsRole = r => OPS_ROLES[r] || "Staff";
 const opsCan = (me, permission) => !!me && Array.isArray(me.permissions) && me.permissions.includes(permission);
+// A video link from the server opens in a new tab only if it is a plain web address (never javascript: or data:).
+const opsVideoLink = u => /^https:\/\/[^\s"'<>]+$/.test(String(u || "")) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/[^\s"'<>]*$/.test(String(u || "")) ? String(u) : "";
+const opsSeconds = ms => Math.max(1, Math.round((Number(ms) || 0) / 1000)) + " s";
 const opsTabs = me => OPS_TABS.filter(t => opsCan(me, t[2]));
 const opsOrderFromHash = hash => { const m = /^#order=([a-z0-9_]+)$/.exec(String(hash || "")); return m && OPS_ORDER_ID.test(m[1]) ? m[1] : null; };
 // short "how long ago" from an ISO time: just now, 5 min, 3 h, 2 d
@@ -169,7 +175,7 @@ function opsError(status, data) {
 
 const $ = s => document.querySelector(s), esc = opsEsc;
 const st = { me: null, screen: "", tab: "overview", seq: 0, timer: null, dlg: null,
-  orders: { view: "attention", q: "", items: [], next: "" }, approvals: { status: "pending" }, refunds: { view: "failed" }, kitchens: { days: 7 }, pending: 0 };
+  orders: { view: "attention", q: "", items: [], next: "" }, approvals: { status: "pending" }, refunds: { view: "failed" }, kitchens: { days: 7 }, reels: { status: "review" }, pending: 0, reelsWaiting: 0 };
 
 async function api(method, path, body) {
   const opt = { method, credentials: "same-origin", headers: { "X-Requested-With": "neighbor" } };
@@ -261,9 +267,9 @@ async function boot() {
 }
 function renderTabs() {
   $("#tabs").innerHTML = opsTabs(st.me).map(([id, name]) =>
-    `<button class="tab" data-act="tab" data-tab="${id}" ${id === st.tab ? 'aria-current="page"' : ""}>${esc(name)}${id === "approvals" && st.pending ? `<span class="n">${st.pending}</span>` : ""}</button>`).join("");
+    `<button class="tab" data-act="tab" data-tab="${id}" ${id === st.tab ? 'aria-current="page"' : ""}>${esc(name)}${id === "approvals" && st.pending ? `<span class="n">${st.pending}</span>` : ""}${id === "reels" && st.reelsWaiting ? `<span class="n">${st.reelsWaiting}</span>` : ""}</button>`).join("");
 }
-const LOADERS = { overview: loadOverview, orders: loadOrders, approvals: loadApprovals, refunds: loadRefunds, riders: loadRiders, kitchens: loadKitchens, team: loadTeam };
+const LOADERS = { overview: loadOverview, orders: loadOrders, approvals: loadApprovals, refunds: loadRefunds, riders: loadRiders, kitchens: loadKitchens, reels: loadReels, team: loadTeam };
 async function load(quiet) {
   if (quiet && st.tab === "orders" && st.orders.paged) return; // a background refresh would drop the pages already opened
   const seq = ++st.seq, tab = st.tab;
@@ -356,6 +362,21 @@ async function loadKitchens() {
       </tbody></table></div>` : `<div class="empty">No kitchen had an order in this time.</div>`}`;
 }
 
+// Every reel is watched by a person before it is public. The video opens in a new tab, straight from the bucket.
+async function loadReels() {
+  const s = st.reels, d = await api("GET", "/admin/food/reels?status=" + s.status);
+  st.reelsWaiting = d.waiting || 0; renderTabs();
+  const empty = { review: "No reel is waiting. Well done.", live: "No reel is live yet.", rejected: "No reel was rejected.", removed: "No reel was removed." }[s.status];
+  return `<div class="bar">${OPS_REEL_VIEWS.map(([v, n]) => `<button class="chip" data-act="reels-status" data-status="${v}" aria-pressed="${v === s.status}">${n}</button>`).join("")}</div>
+    ${d.enabled ? "" : `<div class="empty" role="status"><b>Video storage is not connected</b><p>Reels start working after the Owner adds the storage keys to the server.</p></div>`}
+    <div class="list">${d.items.length ? d.items.map(x => { const link = opsVideoLink(x.videoUrl), who = x.author && x.author.nick || "Someone"; return `<div class="row">
+      <span class="l1"><b>${esc(who)}</b>${pill(opsSeconds(x.durationMs))}${x.item ? pill(x.item.name + " · " + x.item.restaurant.name, "info") : ""}<span class="end">${esc(opsAgo(new Date(x.createdAt || 0).toISOString()))}</span></span>
+      <span class="l2">${x.caption ? "“" + esc(x.caption) + "”" : "No caption"}</span>
+      ${x.reason ? `<span class="l2">Reason: “${esc(x.reason)}”</span>` : ""}
+      <span class="acts">${link ? `<a class="btn sm ghost" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Watch video</a>` : ""}${x.status === "review" ? `<button class="btn sm" data-act="reel" data-do="approve" data-id="${esc(x.id)}" data-who="${esc(who)}">Approve</button><button class="btn sm bad" data-act="reel" data-do="reject" data-id="${esc(x.id)}" data-who="${esc(who)}">Reject</button>` : ""}${x.status === "live" ? `<button class="btn sm bad" data-act="reel" data-do="remove" data-id="${esc(x.id)}" data-who="${esc(who)}">Take down</button>` : ""}</span>
+    </div>`; }).join("") : `<div class="empty">${empty}</div>`}</div>`;
+}
+
 async function loadTeam() {
   const d = await api("GET", "/admin/staff/invites");
   return `<div class="card"><form id="inviteForm" class="stack" novalidate>
@@ -392,7 +413,7 @@ function closeDlg(final) {
   if (opener && document.contains(opener)) opener.focus();
 }
 // One form for every change: a reason, the fields the action needs, and a new authenticator code when the server asks.
-function actionForm({ title, sub, fields = "", submit, tone = "", reasonLabel = "REASON", reasonHint = "What happened, in a few words", run, done, back }) {
+function actionForm({ title, sub, fields = "", submit, tone = "", reasonLabel = "REASON", reasonHint = "What happened, in a few words", reasonOptional = false, run, done, back }) {
   openDlg(title, sub, `<form id="actForm" class="stack" novalidate>${fields}
       <label class="f">${esc(reasonLabel)}<textarea id="actReason" maxlength="300" placeholder="${esc(reasonHint)}"></textarea></label>
       <label class="f" id="actFreshWrap" hidden>NEW CODE FROM YOUR AUTHENTICATOR APP<input id="actFresh" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>
@@ -406,7 +427,7 @@ function actionForm({ title, sub, fields = "", submit, tone = "", reasonLabel = 
   form.addEventListener("submit", async e => {
     e.preventDefault(); errEl.hidden = true;
     const reason = $("#actReason").value.trim();
-    if (reason.length < 3) { $("#actReason").focus(); return show("Add a reason (at least 3 characters)."); }
+    if (reason.length < 3 && !(reasonOptional && !reason)) { $("#actReason").focus(); return show("Add a reason (at least 3 characters)."); }
     btn.disabled = true;
     try {
       if (!$("#actFreshWrap").hidden) { const c = $("#actFresh").value.trim(); if (!/^\d{6}$/.test(c)) { $("#actFresh").focus(); return show("Enter the 6-digit code from your authenticator app."); } await api("POST", "/admin/fresh", { code: c }); }
@@ -525,6 +546,13 @@ document.addEventListener("click", e => {
   if (act === "orders-more") { a.disabled = true; return loadOrders(true).then(html => { if (st.tab === "orders") $("#root").innerHTML = html; }).catch(onErr); }
   if (act === "appr-status") { st.approvals.status = a.dataset.status; return load(); }
   if (act === "refunds-view") { st.refunds.view = a.dataset.view; return load(); }
+  if (act === "reels-status") { st.reels.status = a.dataset.status; return load(); }
+  if (act === "reel") {
+    const what = a.dataset.do, text = OPS_REEL_ACTIONS[what]; if (!text) return;
+    return actionForm({ title: text[0], sub: esc(`By ${a.dataset.who} · ${text[1]}`), submit: text[2], tone: what === "approve" ? "" : "bad", reasonOptional: what === "approve",
+      reasonLabel: what === "approve" ? "NOTE (OPTIONAL)" : "REASON (THE AUTHOR SEES THIS)", reasonHint: what === "approve" ? "Anything the team should know" : "For example: the video is not about food",
+      run: reason => api("POST", "/admin/food/reels/" + encodeURIComponent(a.dataset.id), reason ? { action: what, reason } : { action: what }), done: () => { toast(text[3]); load(); } });
+  }
   if (act === "kitchen-days") { st.kitchens.days = Number(a.dataset.days); return load(); }
   if (act === "order") return openOrder(a.dataset.id);
   if (act === "order-act") return orderAction(a.dataset.do);

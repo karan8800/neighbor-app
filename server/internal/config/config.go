@@ -86,6 +86,14 @@ type Config struct {
 	// on the server and must have read-only Contents permission for this repository.
 	AndroidReleaseRepo  string
 	AndroidReleaseToken string
+	// Reels (short food videos) live in a private S3-compatible bucket: Cloudflare R2 today, AWS S3 by changing
+	// only these values. The phone uploads and plays with short-lived signed links, so the keys never leave
+	// the server. Reels are off while any of endpoint, bucket, key id or secret is empty.
+	ReelsS3Endpoint  string // https://<account id>.r2.cloudflarestorage.com
+	ReelsS3Bucket    string
+	ReelsS3Region    string // "auto" for R2
+	ReelsS3KeyID     string
+	ReelsS3KeySecret string
 }
 
 // FCMAccount is the part of a Google service-account key that FCM needs.
@@ -137,8 +145,16 @@ func Load() (Config, error) {
 		PushContact:           strings.TrimSpace(env("PUSH_CONTACT", "mailto:karanshrivastav359@gmail.com")),
 		AndroidReleaseRepo:    strings.TrimSpace(env("ANDROID_RELEASE_REPO", "")),
 		AndroidReleaseToken:   strings.TrimSpace(env("ANDROID_RELEASE_TOKEN", "")),
+		ReelsS3Endpoint:       strings.TrimRight(strings.TrimSpace(env("REELS_S3_ENDPOINT", "")), "/"),
+		ReelsS3Bucket:         strings.TrimSpace(env("REELS_S3_BUCKET", "")),
+		ReelsS3Region:         strings.TrimSpace(env("REELS_S3_REGION", "auto")),
+		ReelsS3KeyID:          strings.TrimSpace(env("REELS_S3_ACCESS_KEY_ID", "")),
+		ReelsS3KeySecret:      strings.TrimSpace(env("REELS_S3_SECRET_ACCESS_KEY", "")),
 	}
 	if err := validateAndroidRelease(c.AndroidReleaseRepo, c.AndroidReleaseToken); err != nil {
+		return c, err
+	}
+	if err := validateReelsStore(c); err != nil {
 		return c, err
 	}
 	fcmJSON := strings.TrimSpace(env("FCM_SERVICE_ACCOUNT", ""))
@@ -341,4 +357,29 @@ func normalizeDBURL(raw string) string {
 		u.Host = h
 	}
 	return u.String()
+}
+
+// validateReelsStore refuses a half-configured or unsafe video bucket at startup, where the mistake is easy to
+// see, instead of at the first upload. All four values empty means reels are off.
+func validateReelsStore(c Config) error {
+	set := 0
+	for _, v := range []string{c.ReelsS3Endpoint, c.ReelsS3Bucket, c.ReelsS3KeyID, c.ReelsS3KeySecret} {
+		if v != "" {
+			set++
+		}
+	}
+	if set == 0 {
+		return nil
+	}
+	if set != 4 {
+		return errors.New("REELS_S3_ENDPOINT, REELS_S3_BUCKET, REELS_S3_ACCESS_KEY_ID and REELS_S3_SECRET_ACCESS_KEY must be set together")
+	}
+	u, err := url.Parse(c.ReelsS3Endpoint)
+	if err != nil || u.Host == "" || u.RawQuery != "" || u.Path != "" || (u.Scheme != "https" && !(c.DevMode && u.Scheme == "http")) {
+		return errors.New("REELS_S3_ENDPOINT must be an https address without a path, like https://<account id>.r2.cloudflarestorage.com")
+	}
+	if c.ReelsS3Region == "" {
+		return errors.New("REELS_S3_REGION must not be empty (use auto for Cloudflare R2)")
+	}
+	return nil
 }

@@ -42,6 +42,9 @@ type App struct {
 	otpIPBurst, verifyIPBurst float64
 	// new food orders one customer may start (burst); tests raise it
 	foodOrderBurst float64
+	// reels: the private video bucket (off when not configured) and how many one person may start (burst)
+	reels     *objectStore
+	reelBurst float64
 	// billable Google Maps calls today: lookups (place details + addresses) and suggestions
 	geoGoogle, geoGoogleSuggest googleBudget
 	geoOla, geoOlaSuggest       googleBudget
@@ -53,6 +56,7 @@ func New(db *sql.DB, cfg config.Config) *App {
 	if a.cfg.UploadStore == "" {
 		a.cfg.UploadStore = "db"
 	}
+	a.reels, a.reelBurst = newObjectStore(cfg.ReelsS3Endpoint, cfg.ReelsS3Bucket, cfg.ReelsS3Region, cfg.ReelsS3KeyID, cfg.ReelsS3KeySecret), 6
 	a.hub = newHub(a)
 	a.push = newPushState()
 	a.updates = newAppUpdateState(cfg)
@@ -268,6 +272,7 @@ func (a *App) Routes() http.Handler {
 					r.Post("/orders/{id}/pay", h(a.foodVerifyPayment))
 					r.Post("/orders/{id}/cancel", h(a.foodCancelOrder))
 					r.Post("/orders/{id}/choice", h(a.foodOrderChoice))
+					r.Delete("/reels/{id}", h(a.foodDeleteReel)) // a person can always take their own video down
 					r.Group(func(r chi.Router) {
 						r.Use(a.requireService("food"))
 						r.Get("/addresses", h(a.foodAddresses))
@@ -280,6 +285,10 @@ func (a *App) Routes() http.Handler {
 						r.Get("/restaurants/{id}", h(a.foodRestaurant))
 						r.Get("/items/{id}", h(a.foodItem))
 						r.Post("/quote", h(a.foodQuoteHandler))
+						r.Get("/reels", h(a.foodReels))
+						r.Get("/reels/mine", h(a.foodMyReels))
+						r.Post("/reels", h(a.foodCreateReel))
+						r.Post("/reels/{id}/uploaded", h(a.foodReelUploaded))
 					})
 				})
 				r.Post("/uploads", h(a.upload))
@@ -370,6 +379,8 @@ func (a *App) Routes() http.Handler {
 						r.Post("/food/refunds/{id}/retry", h(a.adminFoodRefundRetry))
 						r.Get("/food/riders", h(a.adminFoodRiders))
 						r.Get("/food/kitchens/health", h(a.adminFoodKitchenHealth))
+						r.Get("/food/reels", h(a.adminReels))
+						r.Post("/food/reels/{id}", h(a.adminReelAction))
 					})
 				})
 			})
