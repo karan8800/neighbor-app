@@ -402,7 +402,8 @@ func (a *App) feed(w http.ResponseWriter, r *http.Request) error {
 	out["me"] = meJSON(u)
 	out["earnings"] = e
 	out["admins"] = admins
-	out["config"] = map[string]any{"adminName": cfg.AdminName, "notice": cfg.Notice, "feeNow": cfg.feePctNow(), "fee": cfg.FeePct, "adminUpi": cfg.AdminUPI, "online": a.rzpOn()}
+	out["config"] = map[string]any{"adminName": cfg.AdminName, "notice": cfg.Notice, "feeNow": cfg.feePctNow(), "fee": cfg.FeePct, "adminUpi": cfg.AdminUPI, "online": a.rzpOn(),
+		"food": a.serviceOn(r.Context(), "food")} // the app shows the food screens only while the switch is on
 	out["serverTime"] = time.Now().UnixMilli()
 	return ok(w, out)
 }

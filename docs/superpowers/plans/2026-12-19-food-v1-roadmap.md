@@ -17,7 +17,8 @@ A plan is written in detail only when the one before it is merged, so it can use
 | **4b-1** | **Staff two-step login** ([plan](2026-12-19-food-v1-plan-4b1-two-step-login.md)) | TOTP after the PIN for the admin panel and care desk, backup codes, resets; off until `ADMIN_SECRET_KEY` is set | 4a |
 | **4b-2** | **Staff accounts** ([plan](2026-12-19-food-v1-plan-4b2-staff-accounts.md)) | Invitation-only staff, the `support_lead` role and levels, refund approval by a second person, contact reveal with a reason, fresh code for high-risk actions. Staff stay in `users.role` / `admin_scope` | 4b-1 |
 | 4c | Admin panel pages | The web pages for 4a and 4b on the admin origin with its own CSP | 4a, 4b |
-| 5 | Flutter base + customer app | Three flavors, shared design system, customer app to the Penpot design | 2, 3 |
+| **5a** | **Customer app, part 1** ([plan](2026-12-20-food-v1-plan-5a-customer-app.md)) | Gallery and payment page on the server; the Android food app behind the `food` switch: home, gallery, menu, cart, addresses, payment, tracking, history, profile | 2, 3 |
+| 5b | Customer app, part 2 | Moods and banners, ratings and reviews, kitchen photo updates, account deletion | 5a |
 | 6 | Partner app and rider app | Restaurant and rider apps to their Penpot wiring | 3, 5 |
 | 7 | Trust | Ratings, reviews, complaints, flags, strikes, appeals | 2 |
 | 8 | Reels, sharing, Refer & Earn | Media storage, reels, creator commission, share links + App Links, credits | 5, 7 |

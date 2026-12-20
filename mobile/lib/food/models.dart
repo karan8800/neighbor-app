@@ -1,0 +1,408 @@
+import '../core/json.dart';
+
+/// Food v1 data, exactly as the server sends it (docs/api.md "Food v1"). All money is integer paise and
+/// always comes from the server; the app never computes a bill.
+
+/// "₹241.43", "₹300" (no decimals for whole rupees), with Indian digit grouping.
+String rupees(int paise) {
+  final neg = paise < 0;
+  final p = paise.abs();
+  final whole = (p ~/ 100).toString();
+  final buf = StringBuffer();
+  // Indian grouping: last three digits, then pairs
+  final head = whole.length > 3 ? whole.substring(0, whole.length - 3) : '';
+  final tail = whole.length > 3 ? whole.substring(whole.length - 3) : whole;
+  for (var i = 0; i < head.length; i++) {
+    buf.write(head[i]);
+    if ((head.length - i - 1) % 2 == 0) buf.write(',');
+  }
+  buf.write(tail);
+  final frac = p % 100;
+  return '${neg ? '−' : ''}₹$buf${frac == 0 ? '' : '.${frac.toString().padLeft(2, '0')}'}';
+}
+
+/// "850 m", "1.3 km".
+String metres(int m) => m < 1000 ? '$m m' : '${(m / 100).round() / 10} km';
+
+int _paise(Object? v) => asInt(v, 0, 0, 1 << 40);
+
+DateTime? _time(Object? v) => v is String && v.isNotEmpty ? DateTime.tryParse(v)?.toLocal() : null;
+
+class FoodRestaurant {
+  const FoodRestaurant({
+    required this.id,
+    required this.name,
+    this.address = '',
+    this.isOpen = false,
+    this.prepMinutes = 0,
+    this.minOrderPaise = 0,
+    this.rating = 0,
+    this.ratingCount = 0,
+    this.distanceM = 0,
+  });
+  final String id, name, address;
+  final bool isOpen;
+  final int prepMinutes, minOrderPaise, ratingCount, distanceM;
+  final double rating;
+
+  static FoodRestaurant? parse(Object? v) {
+    final d = asMap(v);
+    final id = asId(d['id']);
+    final name = asStr(d['name'], 80);
+    if (id == null || name.isEmpty) return null;
+    return FoodRestaurant(
+      id: id,
+      name: name,
+      address: asStr(d['address'], 200),
+      isOpen: asBool(d['isOpen']),
+      prepMinutes: asInt(d['prepMinutes'], 0, 0, 600),
+      minOrderPaise: _paise(d['minOrderPaise']),
+      rating: (asDouble(d['rating']) ?? 0).clamp(0, 5).toDouble(),
+      ratingCount: asInt(d['ratingCount'], 0, 0),
+      distanceM: asInt(d['distanceM'], 0, 0),
+    );
+  }
+}
+
+/// One dish: a gallery card, a menu row or the dish page.
+class FoodDish {
+  const FoodDish({
+    required this.id,
+    required this.name,
+    required this.pricePaise,
+    required this.isVeg,
+    required this.portion,
+    this.description = '',
+    this.photos = const [],
+    this.available = true,
+    this.orderable = true,
+    this.restaurantId = '',
+    this.restaurantName = '',
+  });
+  final String id, name, portion, description, restaurantId, restaurantName;
+  final int pricePaise;
+  final bool isVeg, available;
+
+  /// Can be added to the cart right now: the dish is available and its restaurant is open.
+  final bool orderable;
+  final List<String> photos;
+
+  String get photo => photos.isEmpty ? '' : photos.first;
+
+  /// A gallery card (`restaurant` inside, one `photo`) or a menu item (`photos`); [restaurant] fills in the
+  /// restaurant for menu items.
+  static FoodDish? parse(Object? v, {FoodRestaurant? restaurant}) {
+    final d = asMap(v);
+    final id = asId(d['id']);
+    final name = asStr(d['name'], 80);
+    final price = _paise(d['pricePaise']);
+    if (id == null || name.isEmpty || price <= 0) return null;
+    final r = asMap(d['restaurant']);
+    final photos = d['photo'] is String ? fileIds([d['photo']], 1) : fileIds(d['photos']);
+    final available = d['available'] != false;
+    return FoodDish(
+      id: id,
+      name: name,
+      pricePaise: price,
+      isVeg: asBool(d['isVeg']),
+      portion: asStr(d['portion'], 60),
+      description: asStr(d['description'], 300),
+      photos: photos,
+      available: available,
+      orderable: d.containsKey('orderable') ? asBool(d['orderable']) : available && (restaurant?.isOpen ?? true),
+      restaurantId: asId(r['id']) ?? restaurant?.id ?? '',
+      restaurantName: r.isEmpty ? (restaurant?.name ?? '') : asStr(r['name'], 80),
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'pricePaise': pricePaise,
+    'isVeg': isVeg,
+    'portion': portion,
+    'photos': photos,
+    'restaurant': {'id': restaurantId, 'name': restaurantName},
+  };
+}
+
+class FoodCategory {
+  const FoodCategory(this.name, this.dishes);
+  final String name;
+  final List<FoodDish> dishes;
+}
+
+/// The bill, line by line, as the server computed it.
+class FoodBill {
+  const FoodBill({
+    this.itemTotal = 0,
+    this.deliveryFee = 0,
+    this.foodTax = 0,
+    this.platformFee = 0,
+    this.platformGst = 0,
+    this.tip = 0,
+    this.toPay = 0,
+  });
+  final int itemTotal, deliveryFee, foodTax, platformFee, platformGst, tip, toPay;
+
+  static FoodBill parse(Object? v) {
+    final d = asMap(v);
+    return FoodBill(
+      itemTotal: _paise(d['itemTotal']),
+      deliveryFee: _paise(d['deliveryFee']),
+      foodTax: _paise(d['foodTax']),
+      platformFee: _paise(d['platformFee']),
+      platformGst: _paise(d['platformGst']),
+      tip: _paise(d['tip']),
+      toPay: _paise(d['toPay']),
+    );
+  }
+}
+
+class FoodQuote {
+  const FoodQuote({required this.bill, this.distanceM = 0, this.belowMinimumBy = 0});
+  final FoodBill bill;
+  final int distanceM, belowMinimumBy;
+
+  static FoodQuote parse(Map<String, dynamic> d) => FoodQuote(
+    bill: FoodBill.parse(d['bill']),
+    distanceM: asInt(d['distanceM'], 0, 0),
+    belowMinimumBy: _paise(d['belowMinimumBy']),
+  );
+}
+
+class FoodAddress {
+  const FoodAddress({
+    required this.id,
+    required this.label,
+    required this.flat,
+    required this.area,
+    required this.lat,
+    required this.lng,
+    this.landmark = '',
+  });
+  final String id, label, flat, landmark, area;
+  final double lat, lng;
+
+  String get title => switch (label) {
+    'home' => 'Home',
+    'work' => 'Work',
+    _ => 'Other',
+  };
+  String get line => [flat, landmark, area].where((s) => s.isNotEmpty).join(', ');
+
+  static FoodAddress? parse(Object? v) {
+    final d = asMap(v);
+    final id = asId(d['id']);
+    final lat = asLat(d['lat']), lng = asLng(d['lng']);
+    if (id == null || lat == null || lng == null) return null;
+    return FoodAddress(
+      id: id,
+      label: asStr(d['label'], 10),
+      flat: asStr(d['flat'], 80),
+      landmark: asStr(d['landmark'], 80),
+      area: asStr(d['area'], 120),
+      lat: lat,
+      lng: lng,
+    );
+  }
+}
+
+class FoodOrderItem {
+  const FoodOrderItem({
+    required this.itemId,
+    required this.name,
+    required this.qty,
+    required this.totalPaise,
+    this.portion = '',
+    this.isVeg = true,
+    this.removed = false,
+  });
+  final String itemId, name, portion;
+  final int qty, totalPaise;
+  final bool isVeg;
+
+  /// The kitchen could not make this dish; it was taken off the order.
+  final bool removed;
+
+  static FoodOrderItem? parse(Object? v) {
+    final d = asMap(v);
+    final name = asStr(d['name'], 80);
+    if (name.isEmpty) return null;
+    return FoodOrderItem(
+      itemId: asId(d['itemId']) ?? '',
+      name: name,
+      portion: asStr(d['portion'], 60),
+      qty: asInt(d['qty'], 1, 1, 50),
+      totalPaise: _paise(d['totalPaise']),
+      isVeg: asBool(d['isVeg']),
+      removed: asBool(d['removed']),
+    );
+  }
+}
+
+class FoodRider {
+  const FoodRider({required this.name, this.phone = '', this.lat, this.lng});
+  final String name, phone;
+  final double? lat, lng;
+}
+
+/// What the Razorpay checkout needs. [payUrl] is the server's payment page for this order.
+class FoodCheckout {
+  const FoodCheckout({required this.payUrl, required this.amountPaise});
+  final String payUrl;
+  final int amountPaise;
+
+  static FoodCheckout? parse(Object? v) {
+    final d = asMap(v);
+    final url = asStr(d['payUrl'], 400);
+    // only this server's own payment page: never an address someone else chose
+    if (!url.startsWith('/pay/food/')) return null;
+    return FoodCheckout(payUrl: url, amountPaise: _paise(d['amountPaise']));
+  }
+}
+
+const foodLiveStatuses = {'placed', 'accepted', 'ready', 'picked_up', 'arrived'};
+const foodFinalStatuses = {'delivered', 'expired', 'rejected', 'missed', 'cancelled', 'not_found', 'refused', 'failed'};
+
+class FoodOrder {
+  const FoodOrder({
+    required this.id,
+    required this.ref,
+    required this.status,
+    required this.restaurantId,
+    required this.restaurantName,
+    required this.bill,
+    this.items = const [],
+    this.addressLine = '',
+    this.note = '',
+    this.refundedPaise = 0,
+    this.removedPaise = 0,
+    this.refundNote = '',
+    this.cancelBy = '',
+    this.cancelReason = '',
+    this.canCancel = false,
+    this.cancelRefundPaise,
+    this.holdUntil,
+    this.payBy,
+    this.createdAt,
+    this.placedAt,
+    this.promisedAt,
+    this.closedAt,
+    this.deliveryStatus = '',
+    this.rider,
+    this.deliveryOtp = '',
+    this.sealPhoto = '',
+    this.dropLat,
+    this.dropLng,
+  });
+  final String id, ref, status, restaurantId, restaurantName, addressLine, note, refundNote, cancelBy, cancelReason;
+  final FoodBill bill;
+  final List<FoodOrderItem> items;
+  final int refundedPaise, removedPaise;
+  final bool canCancel;
+
+  /// What cancelling right now would give back (null when the server did not say).
+  final int? cancelRefundPaise;
+  final DateTime? holdUntil, payBy, createdAt, placedAt, promisedAt, closedAt;
+
+  /// '' until the restaurant accepts; then searching, assigned, at_restaurant, picked_up, at_door, ...
+  final String deliveryStatus;
+  final FoodRider? rider;
+  final String deliveryOtp, sealPhoto;
+  final double? dropLat, dropLng;
+
+  bool get isFinal => foodFinalStatuses.contains(status);
+  bool get isLive => foodLiveStatuses.contains(status);
+  bool get awaitingPayment => status == 'pending_payment';
+
+  /// The kitchen cannot make a dish and the customer has to choose: send the rest or cancel.
+  bool get awaitingChoice => status == 'placed' && holdUntil != null;
+  int get itemCount => items.where((i) => !i.removed).fold(0, (n, i) => n + i.qty);
+
+  static FoodOrder? parse(Object? v) {
+    final d = asMap(v);
+    final id = asId(d['id']);
+    final status = asStr(d['status'], 20);
+    if (id == null || status.isEmpty) return null;
+    final rest = asMap(d['restaurant']);
+    final addr = asMap(d['address']);
+    final delivery = asMap(d['delivery']);
+    final r = asMap(delivery['rider']);
+    final otp = asStr(d['deliveryOtp'], 8);
+    final seal = d['sealPhoto'];
+    return FoodOrder(
+      id: id,
+      ref: asStr(d['ref'], 20),
+      status: status,
+      restaurantId: asId(rest['id']) ?? '',
+      restaurantName: asStr(rest['name'], 80),
+      bill: FoodBill.parse(d['bill']),
+      items: asList(d['items']).map(FoodOrderItem.parse).whereType<FoodOrderItem>().toList(),
+      addressLine: [asStr(addr['flat'], 80), asStr(addr['landmark'], 80), asStr(addr['area'], 120)].where((s) => s.isNotEmpty).join(', '),
+      note: asStr(d['note'], 200),
+      refundedPaise: _paise(d['refundedPaise']),
+      removedPaise: _paise(d['removedPaise']),
+      refundNote: asStr(d['refundNote'], 300),
+      cancelBy: asStr(d['cancelBy'], 20),
+      cancelReason: asStr(d['cancelReason'], 300),
+      canCancel: asBool(d['canCancel']),
+      cancelRefundPaise: d['cancelRefundPaise'] == null ? null : _paise(d['cancelRefundPaise']),
+      holdUntil: _time(d['holdUntil']),
+      payBy: _time(d['payBy']),
+      createdAt: _time(d['createdAt']),
+      placedAt: _time(d['placedAt']),
+      promisedAt: _time(d['promisedAt']),
+      closedAt: _time(d['closedAt']),
+      deliveryStatus: asStr(delivery['status'], 20),
+      rider: r.isEmpty ? null : FoodRider(name: asStr(r['name'], 40), phone: asStr(r['phone'], 20), lat: asLat(r['lat']), lng: asLng(r['lng'])),
+      deliveryOtp: RegExp(r'^\d{4,6}$').hasMatch(otp) ? otp : '',
+      sealPhoto: okFileId(seal) ? seal as String : '',
+      dropLat: asLat(addr['lat']),
+      dropLng: asLng(addr['lng']),
+    );
+  }
+}
+
+/// The words a customer sees for each step of an order.
+class FoodStep {
+  const FoodStep(this.title, this.detail);
+  final String title, detail;
+}
+
+FoodStep foodStep(FoodOrder o) {
+  final rider = o.rider?.name ?? '';
+  switch (o.status) {
+    case 'pending_payment':
+      return const FoodStep('Payment not finished', 'Pay to send this order to the restaurant.');
+    case 'placed':
+      return o.awaitingChoice
+          ? const FoodStep('One dish is not available', 'Choose what to do with the rest of your order.')
+          : FoodStep('Waiting for ${o.restaurantName}', 'The restaurant is looking at your order. You can still cancel for a full refund.');
+    case 'accepted':
+      return FoodStep('Cooking', rider.isEmpty ? 'Your food is being cooked. We are finding a delivery partner.' : '$rider will pick up your food.');
+    case 'ready':
+      return FoodStep('Packed and sealed', rider.isEmpty ? 'Waiting for a delivery partner.' : '$rider is collecting your order.');
+    case 'picked_up':
+      return FoodStep('On the way', rider.isEmpty ? 'Your food is on the way.' : '$rider is bringing your food.');
+    case 'arrived':
+      return FoodStep('At your door', 'Tell ${rider.isEmpty ? 'the delivery partner' : rider} your delivery code.');
+    case 'delivered':
+      return const FoodStep('Delivered', 'Enjoy your food.');
+    case 'expired':
+      return const FoodStep('Not paid in time', 'This order was closed. Nothing was charged.');
+    case 'rejected':
+      return const FoodStep('The restaurant could not take this order', 'Your money is being returned in full.');
+    case 'missed':
+      return const FoodStep('The restaurant did not answer', 'Your money is being returned in full.');
+    case 'cancelled':
+      return FoodStep('Cancelled', o.cancelReason.isEmpty ? 'This order was cancelled.' : o.cancelReason);
+    case 'not_found':
+      return const FoodStep('We could not reach you', 'The delivery partner waited at your address and could not hand over the order.');
+    case 'refused':
+      return const FoodStep('Order not accepted at the door', 'Your money is being returned in full.');
+    case 'failed':
+      return const FoodStep('We could not deliver this order', 'Your money is being returned in full.');
+  }
+  return const FoodStep('Order update', '');
+}

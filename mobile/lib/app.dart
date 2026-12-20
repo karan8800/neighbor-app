@@ -6,6 +6,8 @@ import 'features/auth/login_screen.dart';
 import 'features/auth/profile_screen.dart';
 import 'features/captain/captain_screen.dart';
 import 'features/updates/app_update_host.dart';
+import 'food/shell.dart';
+import 'food/theme.dart';
 import 'ui/nav.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
@@ -18,21 +20,33 @@ class NeighborApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppScope(
       store: AppStore.instance,
-      child: MaterialApp(
-        title: 'NeighborDoor',
-        debugShowCheckedModeBanner: false,
-        navigatorKey: navigatorKey,
-        scaffoldMessengerKey: messengerKey,
-        theme: buildTheme(Brightness.light),
-        darkTheme: buildTheme(Brightness.dark),
-        themeMode: ThemeMode.system,
-        builder: (context, child) =>
-            AppUpdateHost(child: child ?? const SizedBox.shrink()),
-        home: const _Root(),
+      child: Builder(
+        builder: (context) {
+          // Food v1 (server switch "food"): customers get the food app and its look. Pushed screens take
+          // the app theme, so the theme changes here and not inside the food screens.
+          final food = foodCustomer(context.store);
+          return MaterialApp(
+            title: 'NeighborDoor',
+            debugShowCheckedModeBanner: false,
+            navigatorKey: navigatorKey,
+            scaffoldMessengerKey: messengerKey,
+            theme: food ? foodTheme(Brightness.light) : buildTheme(Brightness.light),
+            darkTheme: food ? foodTheme(Brightness.dark) : buildTheme(Brightness.dark),
+            themeMode: ThemeMode.system,
+            builder: (context, child) =>
+                AppUpdateHost(child: child ?? const SizedBox.shrink()),
+            home: const _Root(),
+          );
+        },
       ),
     );
   }
 }
+
+/// True when this person should see the food app: signed in as a customer while the server's food
+/// switch is on. Shops and captains keep their own sides.
+bool foodCustomer(AppStore s) =>
+    s.phase == AppPhase.live && s.config.food && !s.me.isShop && !s.me.isCaptain;
 
 /// Picks the first screen: loading, login, the welcome profile step, or the app.
 class _Root extends StatefulWidget {
@@ -143,7 +157,9 @@ class _AppSidesState extends State<AppSides> {
       ),
       _ => KeyedSubtree(
         key: const ValueKey('side-customer'),
-        child: widget.customer ?? const Shell(),
+        child:
+            widget.customer ??
+            (context.store.config.food ? const FoodShell() : const Shell()),
       ),
     };
   }

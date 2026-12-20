@@ -380,7 +380,7 @@ job back to the others; with a picked job the suspend is refused with 409 `has_j
 | GET | `/admin/ledger/{G-1001\|CPT-1001}` | `view_finance`. `{party, code, name, balance, items}`; 404 `no_party`. |
 | POST | `/admin/ledger/{code}` | `manage_finance`. `{direction: paid_to\|received_from, amount, note (the payment reference), reason}` adds a `settlement` row (append-only), audited in the same transaction. |
 
-## Food v1 (foundation; server only so far)
+## Food v1 (server, and the Android customer app from plan 5a)
 
 Design: [designs/food-delivery-v1.md](designs/food-delivery-v1.md). All food money is integer **paise**; rates are basis points (1700 = 17%). Every path below is under `/v1` and needs a login.
 
@@ -460,6 +460,28 @@ Staff (admin panel unlocked; every change needs a `reason` and is audited). Only
 | POST | `/admin/food/refunds/{id}/retry` | `{reason}`: a `failed` refund is sent again; Razorpay is first asked whether an earlier try got through (`refund_orders`). 409 `wrong_step` |
 | GET | `/admin/food/riders` | `{items}`: approved riders who are online or carrying an order, with position, battery, break, current order and today's deliveries and drops (`view_orders`) |
 | GET | `/admin/food/kitchens/health?days=7` | `{days, items}` per kitchen: `orders, delivered, rejected, missed, cancelledByKitchen, unavailable, acceptSeconds`, worst first (`view_orders`) |
+
+### Customer app (plan 5): gallery, payment page, feed switch
+
+- `GET /v1/feed` → `config.food` (bool): the server's `food` switch. The Android app shows the food app to
+  customers only when it is true; when false the app is unchanged.
+- `GET /v1/food/gallery?lat=&lng=&q=&veg=1&after=&limit=` (signed in, `food` switch on) → `{served, area,
+  items: [{id, name, pricePaise, isVeg, portion, photo, available, orderable, restaurant: {id, name, isOpen}}],
+  next}`. Dishes of live restaurants that deliver to the point; dishes that can be ordered now come first.
+  `q` (up to 60 characters) searches dish and restaurant names. `next` is the cursor for `after`
+  (empty on the last page). `limit` 30 by default, 60 at most. Rate limited.
+- `POST /v1/food/orders` and `GET /v1/food/orders/{id}` → `checkout.payUrl`: `/pay/food/<order id>?k=<key>`,
+  this server's payment page for the order. The key is signed for that order and that customer and works for
+  30 minutes. The app opens it in the browser and accepts only a `payUrl` that starts with `/pay/food/`.
+- `GET /pay/food/{id}?k=` (no login; the key is the permission) → the Razorpay page for the order's amount.
+  403 for a bad or old key, 404 for an unknown order, "Payment done" when the order is already paid, 409 when
+  the order is closed. `Referrer-Policy: no-referrer`.
+- `POST /v1/food/pay/verify {orderId, paymentId, signature, k}` → `{status}`. Used by the payment page. Same
+  checks as `POST /v1/food/orders/{id}/pay` (signature, then the payment is fetched again from Razorpay); the key
+  replaces the login. 403 `link_expired` for a bad or old key.
+
+The app never decides that a payment worked: after the browser it asks `GET /v1/food/orders/{id}` until the
+status leaves `pending_payment`.
 
 ## Payment lifecycle
 

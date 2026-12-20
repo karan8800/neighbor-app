@@ -96,6 +96,21 @@ only for a floating action button. Detail views open as bottom sheets (`showAppS
 The website's bottom sheets map to `showAppSheet`, its tabs (`.seg`) to `SegmentedButton`, its chips to
 `ChoiceChip`/`FilterChip`, its toasts to `showToast`.
 
+## Food v1 customer app (`lib/food/`)
+
+Shown instead of `Shell` when the feed says `config.food` (see `foodCustomer` in `app.dart`); the theme is
+`foodTheme`, not `buildTheme`. Everything for it lives in `lib/food/`:
+
+- `models.dart` (server JSON, `rupees(paise)`; money is integer paise and always from the server), `api.dart`
+  (`FoodApi`, the only place that knows the paths), `cart.dart` (`FoodCart`, one restaurant, saved in Prefs,
+  `attemptKey()` for idempotent checkout), `session.dart` (`FoodSession`: delivery point, addresses, the order
+  in progress, live events from `AppStore.foodEvents` plus a slow poll; `foodTab`).
+- `theme.dart` (`Sp` spacing, `Rd` radii, `context.fc` food colours), `widgets.dart` (`CtaButton`, `DishCard`,
+  `BillCard`, `FoodCard`, `Tag`, `LoadState`, `FoodEmpty`, `CartBar`), `shell.dart` (tabs), `screens/`.
+- Screens take optional `api` / `cart` / `session` so tests pass fakes (`test/food_v1_test.dart`).
+- Never compute a bill or decide that a payment worked in the app. Open only a `payUrl` that
+  `FoodCheckout.parse` accepted.
+
 ## Server API (all under /v1, JSON)
 
 Feed: `GET /feed` (the store loads it). Posts: `POST /posts` (create; fields in `createPost` in

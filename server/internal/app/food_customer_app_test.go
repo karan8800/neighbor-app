@@ -32,7 +32,14 @@ func TestFoodGallery(t *testing.T) {
 	if code, out := customer.do("GET", "/v1/food/gallery?"+at, nil); code != 503 || errCode(out) != "service_off" {
 		t.Fatalf("gallery while food is off: %d %v", code, out)
 	}
+	// The app learns from the feed whether to show the food screens.
+	if cfg := customer.must("GET", "/v1/feed", nil)["config"].(map[string]any); cfg["food"] != false {
+		t.Fatalf("feed while food is off: %v", cfg)
+	}
 	foodOn(t, owner)
+	if cfg := customer.must("GET", "/v1/feed", nil)["config"].(map[string]any); cfg["food"] != true {
+		t.Fatalf("feed while food is on: %v", cfg)
+	}
 	if code, _ := customer.do("GET", "/v1/food/gallery", nil); code != 400 {
 		t.Fatalf("gallery without a location: %d", code)
 	}
