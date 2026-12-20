@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
+import '../../core/store.dart';
 import '../../ui/theme.dart';
 import '../api.dart';
 import '../models.dart';
@@ -26,6 +27,12 @@ class FoodHomeScreen extends StatefulWidget {
 }
 
 class _FoodHomeScreenState extends State<FoodHomeScreen> {
+  /// The first letter of the customer's name, as in the design's round profile button.
+  String get _initial {
+    final n = AppStore.instance.me.nick.trim();
+    return n.isEmpty ? '' : n.characters.first.toUpperCase();
+  }
+
   static const _preview = 12; // gallery cards on Home; "See all" shows the rest
 
   late final FoodApi _api = widget.api ?? FoodApi.instance;
@@ -131,7 +138,7 @@ class _FoodHomeScreenState extends State<FoodHomeScreen> {
                         onPressed: widget.onProfile,
                         tooltip: 'Profile',
                         style: IconButton.styleFrom(backgroundColor: context.fc.tint, foregroundColor: context.fc.onTint),
-                        icon: const Icon(Icons.person_rounded),
+                        icon: _initial.isEmpty ? const Icon(Icons.person_rounded) : Text(_initial, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
                       ),
                     ],
                   ),

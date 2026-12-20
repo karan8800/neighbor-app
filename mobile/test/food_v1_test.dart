@@ -7,12 +7,14 @@ import 'package:neighbor/core/api.dart';
 import 'package:neighbor/food/api.dart';
 import 'package:neighbor/food/cart.dart';
 import 'package:neighbor/food/models.dart';
+import 'package:neighbor/food/screens/about_screen.dart';
 import 'package:neighbor/food/screens/cart_screen.dart';
 import 'package:neighbor/food/screens/dish_screen.dart';
 import 'package:neighbor/food/screens/gallery_screen.dart';
 import 'package:neighbor/food/screens/home_screen.dart';
 import 'package:neighbor/food/screens/orders_screen.dart';
 import 'package:neighbor/food/screens/pay_screen.dart';
+import 'package:neighbor/food/screens/profile_screen.dart';
 import 'package:neighbor/food/screens/restaurant_screen.dart';
 import 'package:neighbor/food/screens/waiting_screen.dart';
 import 'package:neighbor/food/session.dart';
@@ -126,6 +128,8 @@ class _FakeFood extends FoodApi {
     return placed!;
   }
 }
+
+void _noop() {}
 
 Widget _app(Widget child, [Brightness b = Brightness.light]) => MaterialApp(theme: foodTheme(b), home: child);
 
@@ -359,10 +363,11 @@ void main() {
         final cart = FoodCart();
         final session = FoodSession(api: _FakeFood());
         await tester.pumpWidget(
-          _app(FoodShell(key: UniqueKey(), cart: cart, session: session, pages: const [Text('home page'), Text('waiting page'), Text('profile page')]), b),
+          _app(FoodShell(key: UniqueKey(), cart: cart, session: session, pages: const [Text('home page'), Text('reels page'), Text('waiting page'), Text('profile page')]), b),
         );
         await tester.pump();
         expect(find.text('Home'), findsOneWidget);
+        expect(find.text('Reels'), findsOneWidget);
         expect(find.text('Waiting'), findsOneWidget);
         expect(find.text('Profile'), findsOneWidget);
         expect(find.textContaining('items ·'), findsNothing);
@@ -555,6 +560,40 @@ void main() {
         expect(tester.takeException(), isNull);
         session.stop();
         await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('profile grid, reels and about follow the design on a small phone', (tester) async {
+      await phone(tester);
+      for (final b in Brightness.values) {
+        final session = FoodSession(api: _FakeFood());
+        await tester.pumpWidget(_app(FoodShell(key: UniqueKey(), cart: FoodCart(), session: session, pages: const [Text('home page'), FoodReelsScreen(onExplore: _noop), Text('waiting page'), FoodProfileScreen()]), b));
+        await tester.pump();
+        await tester.tap(find.text('Profile'));
+        await tester.pump();
+        for (final label in ['Personal Details', 'Previous Orders', 'Saved Addresses', 'Saved Items', 'Help Center', 'Payment Methods', 'Refer & Earn', 'About Us', 'Reels Profile', 'Log out']) {
+          expect(find.text(label), findsOneWidget, reason: label);
+        }
+        expect(find.text('Offers & Coupons'), findsNothing, reason: 'no coupons in v1 (owner decision)');
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Payment Methods'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('never stores your card or UPI details'), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('About Us'));
+        await tester.pumpAndSettle();
+        expect(find.text('Refunds and cancellation'), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Reels Profile'));
+        await tester.pump();
+        expect(foodTab.value, FoodTab.reels);
+        expect(find.text('Food stories are coming soon'), findsOneWidget);
+        await finish(tester, session);
       }
     });
 
