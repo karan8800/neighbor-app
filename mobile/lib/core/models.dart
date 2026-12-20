@@ -665,12 +665,16 @@ class SiteConfig {
     this.fee = 0,
     this.adminUpi = '',
     this.online = false,
+    this.food = false,
   });
   final String adminName, notice, adminUpi;
   final double feeNow, fee;
 
   /// Online payments (Razorpay) are switched on for this server.
   final bool online;
+
+  /// The food service switch is on: the customer side shows the food delivery app.
+  final bool food;
 
   static SiteConfig parse(Object? v) {
     final c = asMap(v);
@@ -683,6 +687,7 @@ class SiteConfig {
       fee: (asDouble(c['fee']) ?? 0).clamp(0, 20).toDouble(),
       adminUpi: okUpi(upi) ? upi as String : '',
       online: asBool(c['online']),
+      food: asBool(c['food']),
     );
   }
 }

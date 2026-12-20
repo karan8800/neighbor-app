@@ -63,6 +63,7 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   final _rides = StreamController<void>.broadcast();
   final _support = StreamController<void>.broadcast();
   final _orders = StreamController<String>.broadcast();
+  final _food = StreamController<Map<String, dynamic>>.broadcast();
 
   /// Toasts to show (new offer, order confirmed, ...).
   Stream<Notice> get notices => _notices.stream;
@@ -79,6 +80,10 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   /// A bazaar order changed (its id, like "ND-100001"): open order screens and the Seller Hub
   /// refetch it.
   Stream<String> get ordersChanged => _orders.stream;
+
+  /// A food order changed (`{type: food, food: <order id>}`) or its rider moved
+  /// (`{type: food_loc, food: <order id>, loc: [lat, lng]}`).
+  Stream<Map<String, dynamic>> get foodEvents => _food.stream;
 
   /// Lets tests (and the app, after it changed an order itself) ring the same bell.
   void orderChanged(String id) => _orders.add(id);
@@ -434,6 +439,9 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
         // a bazaar order moved (placed, accepted, packed, ...): the order screen, "Your orders"
         // and the Seller Hub refetch it; the neighbor feed didn't change
         _orders.add(asStr(ev['post'], 40));
+        return;
+      case 'food' || 'food_loc':
+        _food.add(ev); // the food screens fetch that order again; the neighbor feed didn't change
         return;
     }
     scheduleRefresh();

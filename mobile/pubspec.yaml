@@ -1,7 +1,7 @@
 name: neighbor
 description: Neighbor - rides, home food, rentals and secondhand finds from people within 3 km.
 publish_to: none
-version: 1.16.0+1000
+version: 1.17.0+1000
 
 environment:
   sdk: ^3.9.0
@@ -35,3 +35,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  fonts:
+    # DM Sans (SIL Open Font License, assets/fonts/OFL.txt): the food app's typeface
+    - family: DMSans
+      fonts:
+        - asset: assets/fonts/DMSans.ttf
