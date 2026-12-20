@@ -143,6 +143,22 @@ with sync_playwright() as pw:
     tab(page, 'Staff')
     tab(page, 'Settings')
     expect(page.locator('#admForm')).to_be_visible()
+    # The food app switch: off by default, the Owner turns it on and off with a reason, the server agrees.
+    switch = page.locator('#admFoodSwitch')
+    expect(switch).to_contain_text('Off')
+    switch.get_by_role('button', name='Turn food app on').click()
+    expect(page.locator('#admConfirmForm')).to_contain_text('empty list')
+    confirm(page, marker + ' food app switch on')
+    expect(switch).to_contain_text('On')
+    assert api(owner, 'GET', '/admin/services')['services']['food'] is True
+    assert api(owner, 'GET', '/feed?kind=home')['config']['food'] is True
+    fits(page)
+    if OUT:
+        page.screenshot(path=str(OUT / 'admin-food-switch-on.png'), full_page=True)
+    switch.get_by_role('button', name='Turn food app off').click()
+    confirm(page, marker + ' food app switch off')
+    expect(switch).to_contain_text('Off')
+    assert api(owner, 'GET', '/admin/services')['services']['food'] is False
     page.set_viewport_size({'width': 1280, 'height': 900})
     fits(page)
     if OUT:
