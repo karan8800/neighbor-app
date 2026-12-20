@@ -490,6 +490,40 @@ Staff (admin panel unlocked; every change needs a `reason` and is audited). Only
 The app never decides that a payment worked: after the browser it asks `GET /v1/food/orders/{id}` until the
 status leaves `pending_payment`.
 
+### Reels (short food videos)
+
+The video is not on this server. It lives in a private S3-compatible bucket (Cloudflare R2); the phone uploads and
+plays through presigned links that the server makes. All customer routes need a login and the `food` switch.
+
+- `GET /v1/food/reels?after=&limit=` → `{enabled, items, next, limits: {maxBytes, minMs, maxMs, captionMax,
+  contentType}}`. Live reels, newest first; 10 a page, 20 at most; pass `next` as `after`. `enabled` is false
+  (and `items` empty) while no bucket is configured. A reel: `{id, caption, status, reason, durationMs,
+  createdAt, publishedAt, videoUrl, author: {id, nick}, item}` where `item` is null or `{id, name, pricePaise,
+  isVeg, photo, orderable, restaurant: {id, name}}` (null when the dish left the menu). `videoUrl` works for
+  3 hours; ask the feed again for a fresh one.
+- `GET /v1/food/reels/mine?after=&limit=` → `{enabled, items, next}`: the author's reels in every state except
+  `removed`. `reason` says why staff rejected one.
+- `POST /v1/food/reels {bytes, durationMs, contentType, caption?, itemId?}` → `{reel, upload: {method, url,
+  headers, expiresInSec}}`. Limits: `video/mp4` only, up to 40 MB, 3 to 60 seconds, caption up to 300
+  characters, at most 3 reels of one person uploading or in review (409 `too_many_waiting`). 503 `reels_off`
+  without a bucket; 403 `paused` for a paused account. The app sends the file with `upload.method` to
+  `upload.url` with exactly `upload.headers` (10 minutes; another size or type does not match the link).
+- `POST /v1/food/reels/{id}/uploaded` → the reel, now `review`. The server asks the bucket what arrived. 409
+  `not_uploaded` if nothing is there yet; 400 (and the reel is removed) if the file is not an MP4 of the
+  promised size; 503 `storage_down` if the bucket did not answer (try again). Safe to repeat.
+- `DELETE /v1/food/reels/{id}` → the author removes a reel in any state. The row stays (`removed`); the video
+  is deleted from the bucket by the next sweep.
+
+Staff (`manage_reels`: Owner and operations):
+
+- `GET /v1/admin/food/reels?status=review|live|rejected|removed&after=&limit=` → `{enabled, items, next,
+  waiting}`. The review queue is oldest first; the others newest first. `videoUrl` works for 15 minutes.
+- `POST /v1/admin/food/reels/{id} {action, reason}` → the reel. `approve` (review → live; 409 `too_soon` in the
+  first 11 minutes, while the author's upload link could still replace the file), `reject` (review → rejected)
+  and `remove` (live → removed) need a reason, which the author sees. 409 `wrong_step` otherwise. Audited as
+  `food.reel.<action>`; the author gets a notification. Videos of rejected and taken-down reels are kept
+  30 days, then deleted from the bucket.
+
 ## Payment lifecycle
 
 Cash, UPI and Razorpay payments on bike rides record payment but leave the ride `accepted`.

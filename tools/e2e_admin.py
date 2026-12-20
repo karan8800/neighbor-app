@@ -207,6 +207,13 @@ with sync_playwright() as pw:
     expect(ops.locator('#tabs')).to_contain_text('Team', timeout=20000)
     expect(ops.locator('.tile')).to_have_count(6)
     fits(ops)
+    # Reels review: the tab is there for the Owner and says plainly when no video bucket is connected.
+    ops.locator('#tabs').get_by_role('button', name='Reels', exact=True).click()
+    expect(ops.locator('#root')).to_contain_text('Video storage is not connected')
+    expect(ops.locator('#root')).to_contain_text('No reel is waiting')
+    ops.get_by_role('button', name='Live', exact=True).click()
+    expect(ops.locator('#root')).to_contain_text('No reel is live yet.')
+    fits(ops)
     ops.locator('#tabs').get_by_role('button', name='Orders', exact=True).click()
     expect(ops.locator('#root')).to_contain_text('Nothing needs a person right now.')
     ops.locator('#tabs').get_by_role('button', name='Team', exact=True).click()

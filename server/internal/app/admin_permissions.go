@@ -9,7 +9,7 @@ import (
 var ownerPermissions = []string{
 	"view_users", "view_orders", "manage_orders", "manage_users", "view_finance",
 	"manage_finance", "manage_staff", "manage_settings", "view_audit", "view_contacts", "view_private_files", "support_desk", "support_senior",
-	"manage_restaurants", "refund_orders", "approve_refunds", "reveal_contacts",
+	"manage_restaurants", "refund_orders", "approve_refunds", "reveal_contacts", "manage_reels",
 }
 
 // staffRoles are the roles a staff member can hold. The Owner is not one of them: Owner access comes only from
@@ -69,7 +69,7 @@ func (a *App) adminPermissions(u *user) []string {
 	case "owner":
 		return append([]string{}, ownerPermissions...)
 	case "operations":
-		return []string{"view_users", "view_orders", "manage_orders", "manage_users", "support_desk", "support_senior", "manage_restaurants", "refund_orders", "approve_refunds", "reveal_contacts"}
+		return []string{"view_users", "view_orders", "manage_orders", "manage_users", "support_desk", "support_senior", "manage_restaurants", "refund_orders", "approve_refunds", "reveal_contacts", "manage_reels"}
 	case "support_lead":
 		return []string{"view_users", "view_orders", "support_desk", "support_senior", "refund_orders", "approve_refunds", "reveal_contacts"}
 	case "support":
