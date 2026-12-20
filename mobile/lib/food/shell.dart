@@ -8,6 +8,7 @@ import '../ui/widgets.dart';
 import 'cart.dart';
 import 'models.dart';
 import 'session.dart';
+import 'screens/about_screen.dart';
 import 'screens/cart_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/profile_screen.dart';
@@ -15,13 +16,13 @@ import 'screens/waiting_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// The customer's food app: Home · Waiting · Profile, with the cart and the running order always one tap away.
+/// The customer's food app: Home · Reels · Waiting · Profile, with the cart and the running order always one tap away.
 class FoodShell extends StatefulWidget {
   const FoodShell({super.key, this.session, this.cart, this.pages});
   final FoodSession? session;
   final FoodCart? cart;
 
-  /// Stand-ins for the three tabs in tests.
+  /// Stand-ins for the four tabs in tests.
   final List<Widget>? pages;
 
   @override
@@ -55,7 +56,6 @@ class _FoodShellState extends State<FoodShell> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.c;
     return ValueListenableBuilder<FoodTab>(
       valueListenable: foodTab,
       builder: (context, tab, _) {
@@ -71,6 +71,7 @@ class _FoodShellState extends State<FoodShell> {
                   widget.pages ??
                   [
                     FoodHomeScreen(onProfile: () => foodTab.value = FoodTab.profile),
+                    FoodReelsScreen(onExplore: () => foodTab.value = FoodTab.home),
                     const FoodWaitingScreen(),
                     const FoodProfileScreen(),
                   ],
@@ -80,27 +81,79 @@ class _FoodShellState extends State<FoodShell> {
               children: [
                 if (tab != FoodTab.waiting) OrderStrip(session: _session),
                 if (tab == FoodTab.home) CartBar(cart: _cart, onOpen: () => openCart(context)),
-                NavigationBar(
-                  selectedIndex: tab.index,
-                  backgroundColor: c.surface,
-                  onDestinationSelected: (i) => foodTab.value = FoodTab.values[i],
-                  destinations: [
-                    const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
-                    NavigationDestination(
-                      icon: ListenableBuilder(
-                        listenable: _session,
-                        builder: (context, _) => Badge(isLabelVisible: _session.active != null, child: const Icon(Icons.schedule_rounded)),
-                      ),
-                      label: 'Waiting',
-                    ),
-                    const NavigationDestination(icon: Icon(Icons.person_outline_rounded), selectedIcon: Icon(Icons.person_rounded), label: 'Profile'),
-                  ],
+                ListenableBuilder(
+                  listenable: _session,
+                  builder: (context, _) => FoodTabBar(tab: tab, orderRunning: _session.active != null, onTap: (t) => foodTab.value = t),
                 ),
               ],
             ),
           ),
         );
       },
+    );
+  }
+}
+
+/// The floating bottom bar of the design: a white rounded card with Home · Reels · Waiting · Profile.
+class FoodTabBar extends StatelessWidget {
+  const FoodTabBar({super.key, required this.tab, required this.onTap, this.orderRunning = false});
+  final FoodTab tab;
+  final ValueChanged<FoodTab> onTap;
+  final bool orderRunning;
+
+  static const _items = [
+    (FoodTab.home, 'Home', Icons.home_outlined, Icons.home_rounded),
+    (FoodTab.reels, 'Reels', Icons.play_circle_outline_rounded, Icons.play_circle_rounded),
+    (FoodTab.waiting, 'Waiting', Icons.watch_later_outlined, Icons.watch_later_rounded),
+    (FoodTab.profile, 'Profile', Icons.person_outline_rounded, Icons.person_rounded),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Sp.side, 0, Sp.side, Sp.x2),
+        child: Material(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(Rd.l),
+          clipBehavior: Clip.antiAlias,
+          child: Row(
+            children: [
+              for (final (t, label, icon, selectedIcon) in _items)
+                Expanded(
+                  child: Semantics(
+                    selected: t == tab,
+                    button: true,
+                    child: InkWell(
+                      onTap: () => onTap(t),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: Sp.x2),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Badge(
+                              isLabelVisible: t == FoodTab.waiting && orderRunning,
+                              child: Icon(t == tab ? selectedIcon : icon, color: t == tab ? c.accent : c.ink, size: 26),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, fontWeight: t == tab ? FontWeight.w700 : FontWeight.w500, color: t == tab ? c.accent : c.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
