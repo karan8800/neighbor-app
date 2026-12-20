@@ -4,6 +4,7 @@ Start with OWNER_PHONES=+919999900001 and DEV_SHOW_ADMIN_OTP=true. No production
 data, real payment or notification service is used. Optional argument saves screenshots.
 """
 import os
+import re
 from pathlib import Path
 import secrets
 import sys
@@ -181,6 +182,35 @@ with sync_playwright() as pw:
     page.locator('#pinIn').fill(PIN)
     page.locator('#pinBtn').click()
     expect(page.locator('#admTabs')).to_contain_text('Customers')
+    # Food desk (/ops): its own page with a policy that allows nothing from outside. Tabs follow the role.
+    ops = owner.new_page()
+    ops.on('pageerror', lambda error: errors.append(str(error)))
+    ops.on('console', lambda message: errors.append(message.text) if message.type == 'error' else None)
+    response = ops.goto(BASE + '/ops')
+    assert "default-src 'none'" in response.headers['content-security-policy'], response.headers
+    expect(ops.locator('#tabs')).to_contain_text('Team', timeout=20000)
+    expect(ops.locator('.tile')).to_have_count(6)
+    fits(ops)
+    ops.locator('#tabs').get_by_role('button', name='Orders', exact=True).click()
+    expect(ops.locator('#root')).to_contain_text('Nothing needs a person right now.')
+    ops.locator('#tabs').get_by_role('button', name='Team', exact=True).click()
+    ops.locator('#invWho').fill(phone())
+    ops.locator('#invReason').fill('Browser test invite')
+    ops.get_by_role('button', name='Create invite').click()
+    expect(ops.locator('.code')).to_have_text(re.compile(r'^[A-Z2-9]{4}-[A-Z2-9]{4}$'))
+    fits(ops)
+    ops.get_by_role('button', name='Done').click()
+    ops.get_by_role('button', name='Cancel invite').first.click()
+    ops.locator('#actReason').fill('Browser test clean-up')
+    ops.locator('#actBtn').click()
+    expect(ops.locator('#root .row').first).to_contain_text('revoked', ignore_case=True)
+    staff_ops = staff.new_page()
+    staff_ops.on('pageerror', lambda error: errors.append(str(error)))
+    staff_ops.goto(BASE + '/ops')
+    expect(staff_ops.locator('#tabs')).to_contain_text('Orders', timeout=20000)
+    expect(staff_ops.locator('#tabs').get_by_role('button', name='Team', exact=True)).to_have_count(0)
+    ops.get_by_role('button', name='Lock', exact=True).click()
+    expect(ops.locator('#pinForm')).to_be_visible()
     assert errors == [], errors
-    print('Admin browser checks passed: owner contacts, 26-record paging/history, search reset, reason/confirm, audit, payment review queue, support denial, PIN lock, 360px dark and desktop.')
+    print('Admin browser checks passed: owner contacts, 26-record paging/history, search reset, reason/confirm, audit, payment review queue, support denial, PIN lock, food desk page, 360px dark and desktop.')
     browser.close()

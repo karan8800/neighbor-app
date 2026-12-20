@@ -337,3 +337,31 @@ func TestCrmPageIsServed(t *testing.T) {
 		t.Fatalf("/crm page: %d %v", code, h)
 	}
 }
+
+// The food desk page is served at /ops with its own stricter policy: it may load nothing from outside and talk only to this server.
+func TestOpsPageIsServed(t *testing.T) {
+	srv, _ := setup(t)
+	page, err := os.ReadFile(filepath.Join("..", "..", "..", "web", "ops.html")) // the real desk page
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(testApp.cfg.WebDir, "ops.html"), page, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, body, h := getPage(t, srv.URL, "/ops")
+	if code != 200 || !strings.Contains(body, "Food desk") || !strings.Contains(body, "noindex") || h.Get("Cache-Control") != "no-cache" {
+		t.Fatalf("/ops page: %d %v", code, h)
+	}
+	csp := h.Get("Content-Security-Policy")
+	for _, want := range []string{"default-src 'none'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"} {
+		if !strings.Contains(csp, want) {
+			t.Fatalf("/ops policy misses %q: %s", want, csp)
+		}
+	}
+	if strings.Contains(csp, "http") {
+		t.Fatalf("/ops policy allows an outside domain: %s", csp)
+	}
+	if _, _, other := getPage(t, srv.URL, "/crm"); strings.Contains(other.Get("Content-Security-Policy"), "default-src 'none'") {
+		t.Fatal("the stricter policy must apply to /ops only")
+	}
+}
