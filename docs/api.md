@@ -174,6 +174,13 @@ A customer has at most one active ticket (`open` or `waiting`). Ticket ids look 
 Realtime: every support change sends `{type: "support"}` over `/v1/ws` to the customer, who refetches `GET /support`.
 Push (`kind: deal`): agent reply "💬 NeighborDoor Care replied" and "✅ Ticket T-… resolved", data `{type: "support", ticket}`.
 
+## Food desk (`/ops` page, staff)
+
+The page `/ops` is served by the website with its own Content-Security-Policy (`default-src 'none'`; inline script and style of the page; `connect-src 'self'`).
+It has no API of its own: it calls `/admin/access`, `/admin/pin/*`, `/admin/fresh`, `/admin/food/overview`, `/admin/food/orders…`, `/admin/food/refunds…`,
+`/admin/food/riders`, `/admin/food/kitchens/health`, `/admin/approvals…` and `/admin/staff/invites…`, all described below, and shows a tab only when the
+signed-in staff member has its permission. The server checks every call again.
+
 ## Customer care desk (`/crm` page, staff)
 
 The page `/crm` is served by the website. Its API needs a signed-in staff account with the `support_desk` permission

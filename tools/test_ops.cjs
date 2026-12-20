@@ -1,0 +1,109 @@
+'use strict';
+// The staff food desk page (web/ops.html), run against the real helper code.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const html = fs.readFileSync(path.join(__dirname, '../web/ops.html'), 'utf8');
+const NAMES = ['OPS_TABS', 'OPS_STATUS', 'OPS_FLAGS', 'OPS_ACTIONS', 'opsEsc', 'opsInr', 'opsPaise', 'opsStatus', 'opsStatusTone', 'opsFlag', 'opsRole', 'opsCan', 'opsTabs',
+  'opsOrderFromHash', 'opsAgo', 'opsTime', 'opsRefundPlan', 'opsError'];
+function helpers() {
+  const from = '// ---------- ops helpers ----------', to = '// ---------- end ops helpers ----------';
+  const start = html.indexOf(from), end = html.indexOf(to, start);
+  assert.ok(start >= 0 && end > start, 'helpers are a separately testable block');
+  const ctx = vm.createContext({});
+  vm.runInContext(html.slice(start, end) + `;this.out={${NAMES.join(',')}};`, ctx);
+  return ctx.out;
+}
+
+test('food desk page is standalone, private and loads nothing from outside', () => {
+  assert.match(html, /<title>NeighborDoor Food desk<\/title>/);
+  assert.match(html, /<meta name="robots" content="noindex">/);
+  assert.ok(!/<(script|link|img|iframe)[^>]+(src|href)=["']?(https?:)?\/\//i.test(html), 'no external resources');
+  assert.ok(!/@import|url\(/i.test(html), 'no CSS that loads anything');
+  assert.ok(!/<img|<iframe|<link/i.test(html), 'the page policy allows no images, frames or linked files');
+  assert.match(html, /credentials: "same-origin"/);
+  assert.match(html, /"X-Requested-With": "neighbor"/);
+  assert.ok(!/localStorage|sessionStorage|document\.cookie/.test(html), 'nothing about customers is kept in the browser');
+});
+test('text from the server is escaped before it goes on the page', () => {
+  const h = helpers();
+  assert.equal(h.opsEsc(`<img src=x onerror="a('b')">&`), '&lt;img src=x onerror=&quot;a(&#39;b&#39;)&quot;&gt;&amp;');
+  assert.equal(h.opsEsc(null), '');
+  assert.equal(h.opsEsc(0), '0');
+});
+test('rupees: paise in, rupees typed by staff back to paise', () => {
+  const h = helpers();
+  assert.equal(h.opsInr(24143), '₹241.43');
+  assert.equal(h.opsInr(30000), '₹300');
+  assert.equal(h.opsInr(12345678), '₹1,23,456.78');
+  assert.equal(h.opsInr(-5050), '−₹50.50');
+  assert.equal(h.opsInr(undefined), '₹0');
+  assert.equal(h.opsPaise('250'), 25000);
+  assert.equal(h.opsPaise(' ₹ 250.5 '), 25050);
+  assert.equal(h.opsPaise('0.07'), 7);
+  for (const bad of ['', 'abc', '-5', '1.234', '1e3', '12,000', '99999999', null]) assert.equal(h.opsPaise(bad), 0, String(bad));
+});
+test('every order status and flag the server sends has plain words', () => {
+  const h = helpers();
+  for (const s of ['pending_payment', 'placed', 'accepted', 'ready', 'picked_up', 'arrived', 'delivered', 'expired', 'rejected', 'missed', 'cancelled', 'not_found', 'refused', 'failed']) {
+    assert.ok(h.OPS_STATUS[s], s);
+    assert.ok(!h.opsStatus(s).includes('_'), s);
+  }
+  for (const f of ['no_rider', 'late', 'code_locked', 'review', 'refund_failed']) assert.ok(h.OPS_FLAGS[f], f);
+  for (const a of ['note', 'reviewed', 'cancel', 'fail', 'reassign', 'unlock', 'refund']) assert.ok(h.OPS_ACTIONS[a], a);
+  assert.equal(h.opsStatus('brand_new'), 'brand new', 'an unknown status still reads as words');
+  assert.equal(h.opsStatusTone('brand_new'), '');
+  assert.equal(h.opsFlag('odd_one'), 'odd one');
+  assert.equal(h.opsRole('support_lead'), 'Support lead');
+  assert.equal(h.opsRole('nobody'), 'Staff');
+});
+test('tabs follow the permissions the server gave', () => {
+  const h = helpers(), ids = me => Array.from(h.opsTabs(me), t => t[0]);
+  assert.deepEqual(ids(null), []);
+  assert.deepEqual(ids({ permissions: [] }), []);
+  assert.deepEqual(ids({ permissions: ['view_orders'] }), ['overview', 'orders', 'refunds', 'riders', 'kitchens']);
+  assert.deepEqual(ids({ permissions: ['view_orders', 'refund_orders'] }), ['overview', 'orders', 'approvals', 'refunds', 'riders', 'kitchens']);
+  assert.deepEqual(ids({ permissions: ['view_orders', 'refund_orders', 'manage_staff'] }), ['overview', 'orders', 'approvals', 'refunds', 'riders', 'kitchens', 'team']);
+  assert.equal(h.opsCan({ permissions: 'view_orders' }, 'view_orders'), false, 'permissions must be a list');
+});
+test('order links accept only an order id', () => {
+  const h = helpers();
+  assert.equal(h.opsOrderFromHash('#order=o_abcdefgh234567'), 'o_abcdefgh234567');
+  for (const bad of ['', '#', '#order=', '#order=o_', '#order=O_ABCDEFGH', '#order=o_abc/../x', '#order=o_abcdefgh&x=1', '#order=<script>', null]) assert.equal(h.opsOrderFromHash(bad), null, String(bad));
+});
+test('how long ago', () => {
+  const h = helpers(), now = Date.parse('2027-01-10T12:00:00Z');
+  assert.equal(h.opsAgo('', now), '');
+  assert.equal(h.opsAgo('not a time', now), '');
+  assert.equal(h.opsAgo('2027-01-10T11:59:40Z', now), 'just now');
+  assert.equal(h.opsAgo('2027-01-10T11:48:00Z', now), '12 min ago');
+  assert.equal(h.opsAgo('2027-01-10T09:00:00Z', now), '3 h ago');
+  assert.equal(h.opsAgo('2027-01-07T12:00:00Z', now), '3 d ago');
+  assert.equal(h.opsAgo('2027-01-10T12:05:00Z', now), 'just now', 'a clock that is a little ahead');
+  assert.equal(h.opsTime(null), '');
+});
+test('refund form: refund now, ask a second person, or say why not', () => {
+  const h = helpers(), order = { refundablePaise: 80000, refundLimitPaise: 30000 };
+  assert.equal(h.opsRefundPlan(0, order).ok, false);
+  assert.equal(h.opsRefundPlan(-100, order).ok, false);
+  assert.deepEqual({ ...h.opsRefundPlan(30000, order) }, { ok: true, approval: false });
+  assert.deepEqual({ ...h.opsRefundPlan(30001, order) }, { ok: true, approval: true });
+  assert.deepEqual({ ...h.opsRefundPlan(80000, order) }, { ok: true, approval: true });
+  const over = h.opsRefundPlan(80001, order);
+  assert.equal(over.ok, false);
+  assert.match(over.why, /₹800/);
+  assert.equal(h.opsRefundPlan(100, null).ok, false, 'no order, nothing to refund');
+});
+test('errors keep the server words and never show raw data', () => {
+  const h = helpers();
+  assert.deepEqual({ ...h.opsError(409, { error: { code: 'approval_waiting', message: 'A refund request is already waiting for this order.' } }) },
+    { status: 409, code: 'approval_waiting', message: 'A refund request is already waiting for this order.' });
+  assert.equal(h.opsError(423, null).code, 'admin_locked');
+  assert.equal(h.opsError(401, {}).code, 'unauthorized');
+  assert.equal(h.opsError(403, null).code, 'forbidden');
+  assert.match(h.opsError(0, null).message, /Couldn't reach the server/);
+  assert.match(h.opsError(502, 'Bad gateway').message, /Couldn't reach the server/);
+  assert.equal(h.opsError(400, { error: { code: 'x', message: { a: 1 } } }).message, "That didn't go through. Please try again.");
+});

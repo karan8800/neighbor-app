@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>NeighborDoor Food desk</title>
+<style>
+/* NeighborDoor Food desk: staff run food orders, refunds, riders and the team. Same colours as the main site.
+   No outside resources at all: system fonts, everything inline. The server sends this page its own strict CSP. */
+:root{
+  --bg:#F1F5F2; --surface:#FFFFFF; --sunk:#E6EDE8; --ink:#13211B; --muted:#5A6A61; --line:#D6E0D9;
+  --accent:#1D7A4B; --accent-ink:#FFFFFF; --warn:#9A5B00; --bad:#C2452A; --info:#0A7387;
+  --display:"Trebuchet MS",system-ui,sans-serif; --body:"Segoe UI",system-ui,sans-serif;
+  --r:16px; color-scheme:light;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0E1613; --surface:#17211D; --sunk:#1F2B26; --ink:#E5EEE9; --muted:#97A69E; --line:#2A3832;
+  --accent:#4DBA84; --accent-ink:#0B1A12; --warn:#E3A44A; --bad:#F07B5E; --info:#4BC0D4; color-scheme:dark }}
+*{box-sizing:border-box}
+html,body{background:var(--bg)}
+body{margin:0;color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45}
+[hidden]{display:none!important}
+h1,h2,h3{font-family:var(--display);line-height:1.15;margin:0}
+p{margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.muted{color:var(--muted)}
+.num{font-variant-numeric:tabular-nums}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:12px;padding:9px 14px;font-weight:700;font-size:.92rem;background:var(--accent);color:var(--accent-ink);text-decoration:none}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn.bad{background:var(--bad);color:#fff}
+.btn.sm{padding:6px 11px;font-size:.85rem;border-radius:10px}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.pill{display:inline-block;font-size:.75rem;padding:2px 9px;border-radius:999px;background:var(--sunk);color:var(--ink);font-weight:600;white-space:nowrap}
+.pill::first-letter{text-transform:uppercase}
+.pill.good{background:color-mix(in srgb,var(--accent) 16%,var(--surface));color:var(--accent)}
+.pill.warn{background:color-mix(in srgb,var(--warn) 16%,var(--surface));color:var(--warn)}
+.pill.bad{background:color-mix(in srgb,var(--bad) 16%,var(--surface));color:var(--bad)}
+.pill.info{background:color-mix(in srgb,var(--info) 16%,var(--surface));color:var(--info)}
+input,textarea,select{width:100%;min-width:0;padding:9px 11px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font-size:.95rem}
+input:focus,textarea:focus,select:focus{outline:2px solid var(--accent);outline-offset:0;border-color:transparent}
+textarea{resize:vertical;min-height:70px}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:.78rem;font-weight:700;color:var(--muted);letter-spacing:.03em}
+label.f>*{font-weight:400;color:var(--ink);letter-spacing:0}
+.err{color:var(--bad);font-size:.9rem}
+
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+.top h1{font-size:1.2rem;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .agent{font-size:.85rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34%}
+.top a,.top button.link{font-size:.85rem;font-weight:700;white-space:nowrap;background:none;border:0;padding:0;color:var(--accent);text-decoration:underline}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+.tab{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:5px 12px;font-size:.88rem;font-weight:600}
+.tab[aria-current="page"],.chip[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.tab .n{margin-left:5px;padding:0 6px;border-radius:999px;background:var(--bad);color:#fff;font-size:.75rem}
+.chip{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:4px 11px;font-size:.85rem;font-weight:600}
+main{max-width:1100px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+.gate{max-width:420px;margin:32px auto;width:100%}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;min-width:0}
+.gate .card{padding:22px;display:flex;flex-direction:column;gap:14px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bar .grow{flex:1;min-width:160px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tile{display:flex;flex-direction:column;gap:2px;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px}
+.tile b{font-family:var(--display);font-size:1.7rem;line-height:1.1}
+.tile.alert{border-color:var(--bad)}.tile.alert b{color:var(--bad)}
+.banner{padding:10px 14px;border-radius:12px;border:1px solid color-mix(in srgb,var(--warn) 45%,var(--line));background:color-mix(in srgb,var(--warn) 10%,var(--surface));font-weight:600}
+.list{display:flex;flex-direction:column;gap:8px}
+.row{display:flex;flex-direction:column;gap:4px;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:11px 13px;min-width:0}
+button.row:hover{border-color:var(--accent)}
+.row .l1,.row .l2{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}
+.row .l1 b{font-size:1rem}
+.row .end{margin-left:auto;font-size:.82rem;color:var(--muted);white-space:nowrap}
+.row .l2{font-size:.88rem;color:var(--muted);overflow-wrap:anywhere}
+.row .acts,.acts{display:flex;flex-wrap:wrap;gap:6px}
+.empty{padding:26px 16px;text-align:center;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:.88rem}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.75rem;color:var(--muted);letter-spacing:.03em;white-space:nowrap}
+td.r,th.r{text-align:right}
+.scroll{overflow-x:auto}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:.9rem}
+.kv dt{color:var(--muted)}.kv dd{margin:0;overflow-wrap:anywhere}
+.code{font-family:ui-monospace,Consolas,monospace;font-size:1.7rem;font-weight:700;letter-spacing:.12em;text-align:center;overflow-wrap:anywhere}
+
+.scrim{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.45);display:flex;justify-content:flex-end}
+.dlg{background:var(--bg);width:min(640px,100%);height:100%;display:flex;flex-direction:column;box-shadow:-8px 0 30px rgba(0,0,0,.25)}
+.dlg.small{height:auto;max-height:100%;margin:auto;border-radius:var(--r);width:min(460px,calc(100% - 24px))}
+.dlg-head{display:flex;align-items:flex-start;gap:10px;padding:14px 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+.dlg.small .dlg-head{border-radius:var(--r) var(--r) 0 0}
+.dlg-head .mid{flex:1;min-width:0}.dlg-head h2{font-size:1.2rem;overflow-wrap:anywhere}.dlg-head p{font-size:.85rem;color:var(--muted)}
+.x{border:1px solid var(--line);background:var(--bg);border-radius:999px;width:34px;height:34px;font-size:1.1rem;flex:none}
+.dlg-body{flex:1;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.dlg-body h3{font-size:.95rem;margin-bottom:6px}
+form.stack{display:flex;flex-direction:column;gap:12px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:40;max-width:calc(100% - 32px);padding:10px 16px;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:600;font-size:.9rem}
+@media (max-width:560px){main{padding:12px}.top{gap:10px;padding:8px 12px}.top h1{font-size:1rem;white-space:normal}.top .agent{display:none}.tabs{padding:8px 12px}}
+</style>
+</head>
+<body>
+<header class="top"><h1>NeighborDoor Food desk</h1><span class="agent" id="agent"></span><button class="link" id="lockBtn" hidden>Lock</button><a href="/">Back to NeighborDoor</a></header>
+<nav class="tabs" id="tabs" aria-label="Sections" hidden></nav>
+<main id="root"><div class="gate"><div class="card"><p class="muted">Loading…</p></div></div></main>
+<div id="dlgRoot"></div>
+<div id="toastRoot"></div>
+<script>
+(() => {
+"use strict";
+// ---------- ops helpers ----------
+// Pure helpers for the food desk page. The server decides every permission and amount; these only format the screen.
+const OPS_TABS = [["overview", "Overview", "view_orders"], ["orders", "Orders", "view_orders"], ["approvals", "Approvals", "refund_orders"],
+  ["refunds", "Refunds", "view_orders"], ["riders", "Riders", "view_orders"], ["kitchens", "Kitchens", "view_orders"], ["team", "Team", "manage_staff"]];
+const OPS_STATUS = { pending_payment: ["Waiting for payment", ""], placed: ["New, waiting for kitchen", "info"], accepted: ["Cooking", "info"], ready: ["Ready for pickup", "info"],
+  picked_up: ["On the way", "info"], arrived: ["At the door", "info"], delivered: ["Delivered", "good"], expired: ["Not paid", ""], rejected: ["Rejected by kitchen", "bad"],
+  missed: ["Kitchen didn't answer", "bad"], cancelled: ["Cancelled", "warn"], not_found: ["Customer not found", "bad"], refused: ["Refused at the door", "bad"], failed: ["Could not be delivered", "bad"] };
+const OPS_FLAGS = { no_rider: "No rider", late: "Late", code_locked: "Code locked", review: "Needs review", refund_failed: "Refund failed" };
+const OPS_ROLES = { owner: "Owner", operations: "Operations", support_lead: "Support lead", support: "Support", finance: "Finance" };
+const OPS_ACTIONS = { note: "Add a note", reviewed: "Mark as reviewed", cancel: "Cancel order", fail: "Mark as failed", reassign: "Find another rider", unlock: "Unlock a code", refund: "Refund" };
+const OPS_LEDGER = { customer: "Customer", restaurant: "Restaurant", rider: "Rider", platform: "NeighborDoor", tax: "Tax", gateway: "Payment gateway", creator: "Reel creator" };
+const OPS_ORDER_ID = /^[a-z]_[a-z0-9]{6,40}$/;
+const opsEsc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// paise → "₹241.43"; whole rupees show no decimals; a minus sign stays in front
+function opsInr(paise) {
+  const p = Math.round(Number(paise) || 0), a = Math.abs(p);
+  return (p < 0 ? "−" : "") + "₹" + (a / 100).toLocaleString("en-IN", { minimumFractionDigits: a % 100 ? 2 : 0, maximumFractionDigits: 2 });
+}
+// "250" or "250.50" rupees typed by staff → paise; anything else → 0
+function opsPaise(text) {
+  const m = /^\s*₹?\s*(\d{1,7})(?:\.(\d{1,2}))?\s*$/.exec(String(text ?? ""));
+  return m ? Number(m[1]) * 100 + Number((m[2] || "").padEnd(2, "0")) : 0;
+}
+const opsStatus = s => (OPS_STATUS[s] || [String(s || "Unknown").replace(/_/g, " "), ""])[0];
+const opsStatusTone = s => (OPS_STATUS[s] || ["", ""])[1];
+const opsFlag = f => OPS_FLAGS[f] || String(f || "").replace(/_/g, " ");
+const opsRole = r => OPS_ROLES[r] || "Staff";
+const opsCan = (me, permission) => !!me && Array.isArray(me.permissions) && me.permissions.includes(permission);
+const opsTabs = me => OPS_TABS.filter(t => opsCan(me, t[2]));
+const opsOrderFromHash = hash => { const m = /^#order=([a-z0-9_]+)$/.exec(String(hash || "")); return m && OPS_ORDER_ID.test(m[1]) ? m[1] : null; };
+// short "how long ago" from an ISO time: just now, 5 min, 3 h, 2 d
+function opsAgo(iso, now) {
+  const t = Date.parse(iso || ""); if (!t) return "";
+  const s = Math.max(0, ((now ?? Date.now()) - t) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.floor(s / 60) + " min ago";
+  if (s < 86400) return Math.floor(s / 3600) + " h ago";
+  return Math.floor(s / 86400) + " d ago";
+}
+function opsTime(iso) {
+  const t = Date.parse(iso || ""); if (!t) return "";
+  try { return new Date(t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }); } catch { return ""; }
+}
+// what the refund form will do with this amount: refund now, ask a second person, or nothing
+function opsRefundPlan(amountPaise, order) {
+  const left = Number(order && order.refundablePaise) || 0, limit = Number(order && order.refundLimitPaise) || 0;
+  if (!(amountPaise > 0)) return { ok: false, why: "Enter the amount to refund." };
+  if (amountPaise > left) return { ok: false, why: "Only " + opsInr(left) + " of this order is left to refund." };
+  return { ok: true, approval: amountPaise > limit };
+}
+// errors come as {error:{code,message}}
+function opsError(status, data) {
+  const code = data && data.error && data.error.code || (status === 401 ? "unauthorized" : status === 423 ? "admin_locked" : status === 403 ? "forbidden" : "unknown");
+  const message = data && data.error && typeof data.error.message === "string" && data.error.message
+    || (status >= 500 || !status ? "Couldn't reach the server. Check your connection and try again." : "That didn't go through. Please try again.");
+  return { status, code, message };
+}
+// ---------- end ops helpers ----------
+
+const $ = s => document.querySelector(s), esc = opsEsc;
+const st = { me: null, screen: "", tab: "overview", seq: 0, timer: null, dlg: null,
+  orders: { view: "attention", q: "", items: [], next: "" }, approvals: { status: "pending" }, refunds: { view: "failed" }, kitchens: { days: 7 }, pending: 0 };
+
+async function api(method, path, body) {
+  const opt = { method, credentials: "same-origin", headers: { "X-Requested-With": "neighbor" } };
+  if (body !== undefined) { opt.body = JSON.stringify(body); opt.headers["Content-Type"] = "application/json"; }
+  let res;
+  try { res = await fetch("/v1" + path, opt); } catch { throw opsError(0, null); }
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (res.ok) return data || {};
+  throw opsError(res.status, data);
+}
+function toast(t) {
+  if (!t) return;
+  $("#toastRoot").innerHTML = `<div class="toast" role="status">${esc(t)}</div>`;
+  clearTimeout(toast.t); toast.t = setTimeout(() => { $("#toastRoot").innerHTML = ""; }, 3500);
+}
+// any call: 401 → sign in, 423 → PIN, 403 before the desk is open → no access, else show the server's message
+function onErr(e) {
+  if (e && (e.code === "admin_locked" || e.status === 423)) return pinScreen();
+  if (e && (e.status === 401 || e.code === "unauthorized" || e.code === "signed_out_elsewhere")) return signInScreen();
+  if (e && e.status === 403 && st.screen !== "desk") return noAccessScreen();
+  toast(e && e.message || "That didn't go through. Please try again.");
+}
+const pill = (text, tone) => `<span class="pill ${tone || ""}">${esc(text)}</span>`;
+const statusPill = s => pill(opsStatus(s), opsStatusTone(s));
+const flagPills = flags => (flags || []).map(f => pill(opsFlag(f), "bad")).join("");
+
+// ---------- gate screens ----------
+function gate(html) {
+  clearInterval(st.timer); st.timer = null; closeDlg(true);
+  $("#tabs").hidden = true; $("#lockBtn").hidden = true; $("#agent").textContent = "";
+  $("#root").innerHTML = `<div class="gate"><div class="card">${html}</div></div>`;
+}
+function signInScreen() {
+  st.screen = "signin";
+  gate(`<h2>Sign in on NeighborDoor first</h2><p class="muted">Log in on the main NeighborDoor site with your staff account, then come back here.</p><a class="btn" href="/">Go to NeighborDoor</a>`);
+}
+function noAccessScreen() {
+  st.screen = "noaccess";
+  gate(`<h2>No access</h2><p>Your account is not on the NeighborDoor team, or your role does not include food orders. Staff join by an invitation from the Owner.</p><a class="btn ghost" href="/">Back to NeighborDoor</a>`);
+}
+function pinScreen() {
+  if (st.screen === "pin") return;
+  st.screen = "pin";
+  gate(`<form id="pinForm" novalidate class="stack">
+      <h2>Food desk locked</h2><p>Enter your PIN to open the food desk</p>
+      <input id="pinIn" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" aria-label="PIN">
+      <input id="codeIn" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="6-digit code from your authenticator app" aria-label="6-digit code from your authenticator app" hidden>
+      <p class="err" id="pinErr" role="alert" hidden></p>
+      <button class="btn" type="submit" id="pinBtn">Unlock</button></form>`);
+  const inp = $("#pinIn"), code = $("#codeIn"), errEl = $("#pinErr"), btn = $("#pinBtn");
+  setTimeout(() => inp.focus(), 30);
+  $("#pinForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const show = m => { errEl.textContent = m; errEl.hidden = false; };
+    const pin = inp.value.trim();
+    if (!/^\d{4,8}$/.test(pin)) return show("Enter your 4 to 8 digit PIN.");
+    const body = { pin };
+    if (!code.hidden) { const c = code.value.trim(); if (!c) return show("Enter the 6-digit code from your authenticator app."); if (/^\d{6}$/.test(c)) body.code = c; else body.backupCode = c; }
+    btn.disabled = true;
+    try {
+      const r = await api("POST", "/admin/pin/unlock", body);
+      if (r && r.totp === "enroll") return show("Two-step login is not set up yet. Open the NeighborDoor website, go to Admin, enter your PIN and follow the setup. Then come back here.");
+      st.screen = ""; boot();
+    } catch (err) {
+      if (err.code === "totp_required") { code.hidden = false; code.focus(); return show(err.message); }
+      if (err.status === 401) return signInScreen();
+      show(err.message);
+    } finally { btn.disabled = false; }
+  });
+}
+
+// ---------- the desk ----------
+async function boot() {
+  try {
+    st.me = await api("GET", "/admin/access");
+  } catch (e) { st.screen = ""; return onErr(e); }
+  const tabs = opsTabs(st.me);
+  if (!tabs.length) return noAccessScreen();
+  st.screen = "desk";
+  if (!tabs.some(t => t[0] === st.tab)) st.tab = tabs[0][0];
+  $("#agent").textContent = `${st.me.me && st.me.me.nick || "Staff"} · ${opsRole(st.me.role)}`;
+  $("#lockBtn").hidden = false; $("#tabs").hidden = false;
+  renderTabs(); load();
+  clearInterval(st.timer);
+  st.timer = setInterval(() => { if (!document.hidden && !st.dlg && st.screen === "desk") load(true); }, 20000);
+  const fromHash = opsOrderFromHash(location.hash);
+  if (fromHash) openOrder(fromHash);
+}
+function renderTabs() {
+  $("#tabs").innerHTML = opsTabs(st.me).map(([id, name]) =>
+    `<button class="tab" data-act="tab" data-tab="${id}" ${id === st.tab ? 'aria-current="page"' : ""}>${esc(name)}${id === "approvals" && st.pending ? `<span class="n">${st.pending}</span>` : ""}</button>`).join("");
+}
+const LOADERS = { overview: loadOverview, orders: loadOrders, approvals: loadApprovals, refunds: loadRefunds, riders: loadRiders, kitchens: loadKitchens, team: loadTeam };
+async function load(quiet) {
+  if (quiet && st.tab === "orders" && st.orders.paged) return; // a background refresh would drop the pages already opened
+  const seq = ++st.seq, tab = st.tab;
+  if (!quiet) $("#root").innerHTML = `<div class="empty">Loading…</div>`;
+  try {
+    const html = await LOADERS[tab]();
+    if (seq !== st.seq || tab !== st.tab || st.screen !== "desk") return;
+    const keep = quiet && document.activeElement && document.activeElement.id; // typing in search survives a refresh
+    const value = keep ? document.activeElement.value : "";
+    $("#root").innerHTML = html;
+    if (keep && $("#" + keep)) { $("#" + keep).value = value; $("#" + keep).focus(); }
+  } catch (e) {
+    if (seq !== st.seq) return;
+    if (quiet && !(e.status === 401 || e.status === 423)) return; // a failed background refresh keeps the screen
+    onErr(e);
+    if (st.screen === "desk") $("#root").innerHTML = `<div class="empty" role="alert"><b>Couldn't load this section</b><p>${esc(e.message)}</p><button class="btn sm" data-act="reload">Try again</button></div>`;
+  }
+}
+
+async function loadOverview() {
+  const o = await api("GET", "/admin/food/overview");
+  const tile = (n, label, act, alert) => `<button class="tile ${alert && n ? "alert" : ""}" ${act}><b class="num">${esc(n)}</b><span class="muted">${esc(label)}</span></button>`;
+  return `${o.ordersPaused ? `<div class="banner" role="status">New food orders are paused in Settings. Customers cannot order right now.</div>` : ""}
+    <div class="tiles">
+      ${tile(o.attention, "Orders that need a person", 'data-act="go-orders" data-view="attention"', true)}
+      ${tile(o.live, "Orders going on now", 'data-act="go-orders" data-view="live"')}
+      ${tile(o.refundsFailed, "Refunds Razorpay refused", 'data-act="go-refunds" data-view="failed"', true)}
+      ${tile(o.refundsPending, "Refunds on their way", 'data-act="go-refunds" data-view="open"')}
+      ${tile(`${o.ridersBusy} / ${o.ridersOnline}`, "Riders busy / online", 'data-act="tab" data-tab="riders"')}
+      ${tile(o.kitchensOpen, "Kitchens open", 'data-act="tab" data-tab="kitchens"')}
+    </div>
+    <div class="card"><h3>Today</h3><dl class="kv" style="margin-top:8px"><dt>Orders placed</dt><dd class="num">${esc(o.today.placed)}</dd><dt>Delivered</dt><dd class="num">${esc(o.today.delivered)}</dd><dt>Ended another way</dt><dd class="num">${esc(o.today.endedOtherwise)}</dd></dl></div>`;
+}
+
+function orderRow(o) {
+  return `<button class="row" data-act="order" data-id="${esc(o.id)}">
+    <span class="l1"><b>${esc(o.ref)}</b>${statusPill(o.status)}${flagPills(o.flags)}<span class="end">${esc(opsAgo(o.placedAt || o.createdAt))}</span></span>
+    <span class="l2">${esc(o.restaurant.name)} → ${esc(o.customer || "Customer")} · <span class="num">${opsInr(o.toPayPaise)}</span>${o.refundedPaise ? ` · refunded <span class="num">${opsInr(o.refundedPaise)}</span>` : ""}${o.rider ? ` · rider ${esc(o.rider)}` : ""}</span></button>`;
+}
+async function loadOrders(more) {
+  const s = st.orders, q = new URLSearchParams({ view: s.view });
+  if (s.q) q.set("q", s.q);
+  if (more && s.next) q.set("after", s.next);
+  const d = await api("GET", "/admin/food/orders?" + q);
+  s.items = more ? s.items.concat(d.items) : d.items; s.next = d.next || ""; s.paged = !!more;
+  const views = [["attention", "Need a person"], ["live", "Going on"], ["closed", "Closed"], ["all", "All"]];
+  return `<div class="bar">${views.map(([v, n]) => `<button class="chip" data-act="orders-view" data-view="${v}" aria-pressed="${v === s.view}">${n}</button>`).join("")}
+      <form class="grow bar" id="orderSearch" role="search"><input class="grow" id="orderQ" type="search" maxlength="60" value="${esc(s.q)}" placeholder="Order number or restaurant name" aria-label="Search orders"><button class="btn sm ghost" type="submit">Search</button></form></div>
+    <div class="list">${s.items.length ? s.items.map(orderRow).join("") : `<div class="empty">${s.view === "attention" ? "Nothing needs a person right now." : "No orders here."}</div>`}</div>
+    ${s.next ? `<button class="btn ghost" data-act="orders-more">Show more</button>` : ""}`;
+}
+
+async function loadApprovals() {
+  const s = st.approvals, d = await api("GET", "/admin/approvals?status=" + s.status);
+  if (s.status === "pending") { st.pending = d.items.filter(x => x.canDecide).length; renderTabs(); }
+  return `<div class="bar"><button class="chip" data-act="appr-status" data-status="pending" aria-pressed="${s.status === "pending"}">Waiting</button><button class="chip" data-act="appr-status" data-status="done" aria-pressed="${s.status === "done"}">Decided</button></div>
+    <div class="list">${d.items.length ? d.items.map(a => `<div class="row">
+      <span class="l1"><b class="num">${opsInr(a.amountPaise)}</b>${pill(a.status === "pending" ? "Waiting" : a.status, a.status === "approved" ? "good" : a.status === "pending" ? "warn" : "")}<button class="btn sm ghost" data-act="order" data-id="${esc(a.order.id)}">${esc(a.order.ref)}</button><span class="end">${esc(opsAgo(a.createdAt))}</span></span>
+      <span class="l2">Asked by ${esc(a.requestedBy.name)} · borne by ${a.bearer === "restaurant" ? "the restaurant" : "NeighborDoor"} · “${esc(a.reason)}”</span>
+      ${a.status !== "pending" && a.status !== "expired" ? `<span class="l2">${esc(a.decidedBy || "")}${a.decisionNote ? ` · “${esc(a.decisionNote)}”` : ""}</span>` : ""}
+      ${a.status === "pending" ? `<span class="acts">${a.canDecide ? `<button class="btn sm" data-act="appr" data-do="approve" data-id="${esc(a.id)}" data-amt="${a.amountPaise}" data-ref="${esc(a.order.ref)}">Approve</button><button class="btn sm ghost" data-act="appr" data-do="reject" data-id="${esc(a.id)}" data-amt="${a.amountPaise}" data-ref="${esc(a.order.ref)}">Reject</button>` : ""}${a.mine ? `<button class="btn sm ghost" data-act="appr" data-do="cancel" data-id="${esc(a.id)}" data-amt="${a.amountPaise}" data-ref="${esc(a.order.ref)}">Withdraw</button>` : ""}</span>` : ""}
+    </div>`).join("") : `<div class="empty">${s.status === "pending" ? "No refund is waiting for approval." : "Nothing decided yet."}</div>`}</div>`;
+}
+
+async function loadRefunds() {
+  const s = st.refunds, d = await api("GET", "/admin/food/refunds?view=" + s.view);
+  const views = [["failed", "Refused by Razorpay"], ["open", "On their way"], ["all", "All"]], canRetry = opsCan(st.me, "refund_orders");
+  return `<div class="bar">${views.map(([v, n]) => `<button class="chip" data-act="refunds-view" data-view="${v}" aria-pressed="${v === s.view}">${n}</button>`).join("")}</div>
+    <div class="list">${d.items.length ? d.items.map(f => `<div class="row">
+      <span class="l1"><b class="num">${opsInr(f.amountPaise)}</b>${pill(f.status, f.status === "processed" ? "good" : f.status === "failed" ? "bad" : "warn")}<button class="btn sm ghost" data-act="order" data-id="${esc(f.order.id)}">${esc(f.order.ref)}</button><span class="end">${esc(opsAgo(f.createdAt))}</span></span>
+      <span class="l2">${esc(String(f.reason || "").replace(/_/g, " "))}${f.by ? ` · by ${esc(f.by)}` : ""} · tries ${esc(f.tries)}${f.lastError ? ` · ${esc(f.lastError)}` : ""}</span>
+      ${f.status === "failed" && canRetry ? `<span class="acts"><button class="btn sm" data-act="refund-retry" data-id="${esc(f.id)}" data-ref="${esc(f.order.ref)}" data-amt="${f.amountPaise}">Send again</button></span>` : ""}</div>`).join("")
+      : `<div class="empty">${s.view === "failed" ? "No refund is stuck." : "No refunds here."}</div>`}</div>`;
+}
+
+async function loadRiders() {
+  const d = await api("GET", "/admin/food/riders");
+  if (!d.items.length) return `<div class="empty">No rider is online right now.</div>`;
+  return `<div class="list">${d.items.map(r => `<div class="row">
+    <span class="l1"><b>${esc(r.name)}</b>${r.number ? `<span class="muted num">${esc(r.number)}</span>` : ""}${pill(r.online ? "Online" : "Offline", r.online ? "good" : "")}${r.task ? pill(String(r.task.status).replace(/_/g, " "), "info") : ""}${r.breakUntil ? pill("On a break", "warn") : ""}${r.offersPausedUntil ? pill("Offers paused", "warn") : ""}<span class="end">${r.lastSeen ? "seen " + esc(opsAgo(r.lastSeen)) : ""}</span></span>
+    <span class="l2">${esc(r.vehicle || "")} · <span class="num">${esc(r.phone || "")}</span>${r.battery != null ? ` · battery ${esc(r.battery)}%` : ""} · today ${esc(r.today.delivered)} delivered, ${esc(r.today.drops)} dropped</span>
+    ${r.task ? `<span class="acts"><button class="btn sm ghost" data-act="order" data-id="${esc(r.task.order.id)}">${esc(r.task.order.ref)}</button></span>` : ""}</div>`).join("")}</div>`;
+}
+
+async function loadKitchens() {
+  const s = st.kitchens, d = await api("GET", "/admin/food/kitchens/health?days=" + s.days);
+  return `<div class="bar">${[7, 30, 90].map(n => `<button class="chip" data-act="kitchen-days" data-days="${n}" aria-pressed="${n === s.days}">Last ${n} days</button>`).join("")}</div>
+    ${d.items.length ? `<div class="card scroll"><table><thead><tr><th>Kitchen</th><th class="r">Orders</th><th class="r">Delivered</th><th class="r">Rejected</th><th class="r">Missed</th><th class="r">Cancelled</th><th class="r">Dish not available</th><th class="r">Answer time</th></tr></thead><tbody>
+      ${d.items.map(k => `<tr><td>${esc(k.name)}${k.status !== "live" ? " " + pill(k.status, "warn") : ""}</td><td class="r num">${esc(k.orders)}</td><td class="r num">${esc(k.delivered)}</td><td class="r num">${esc(k.rejected)}</td><td class="r num">${esc(k.missed)}</td><td class="r num">${esc(k.cancelledByKitchen)}</td><td class="r num">${esc(k.unavailable)}</td><td class="r num">${k.acceptSeconds == null ? "" : esc(k.acceptSeconds) + " s"}</td></tr>`).join("")}
+      </tbody></table></div>` : `<div class="empty">No kitchen had an order in this time.</div>`}`;
+}
+
+async function loadTeam() {
+  const d = await api("GET", "/admin/staff/invites");
+  return `<div class="card"><form id="inviteForm" class="stack" novalidate>
+      <h3>Invite someone to the team</h3>
+      <label class="f">ROLE<select id="invRole">${["support", "support_lead", "operations", "finance"].map(r => `<option value="${r}">${esc(opsRole(r))}</option>`).join("")}</select></label>
+      <label class="f">PHONE NUMBER OR GOOGLE EMAIL THEY LOG IN WITH<input id="invWho" maxlength="120" autocomplete="off" placeholder="+919876543210 or name@gmail.com"></label>
+      <label class="f">REASON<textarea id="invReason" maxlength="300" placeholder="Why this person joins"></textarea></label>
+      <label class="f" id="invFreshWrap" hidden>NEW CODE FROM YOUR AUTHENTICATOR APP<input id="invFresh" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>
+      <p class="err" id="invErr" role="alert" hidden></p>
+      <button class="btn" type="submit">Create invite</button>
+      <p class="muted">You get a code to give this person yourself. They log in with that phone number or Google account and type it under Account → Staff invite code. To change or end the access of someone already on the team, use Admin → Customers on the main site.</p></form></div>
+    <h3>Invites</h3>
+    <div class="list">${d.items.length ? d.items.map(i => `<div class="row">
+      <span class="l1"><b>${esc(i.for)}</b>${pill(opsRole(i.role))}${pill(i.status, i.status === "accepted" ? "good" : i.status === "open" ? "warn" : "")}<span class="end">${esc(opsAgo(i.createdAt))}</span></span>
+      <span class="l2">Invited by ${esc(i.invitedBy)}${i.acceptedBy ? ` · joined as ${esc(i.acceptedBy.name)}` : ""}${i.status === "open" ? ` · works until ${esc(opsTime(i.expiresAt))}` : ""}</span>
+      ${i.status === "open" ? `<span class="acts"><button class="btn sm ghost" data-act="invite-revoke" data-id="${esc(i.id)}" data-for="${esc(i.for)}">Cancel invite</button></span>` : ""}</div>`).join("") : `<div class="empty">No invites yet.</div>`}</div>`;
+}
+
+// ---------- dialogs ----------
+function openDlg(title, sub, body, small) {
+  st.dlg = { opener: document.activeElement };
+  $("#dlgRoot").innerHTML = `<div class="scrim" data-act="scrim"><div class="dlg ${small ? "small" : ""}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+    <div class="dlg-head"><div class="mid"><h2>${esc(title)}</h2>${sub ? `<p>${sub}</p>` : ""}</div><button class="x" data-act="close" aria-label="Close">×</button></div>
+    <div class="dlg-body">${body}</div></div></div>`;
+  const first = $("#dlgRoot .dlg-body input, #dlgRoot .dlg-body textarea, #dlgRoot .dlg-body select") || $("#dlgRoot .x");
+  setTimeout(() => first && first.focus(), 30);
+}
+// Closing a form that was opened from an order goes back to that order, unless the caller is done with both (final).
+function closeDlg(final) {
+  if (!st.dlg) return;
+  const { opener, back } = st.dlg; st.dlg = null; $("#dlgRoot").innerHTML = "";
+  if (back && !final) return back();
+  if (location.hash.startsWith("#order=")) history.replaceState(null, "", location.pathname);
+  if (opener && document.contains(opener)) opener.focus();
+}
+// One form for every change: a reason, the fields the action needs, and a new authenticator code when the server asks.
+function actionForm({ title, sub, fields = "", submit, tone = "", reasonLabel = "REASON", reasonHint = "What happened, in a few words", run, done, back }) {
+  openDlg(title, sub, `<form id="actForm" class="stack" novalidate>${fields}
+      <label class="f">${esc(reasonLabel)}<textarea id="actReason" maxlength="300" placeholder="${esc(reasonHint)}"></textarea></label>
+      <label class="f" id="actFreshWrap" hidden>NEW CODE FROM YOUR AUTHENTICATOR APP<input id="actFresh" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>
+      <p class="err" id="actErr" role="alert" hidden></p>
+      <div class="acts"><button class="btn ghost" type="button" data-act="close">Go back</button><button class="btn ${tone}" type="submit" id="actBtn">${esc(submit)}</button></div>
+      <p class="muted">Your name, the reason and the change are recorded.</p></form>`, true);
+  st.dlg.back = back;
+  const form = $("#actForm"), errEl = $("#actErr"), btn = $("#actBtn");
+  const show = m => { errEl.textContent = m; errEl.hidden = false; };
+  form.addEventListener("input", () => { errEl.hidden = true; }); // an old message must not sit under corrected fields
+  form.addEventListener("submit", async e => {
+    e.preventDefault(); errEl.hidden = true;
+    const reason = $("#actReason").value.trim();
+    if (reason.length < 3) { $("#actReason").focus(); return show("Add a reason (at least 3 characters)."); }
+    btn.disabled = true;
+    try {
+      if (!$("#actFreshWrap").hidden) { const c = $("#actFresh").value.trim(); if (!/^\d{6}$/.test(c)) { $("#actFresh").focus(); return show("Enter the 6-digit code from your authenticator app."); } await api("POST", "/admin/fresh", { code: c }); }
+      const out = await run(reason, show);
+      if (out === false) return; // the fields were not right; run() already said why
+      closeDlg(true); done && done(out);
+    } catch (err) {
+      if (err.code === "fresh_code_required") { $("#actFreshWrap").hidden = false; $("#actFresh").value = ""; $("#actFresh").focus(); return show(err.message); }
+      if (err.status === 401 || err.status === 423) return onErr(err);
+      show(err.message);
+    } finally { btn.disabled = false; }
+  });
+}
+
+// ---------- one order ----------
+async function openOrder(id) {
+  openDlg("Order", "Loading…", `<p class="muted">Loading…</p>`);
+  history.replaceState(null, "", "#order=" + id);
+  try { showOrder((await api("GET", "/admin/food/orders/" + encodeURIComponent(id))).order); }
+  catch (e) { closeDlg(); onErr(e); }
+}
+function showOrder(o) {
+  st.order = o;
+  history.replaceState(null, "", "#order=" + o.id);
+  const b = o.bill || {}, d = o.delivery, addr = o.address || {}, canReveal = opsCan(st.me, "reveal_contacts"), canRefund = opsCan(st.me, "refund_orders");
+  const line = (k, v) => v ? `<dt>${esc(k)}</dt><dd class="num">${opsInr(v)}</dd>` : "";
+  const when = (k, v) => v ? `<dt>${esc(k)}</dt><dd>${esc(opsTime(v))}</dd>` : "";
+  const reveal = who => canReveal ? ` <button class="btn sm ghost" data-act="reveal" data-who="${who}">Show number</button>` : "";
+  const acts = (o.actions || []).filter(a => a !== "refund");
+  const askOnly = canRefund && o.refundablePaise > 0; // the refund form also handles "above my limit": it asks a second person
+  openDlg(`${o.ref} · ${o.restaurant.name}`, `${statusPill(o.status)} ${flagPills(o.flags)}`, `
+    <div class="acts">${acts.map(a => `<button class="btn sm ${a === "cancel" || a === "fail" ? "bad" : "ghost"}" data-act="order-act" data-do="${a}">${esc(OPS_ACTIONS[a] || a)}</button>`).join("")}${askOnly ? `<button class="btn sm" data-act="order-act" data-do="refund">Refund</button>` : ""}</div>
+    ${o.cancelReason ? `<div class="banner">${esc(o.cancelBy ? "Cancelled by " + o.cancelBy + ": " : "")}${esc(o.cancelReason)}</div>` : ""}
+    <div class="card"><h3>Bill</h3><div class="scroll"><table><tbody>${(o.items || []).map(i => `<tr><td>${i.removed ? "<s>" : ""}${esc(i.qty)} × ${esc(i.name)}${i.portion ? ` <span class="muted">(${esc(i.portion)})</span>` : ""}${i.removed ? "</s> " + pill("not available", "warn") : ""}</td><td class="r num">${opsInr(i.totalPaise)}</td></tr>`).join("")}</tbody></table></div>
+      <dl class="kv" style="margin-top:8px">${line("Items", b.itemTotal)}${line("Food tax", b.foodTax)}${line("Delivery fee", b.deliveryFee)}${line("Platform fee", b.platformFee)}${line("GST on platform fee", b.platformGst)}${line("Tip", b.tip)}
+      <dt><b>Customer paid</b></dt><dd class="num"><b>${opsInr(b.toPay)}</b></dd>${line("Dishes taken off", o.removedPaise)}${line("Refunded so far", o.refundedPaise)}${canRefund ? `<dt>Still refundable</dt><dd class="num">${opsInr(o.refundablePaise)} <span class="muted">(you can refund ${opsInr(o.refundLimitPaise)} yourself)</span></dd>` : ""}</dl></div>
+    <div class="card"><h3>People</h3><dl class="kv">
+      <dt>Customer</dt><dd>${esc(o.customer.name)} · <span class="num" id="phone-customer">${esc(o.customer.phone || "no phone")}</span>${reveal("customer")}</dd>
+      <dt>Restaurant</dt><dd>${esc(o.restaurant.name)}${o.restaurant.phone ? ` · <a class="num" href="tel:${esc(o.restaurant.phone)}">${esc(o.restaurant.phone)}</a>` : ""}</dd>
+      <dt>Rider</dt><dd>${d && d.rider ? `${esc(d.rider.name)} · <span class="num" id="phone-rider">${esc(d.rider.phone || "no phone")}</span>${reveal("rider")}` : `<span class="muted">${d ? "No rider yet" : "Not started"}</span>`}</dd>
+      <dt>Deliver to</dt><dd>${esc([addr.flat, addr.landmark, addr.area].filter(Boolean).join(", "))}${o.distanceM ? ` · ${(o.distanceM / 1000).toFixed(1)} km` : ""}</dd>
+      ${o.note ? `<dt>Customer's note</dt><dd>${esc(o.note)}</dd>` : ""}</dl></div>
+    <div class="card"><h3>Times</h3><dl class="kv">${when("Ordered", o.createdAt)}${when("Paid", o.placedAt)}${when("Accepted", o.acceptedAt)}${when("Promised by", o.promisedAt)}${when("Ready", o.readyAt)}${when("Picked up", o.pickedAt)}${when("At the door", o.arrivedAt)}${when("Closed", o.closedAt)}</dl></div>
+    ${d ? `<div class="card"><h3>Delivery</h3><dl class="kv"><dt>Status</dt><dd>${esc(String(d.status).replace(/_/g, " "))}</dd>${line("Rider's fee", d.feePaise)}${line("Tip", d.tipPaise)}${line("Wait bonus", d.waitBonusPaise)}
+      ${d.pickupLockedUntil ? `<dt>Pickup code</dt><dd>${pill("locked", "bad")} until ${esc(opsTime(d.pickupLockedUntil))}</dd>` : ""}${d.deliveryLockedUntil ? `<dt>Delivery code</dt><dd>${pill("locked", "bad")} until ${esc(opsTime(d.deliveryLockedUntil))}</dd>` : ""}
+      <dt>Riders asked</dt><dd>${(d.offers || []).length ? (d.offers || []).map(f => `${esc(f.rider)} (${esc(f.result || "waiting")})`).join(", ") : "none yet"}</dd></dl></div>` : ""}
+    <div class="card"><h3>Payment and refunds</h3><dl class="kv">${o.payment ? `<dt>Payment</dt><dd>${esc(o.payment.status)}${o.payment.method ? " · " + esc(o.payment.method) : ""} · <span class="num">${opsInr(o.payment.amountPaise)}</span></dd><dt>Razorpay id</dt><dd class="num">${esc(o.payment.rzpPaymentId || o.payment.rzpOrderId || "")}</dd>` : `<dt>Payment</dt><dd class="muted">none</dd>`}</dl>
+      ${(o.refunds || []).length ? `<div class="scroll"><table style="margin-top:8px"><thead><tr><th>Refund</th><th>Why</th><th>Status</th><th class="r">Amount</th></tr></thead><tbody>${o.refunds.map(f => `<tr><td>${esc(opsTime(f.createdAt))}</td><td>${esc(String(f.reason).replace(/_/g, " "))}${f.by ? " · " + esc(f.by) : ""}</td><td>${esc(f.status)}</td><td class="r num">${opsInr(f.amountPaise)}</td></tr>`).join("")}</tbody></table></div>` : ""}</div>
+    ${(o.ledger || []).length ? `<details class="card"><summary><b>Where the money went</b></summary><div class="scroll"><table style="margin-top:8px"><tbody>${o.ledger.map(l => `<tr><td>${esc(OPS_LEDGER[l.party] || l.party)}</td><td>${esc(String(l.kind).replace(/_/g, " "))}</td><td class="r num">${opsInr(l.amountPaise)}</td></tr>`).join("")}</tbody></table></div><p class="muted" style="margin-top:6px">Plus means NeighborDoor owes that party; the customer's payment is the minus. The rows of one order always add up to zero.</p></details>` : ""}
+    <div class="card"><h3>Notes from staff</h3>${(o.notes || []).length ? `<div class="list">${o.notes.map(n => `<div><b>${esc(n.by)}</b> <span class="muted">${esc(opsTime(n.at))}${n.kind === "reviewed" ? " · reviewed" : ""}</span><br>${esc(n.body)}</div>`).join("")}</div>` : `<p class="muted">No notes yet.</p>`}</div>
+    <details class="card"><summary><b>History</b></summary><div class="list" style="margin-top:8px">${(o.events || []).map(e => `<div>${esc(opsTime(e.at))} · ${esc(opsStatus(e.from))} → <b>${esc(opsStatus(e.to))}</b>${e.by ? ` · ${esc(e.by)}` : ""} <span class="muted">(${esc(e.source)})</span></div>`).join("")}</div></details>
+    ${(o.photos || []).length ? `<div class="card"><h3>Photos</h3><p class="muted">${o.photos.map(p => `${esc(String(p.kind).replace(/_/g, " "))} by ${esc(p.by)}, ${esc(opsTime(p.at))}`).join(" · ")}</p></div>` : ""}`);
+}
+function orderAction(act) {
+  const o = st.order; if (!o) return;
+  const post = body => api("POST", "/admin/food/orders/" + encodeURIComponent(o.id), body);
+  const back = () => showOrder(o);
+  const done = msg => out => { toast(msg); if (out && out.order) showOrder(out.order); else openOrder(o.id); load(true); };
+  if (act === "note") return actionForm({ back, title: "Add a note", sub: esc(o.ref), submit: "Save note", reasonLabel: "NOTE FOR THE NEXT PERSON", reasonHint: "What you saw or did", run: reason => post({ action: "note", reason }), done: done("Note saved") });
+  if (act === "reviewed") return actionForm({ back, title: "Mark as reviewed", sub: esc(o.ref), submit: "Mark reviewed", reasonHint: "What you found", run: reason => post({ action: "reviewed", reason }), done: done("Marked as reviewed") });
+  if (act === "reassign") return actionForm({ back, title: "Find another rider", sub: `${esc(o.ref)} · the present rider is taken off this order`, submit: "Find another rider", run: reason => post({ action: "reassign", reason }), done: done("Looking for another rider") });
+  if (act === "unlock") return actionForm({ back, title: "Unlock a code", sub: esc(o.ref), submit: "Unlock",
+    fields: `<label class="f">WHICH CODE<select id="actWhich"><option value="pickup">Pickup code (at the restaurant)</option><option value="delivery">Delivery code (at the door)</option></select></label>`,
+    run: reason => post({ action: "unlock", reason, which: $("#actWhich").value }), done: done("Code unlocked") });
+  if (act === "cancel") {
+    const needFault = o.status === "accepted" || o.status === "ready";
+    return actionForm({ back, title: "Cancel order", sub: `${esc(o.ref)} · the customer is told “Cancelled by NeighborDoor support”`, submit: "Cancel order", tone: "bad",
+      fields: needFault ? `<label class="f">WHOSE DOING IS IT<select id="actFault"><option value="">Choose…</option><option value="customer">The customer's (the app's own cancel terms apply)</option><option value="restaurant">The restaurant's (it earns nothing, full refund)</option><option value="platform">NeighborDoor's (full refund, the kitchen is paid)</option></select></label>` : "",
+      run: (reason, show) => { const body = { action: "cancel", reason }; if (needFault) { body.fault = $("#actFault").value; if (!body.fault) { $("#actFault").focus(); show("Choose whose doing it is."); return false; } } return post(body); },
+      done: done("Order cancelled") });
+  }
+  if (act === "fail") return actionForm({ back, title: "Mark as failed", sub: `${esc(o.ref)} · full refund to the customer, the restaurant is paid`, submit: "Mark as failed", tone: "bad",
+    fields: `<label class="f">WHAT HAPPENED<select id="actFault"><option value="platform">Not the rider's fault (accident, breakdown): the rider is paid</option><option value="rider">The rider's fault: the rider is not paid</option></select></label>`,
+    run: reason => post({ action: "fail", reason, fault: $("#actFault").value }), done: done("Order marked as failed") });
+  if (act === "refund") {
+    // only staff who may charge a restaurant are offered that choice; the server checks it again
+    actionForm({ back, title: "Refund", sub: `${esc(o.ref)} · up to ${opsInr(o.refundablePaise)} is left; you can refund ${opsInr(o.refundLimitPaise)} yourself`, submit: "Refund",
+      fields: `<label class="f">AMOUNT IN RUPEES<input id="actAmount" inputmode="decimal" maxlength="10" placeholder="For example 120"></label>
+        <label class="f">WHO BEARS IT<select id="actBearer"><option value="platform">NeighborDoor</option>${opsCan(st.me, "manage_orders") ? `<option value="restaurant">The restaurant (taken from its payout)</option>` : ""}</select></label>
+        <p class="muted" id="actPlan" role="status"></p>`,
+      run: async (reason, show) => {
+        const amountPaise = opsPaise($("#actAmount").value), plan = opsRefundPlan(amountPaise, o);
+        if (!plan.ok) { $("#actAmount").focus(); show(plan.why); return false; }
+        const body = { action: "refund", reason, amountPaise, bearer: $("#actBearer").value };
+        if (plan.approval) body.requestApproval = true;
+        return { asked: plan.approval, out: await post(body) };
+      },
+      done: r => { toast(r.asked ? "Sent for approval. Nothing is refunded until a second person approves." : "Refund started"); if (r.out && r.out.order) showOrder(r.out.order); else openOrder(o.id); load(true); } });
+    $("#actAmount").addEventListener("input", () => { // say before the tap what this amount will do
+      const p = opsRefundPlan(opsPaise($("#actAmount").value), o);
+      $("#actPlan").textContent = !p.ok ? "" : p.approval ? "This is above what you can refund yourself: it will be sent to a second person for approval." : "This will be refunded now.";
+      $("#actBtn").textContent = p.ok && p.approval ? "Ask for approval" : "Refund";
+    });
+  }
+}
+
+function revealPhone(who) {
+  const o = st.order; if (!o) return;
+  const back = () => showOrder(o);
+  actionForm({ back, title: who === "rider" ? "Show the rider's number" : "Show the customer's number", sub: `${esc(o.ref)} · every number you open is recorded with your reason`, submit: "Show number", reasonLabel: "WHY YOU NEED TO CALL", reasonHint: "For example: rider cannot find the address",
+    run: reason => api("POST", "/admin/food/orders/" + encodeURIComponent(o.id) + "/reveal", { who, reason }),
+    done: r => { showOrder(o); const el = $("#phone-" + who); if (el) el.innerHTML = `<a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>`; } });
+}
+
+// ---------- events ----------
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-act]"); if (!a) return;
+  const act = a.dataset.act;
+  if (act === "scrim") { if (e.target === a) closeDlg(); return; }
+  if (act === "close") return closeDlg();
+  if (act === "reload") return load();
+  if (act === "tab") { st.tab = a.dataset.tab; renderTabs(); return load(); }
+  if (act === "go-orders") { st.tab = "orders"; st.orders.view = a.dataset.view; st.orders.q = ""; renderTabs(); return load(); }
+  if (act === "go-refunds") { st.tab = "refunds"; st.refunds.view = a.dataset.view; renderTabs(); return load(); }
+  if (act === "orders-view") { st.orders.view = a.dataset.view; return load(); }
+  if (act === "orders-more") { a.disabled = true; return loadOrders(true).then(html => { if (st.tab === "orders") $("#root").innerHTML = html; }).catch(onErr); }
+  if (act === "appr-status") { st.approvals.status = a.dataset.status; return load(); }
+  if (act === "refunds-view") { st.refunds.view = a.dataset.view; return load(); }
+  if (act === "kitchen-days") { st.kitchens.days = Number(a.dataset.days); return load(); }
+  if (act === "order") return openOrder(a.dataset.id);
+  if (act === "order-act") return orderAction(a.dataset.do);
+  if (act === "reveal") return revealPhone(a.dataset.who);
+  if (act === "appr") {
+    const what = a.dataset.do, id = a.dataset.id, amount = opsInr(a.dataset.amt), ref = a.dataset.ref;
+    const text = { approve: ["Approve refund", `${amount} on ${ref} goes back to the customer`, "Approve", "Refund approved"], reject: ["Reject refund", `${amount} on ${ref} is not refunded`, "Reject", "Request rejected"], cancel: ["Withdraw request", `${amount} on ${ref}`, "Withdraw", "Request withdrawn"] }[what];
+    return actionForm({ title: text[0], sub: esc(text[1]), submit: text[2], tone: what === "reject" ? "bad" : "", run: reason => api("POST", "/admin/approvals/" + encodeURIComponent(id), { action: what, reason }), done: () => { toast(text[3]); load(); } });
+  }
+  if (act === "refund-retry") return actionForm({ title: "Send this refund again", sub: esc(`${opsInr(a.dataset.amt)} on ${a.dataset.ref} · the server first checks with Razorpay that it was not already paid`), submit: "Send again",
+    run: reason => api("POST", "/admin/food/refunds/" + encodeURIComponent(a.dataset.id) + "/retry", { reason }), done: () => { toast("Refund queued again"); load(); } });
+  if (act === "invite-revoke") return actionForm({ title: "Cancel invite", sub: esc(a.dataset.for), submit: "Cancel invite", tone: "bad",
+    run: reason => api("POST", "/admin/staff/invites/" + encodeURIComponent(a.dataset.id) + "/revoke", { reason }), done: () => { toast("Invite cancelled"); load(); } });
+});
+document.addEventListener("submit", async e => {
+  if (e.target.id === "orderSearch") { e.preventDefault(); st.orders.q = $("#orderQ").value.trim(); return load(); }
+  if (e.target.id !== "inviteForm") return;
+  e.preventDefault();
+  const errEl = $("#invErr"), show = m => { errEl.textContent = m; errEl.hidden = false; }, btn = e.target.querySelector("[type=submit]");
+  errEl.hidden = true;
+  const who = $("#invWho").value.trim(), reason = $("#invReason").value.trim(), body = { role: $("#invRole").value, reason };
+  if (!who) { $("#invWho").focus(); return show("Enter the phone number or Google email this person logs in with."); }
+  if (reason.length < 3) { $("#invReason").focus(); return show("Add a reason (at least 3 characters)."); }
+  if (who.includes("@")) body.email = who; else body.phone = who;
+  btn.disabled = true;
+  try {
+    if (!$("#invFreshWrap").hidden) { const c = $("#invFresh").value.trim(); if (!/^\d{6}$/.test(c)) { $("#invFresh").focus(); return show("Enter the 6-digit code from your authenticator app."); } await api("POST", "/admin/fresh", { code: c }); }
+    const inv = await api("POST", "/admin/staff/invites", body);
+    await load();
+    openDlg("Invite code", "Shown only once", `<p class="code">${esc(inv.code)}</p><p class="muted">Give this code to the person yourself (call or meet; do not post it). They log in with ${esc(inv.for)}, open Account → Staff invite code on the main site and type it. It works once and for 72 hours.</p><button class="btn" data-act="close">Done</button>`, true);
+  } catch (err) {
+    if (err.code === "fresh_code_required") { $("#invFreshWrap").hidden = false; $("#invFresh").focus(); return show(err.message); }
+    if (err.status === 401 || err.status === 423) return onErr(err);
+    show(err.message);
+  } finally { btn.disabled = false; }
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && st.dlg) closeDlg(); });
+$("#lockBtn").addEventListener("click", async () => { try { await api("POST", "/admin/pin/lock", {}); } catch {} st.screen = ""; pinScreen(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && st.screen === "desk" && !st.dlg) load(true); });
+boot();
+})();
+</script>
+</body>
+</html>
