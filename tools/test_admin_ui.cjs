@@ -111,3 +111,15 @@ test('catalogue: same checks and words as the server, ids, queries and actions',
   assert.ok(Array.from(c.adminTabs({ permissions: ['view_orders'] })).includes('catalog'));
   assert.ok(!Array.from(c.adminTabs({ permissions: ['view_finance'] })).includes('catalog'));
 });
+test('the food app switch says what customers see and offers the opposite action', () => {
+  const c = logic();
+  const off = c.foodSwitchView(false), on = c.foodSwitchView(true);
+  assert.equal(off.pill, 'Off'); assert.equal(off.button, 'Turn food app on'); assert.equal(off.next, true);
+  assert.match(off.text, /old app/);
+  assert.equal(on.pill, 'On'); assert.equal(on.button, 'Turn food app off'); assert.equal(on.next, false);
+  assert.match(on.text, /only the food delivery app/);
+  assert.match(off.confirm, /empty list/, 'turning it on warns about an empty app');
+  assert.match(on.confirm, /old app again/);
+  // anything but a real true from the server is shown as off
+  for (const v of [undefined, null, 'true', 1]) assert.equal(c.foodSwitchView(v).pill, 'Off');
+});

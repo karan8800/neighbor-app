@@ -7084,6 +7084,16 @@ function createAdminRequestGate() {
   let generation = 0;
   return { begin: () => ++generation, current: ticket => ticket === generation, clear: () => { generation++; } };
 }
+// The `food` service switch (docs/designs/food-delivery-v1.md §5): what the Owner reads before changing it.
+function foodSwitchView(on) {
+  return on === true
+    ? { pill: 'On', next: false, button: 'Turn food app off',
+        text: 'Customers who have updated the Android app see only the food delivery app (Home, Waiting, Profile).',
+        confirm: 'Customers will see the old app again (Bike, Food, Rent, Market, Chats). Food orders already placed can still be finished by riders.' }
+    : { pill: 'Off', next: true, button: 'Turn food app on',
+        text: 'Customers see the old app. The food delivery app is inside the Android update but hidden.',
+        confirm: 'Every customer on the updated Android app will see only the food delivery app; Bike, Rent, Market and Chats disappear from their app until you turn this off. Add restaurants first, or customers see an empty list.' };
+}
 // ---------- admin workspace ----------
 const adminUI = { tab: 'dashboard', filters: {}, overview: null, access: null, timer: null,
   gate: createAdminRequestGate(), detailGate: createAdminRequestGate(), detail: null };
@@ -7283,7 +7293,7 @@ function bindAdminFilters() {
 async function loadAdminSection(ticket) {
   const panel = $('#admPanel'); if (!panel) return;
   if (adminUI.tab === 'dashboard') { panel.innerHTML = adminDashboard(); loadCaptains(); loadSearchReport(); return; }
-  if (adminUI.tab === 'settings') { panel.innerHTML = adminSettingsHTML(); bindAdminSettings(); return; }
+  if (adminUI.tab === 'settings') { panel.innerHTML = adminSettingsHTML(); bindAdminSettings(); return loadFoodSwitch(); }
   if (adminUI.tab === 'stores') { panel.innerHTML = adminStoresHTML(); return loadAdminStores(ticket); }
   if (adminUI.tab === 'catalog') { panel.innerHTML = adminCatalogHTML(); bindAdminFilters(); return loadAdminCatalog(ticket); }
   if (adminUI.tab === 'storeorders') { panel.innerHTML = adminStoreOrdersHTML(); return loadAdminStoreOrders(ticket); }
@@ -7644,7 +7654,16 @@ function refreshAdmin() { /* Realtime refreshes are scheduled, avoiding client-s
 function adminSettingsHTML() {
   const c = adminUI.overview?.config || S.cfg;
   return `<h2 class="admin-section-title">App settings</h2><form class="ask card" id="admForm" novalidate><label class="field"><span>BUSINESS DISPLAY NAME</span><input id="aName" maxlength="30" required value="${esc(c.adminName || '')}"></label><p class="muted">Shown on notices and fee payments. Staff keep their own names.</p><div class="row"><label class="field"><span>ONLINE APP FEE (%)</span><input id="aFee" type="number" min="0" max="20" step="0.1" value="${Number(c.fee) || 0}"></label><label class="field"><span>APP FEE UPI ID</span><input id="aUpi" maxlength="100" autocapitalize="none" spellcheck="false" value="${esc(c.adminUpi || '')}"></label></div><p class="muted">Fee and collection changes apply according to the payment rules. They do not rewrite completed payments.</p><label class="field"><span>NOTICE ON HOME</span><textarea id="aNotice" maxlength="200">${esc(c.notice || '')}</textarea></label><button class="btn full" type="submit">Review settings</button></form>
+    <h2>Food delivery app</h2><div class="card admin-record" id="admFoodSwitch"><p class="muted">Checking…</p></div>
     <h2>Send an announcement</h2><form class="ask card" id="admPush" novalidate><label class="field"><span>TITLE</span><input id="apTitle" maxlength="60"></label><label class="field"><span>MESSAGE</span><textarea id="apBody" maxlength="200"></textarea></label><p class="muted">Sent to people with notifications enabled. Avoid personal or payment details in notifications.</p><button class="btn full" type="submit">Review announcement</button></form>${adminLockCard()}`;
+}
+async function loadFoodSwitch() {
+  const box = $('#admFoodSwitch'); if (!box) return;
+  const r = await safe(() => http('GET','/admin/services'),'admin');
+  if (!$('#admFoodSwitch')) return; // the Owner moved to another tab meanwhile
+  if (!r) { box.innerHTML = `<p class="muted">Could not load the switch. Press Refresh.</p>`; return; }
+  const v = foodSwitchView(r.services?.food);
+  box.innerHTML = `<div class="admin-record-head"><b>Food delivery app</b><span class="pill ${v.next ? '' : 'ok'}">${v.pill}</span></div><p class="muted">${esc(v.text)}</p><div class="acts"><button class="btn sm ${v.next ? '' : 'ghost'}" data-act="adm-food-switch" data-on="${v.next ? 1 : 0}">${v.button}</button></div>`;
 }
 function bindAdminSettings() {
   $('#admForm')?.addEventListener('submit', e => {
@@ -7692,6 +7711,10 @@ async function adminAction(a) {
     clearTimeout(adminUI.timer); adminUI.gate.clear(); adminUI.tab = a.dataset.tab; drawAdminTabs(); return loadAdminSection();
   }
   if (act === 'adm-reload') return loadAdmin();
+  if (act === 'adm-food-switch' && adminCan('manage_settings')) {
+    const enabled = a.dataset.on === '1', v = foodSwitchView(!enabled);
+    return adminConfirm(v.button, v.confirm, reason => http('PUT','/admin/services/food',{enabled,reason}), enabled ? 'Food app is on' : 'Food app is off', loadFoodSwitch);
+  }
   if (act === 'adm-retry') return loadAdminRows();
   if (act === 'adm-page') { adminFilters().offset = adminNumber(a.dataset.offset); return loadAdminRows(); }
   if (act === 'adm-history-page') return adminUserSheet(uid,adminNumber(a.dataset.offset));
