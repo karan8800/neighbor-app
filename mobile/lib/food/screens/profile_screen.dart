@@ -10,6 +10,7 @@ import '../theme.dart';
 import 'about_screen.dart';
 import 'address.dart';
 import 'orders_screen.dart';
+import 'personal_screen.dart';
 
 /// The Profile tab: a grid of the customer's places in the app, then Log out.
 class FoodProfileScreen extends StatelessWidget {
@@ -21,7 +22,7 @@ class FoodProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c, tt = context.tt;
     final tiles = [
-      _Tile(Icons.person_outline_rounded, 'Personal Details', () => unawaited(showAccountSheet(context))),
+      _Tile(Icons.person_outline_rounded, 'Personal Details', () => _push(context, const FoodPersonalScreen())),
       _Tile(Icons.receipt_long_outlined, 'Previous Orders', () => openOrderHistory(context)),
       _Tile(Icons.location_on_outlined, 'Saved Addresses', () => _push(context, const FoodAddressesScreen()), tint: c.danger),
       _Tile(Icons.favorite_rounded, 'Saved Items', () => _push(context, const FoodSoonScreen(title: 'Saved Items', icon: Icons.favorite_rounded, body: 'Soon you can save dishes you love and order them again in one tap.')), tint: c.danger),

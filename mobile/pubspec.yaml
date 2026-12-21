@@ -1,7 +1,7 @@
 name: neighbor
 description: Neighbor - rides, home food, rentals and secondhand finds from people within 3 km.
 publish_to: none
-version: 1.17.1+1000
+version: 1.17.2+1000
 
 environment:
   sdk: ^3.9.0

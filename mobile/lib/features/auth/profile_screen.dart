@@ -13,8 +13,11 @@ import '../maps/place_search.dart';
 /// Name, area (GPS or search, rounded to ~100 m) and UPI ID. [first] = the welcome step after
 /// the first login, which can't be skipped.
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, this.first = false});
+  const ProfileScreen({super.key, this.first = false, this.upi = true});
   final bool first;
+
+  /// The food app has nobody to pay by UPI, so it hides that field; a saved UPI ID stays as it is.
+  final bool upi;
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
@@ -225,22 +228,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
               'Your location is rounded to about 100 m, so neighbors never see your exact home.',
               icon: Icons.shield_outlined,
             ),
-            gap24,
-            TextField(
-              controller: _upi,
-              maxLength: 100,
-              autocorrect: false,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(
-                labelText: 'UPI ID to receive payments (optional)',
-                hintText: 'yourname@okaxis',
-                counterText: '',
+            if (widget.upi) ...[
+              gap24,
+              TextField(
+                controller: _upi,
+                maxLength: 100,
+                autocorrect: false,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'UPI ID to receive payments (optional)',
+                  hintText: 'yourname@okaxis',
+                  counterText: '',
+                ),
               ),
-            ),
-            gap8,
-            const Hint(
-              'Neighbors you deal with can see your UPI ID so they can pay you. Never share bank passwords, PINs or OTPs. No one from NeighborDoor will ask for them.',
-            ),
+              gap8,
+              const Hint(
+                'Neighbors you deal with can see your UPI ID so they can pay you. Never share bank passwords, PINs or OTPs. No one from NeighborDoor will ask for them.',
+              ),
+            ],
             gap24,
             AsyncButton(
               label: widget.first ? 'Get started' : 'Save',

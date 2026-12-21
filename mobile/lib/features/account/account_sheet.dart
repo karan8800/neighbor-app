@@ -364,6 +364,10 @@ Future<void> _linkGoogle(BuildContext context, String clientId) async {
 
 // ------------------------------------------------------------------ change (or create) the PIN
 
+/// Change (or create) the login PIN.
+Future<void> showPinSheet(BuildContext context) =>
+    showAppSheet<void>(context, builder: (ctx) => const _PinSheet());
+
 const _pinRule = '4 to 8 digits. Not easy ones like 1234 or 1111.';
 
 class _PinSheet extends StatefulWidget {

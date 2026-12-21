@@ -107,6 +107,8 @@ Shown instead of `Shell` when the feed says `config.food` (see `foodCustomer` in
   in progress, live events from `AppStore.foodEvents` plus a slow poll; `foodTab`).
 - `theme.dart` (`Sp` spacing, `Rd` radii, `context.fc` food colours), `widgets.dart` (`CtaButton`, `DishCard`,
   `BillCard`, `FoodCard`, `Tag`, `LoadState`, `FoodEmpty`, `CartBar`), `shell.dart` (tabs), `screens/`.
+- Profile → Personal Details is `screens/personal_screen.dart` (edit profile, PIN, appearance) and nothing more;
+  do not open the old `showAccountSheet` from the food app.
 - Screens take optional `api` / `cart` / `session` so tests pass fakes (`test/food_v1_test.dart`).
 - Never compute a bill or decide that a payment worked in the app. Open only a `payUrl` that
   `FoodCheckout.parse` accepted.
