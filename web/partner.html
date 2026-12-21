@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>NeighborDoor Partner</title>
+<style>
+:root { --mint: #2AFAC0; --ink: #0E1512; --bg: #F1F5F3; --card: #fff; --line: #D9E2DE; --text: #0E1512; --muted: #5C6B65; --good: #0B7A55; --bad: #C0392B; --warn: #9A6500; --soft: #E6FBF4; --pick: #FFE9A8; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0E1512; --card: #18211D; --line: #2C3833; --text: #EEF3F1; --muted: #9DABA5; --good: #2AFAC0; --bad: #FF8A7A; --warn: #FFC861; --soft: #17332A; --pick: #5A4A12; } }
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; }
+body { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+h1, h2, h3, p { margin: 0; }
+h2 { font-size: 20px; } h3 { font-size: 16px; }
+button, input, select, textarea { font: inherit; color: inherit; }
+.muted { color: var(--muted); } .small { font-size: 13px; } .right { text-align: right; } .grow { flex: 1; min-width: 0; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; } .stack { display: grid; gap: 12px; }
+.btn { border: 0; border-radius: 10px; padding: 10px 16px; background: var(--mint); color: #0E1512; font-weight: 700; cursor: pointer; min-height: 42px; }
+.btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); }
+.btn.danger { background: transparent; border: 1px solid var(--bad); color: var(--bad); }
+.btn.sm { padding: 6px 12px; min-height: 34px; font-size: 14px; }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn:focus-visible, .nav button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .switch:focus-visible { outline: 3px solid var(--good); outline-offset: 2px; }
+input, select, textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); min-height: 42px; }
+textarea { min-height: 80px; resize: vertical; }
+label { display: grid; gap: 4px; font-weight: 600; font-size: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.pill { display: inline-block; padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; background: var(--line); white-space: nowrap; }
+.pill.good { background: var(--soft); color: var(--good); } .pill.bad { color: var(--bad); } .pill.warn { color: var(--warn); }
+.err { color: var(--bad); font-weight: 600; }
+.empty { text-align: center; padding: 36px 16px; color: var(--muted); }
+
+.app { display: grid; grid-template-columns: 190px minmax(0, 1fr) 330px; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+.side { grid-row: 1 / 3; border-right: 1px solid var(--line); background: var(--card); padding: 14px 12px; display: flex; flex-direction: column; gap: 6px; overflow: auto; }
+.brand { background: var(--mint); color: #0E1512; border-radius: 14px; padding: 14px 10px; font-weight: 900; line-height: 1; text-align: center; margin-bottom: 10px; }
+.brand small { display: block; font-size: 14px; font-weight: 800; } .brand b { font-size: 26px; letter-spacing: -1px; }
+.nav button { width: 100%; text-align: left; border: 1px solid var(--line); background: transparent; border-radius: 10px; padding: 9px 12px; cursor: pointer; font-weight: 600; display: flex; gap: 8px; align-items: center; min-height: 42px; }
+.nav button[aria-current="page"] { background: var(--pick); border-color: transparent; }
+.nav .n { margin-left: auto; background: var(--bad); color: #fff; border-radius: 99px; padding: 0 7px; font-size: 12px; }
+.nav .out { color: var(--bad); margin-top: 8px; }
+.top { grid-column: 2 / 4; display: flex; gap: 12px; align-items: center; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--card); flex-wrap: wrap; }
+.logo { width: 40px; height: 40px; border-radius: 10px; object-fit: cover; background: var(--soft); display: grid; place-items: center; font-weight: 900; color: var(--good); flex: none; }
+.top h1 { font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switch { display: inline-flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 99px; padding: 6px 8px 6px 14px; background: transparent; cursor: pointer; font-weight: 700; min-height: 42px; }
+.switch i { width: 44px; height: 24px; border-radius: 99px; background: var(--line); position: relative; transition: background .15s; }
+.switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .15s; }
+.switch[aria-checked="true"] i { background: #1DB954; } .switch[aria-checked="true"] i::after { left: 22px; }
+.main { overflow: auto; padding: 18px; }
+.live { border-left: 1px solid var(--line); overflow: auto; padding: 14px; background: var(--bg); }
+.live h2 { font-size: 16px; display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); } .dot.on { animation: blink 1s infinite; }
+@keyframes blink { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .dot.on { animation: none; } .switch i, .switch i::after { transition: none; } }
+.order { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 10px; display: grid; gap: 8px; }
+.order.new { border: 2px solid var(--bad); }
+.order ul { margin: 0; padding-left: 18px; } .order li.gone { text-decoration: line-through; color: var(--muted); }
+.note { background: var(--pick); border-radius: 8px; padding: 6px 10px; font-size: 14px; }
+.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.stat b { display: block; font-size: 24px; }
+table { width: 100%; border-collapse: collapse; } th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 13px; color: var(--muted); } .tablewrap { overflow-x: auto; }
+.dish { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.dish:last-child { border-bottom: 0; }
+.thumb { width: 56px; height: 56px; border-radius: 10px; object-fit: cover; background: var(--soft); flex: none; }
+.veg { display: inline-block; width: 12px; height: 12px; border: 2px solid #1E8E3E; border-radius: 3px; position: relative; flex: none; } .veg::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: #1E8E3E; }
+.veg.non { border-color: #B3261E; } .veg.non::after { background: #B3261E; }
+.photos { display: flex; gap: 8px; flex-wrap: wrap; } .photos div { position: relative; } .photos button { position: absolute; top: -6px; right: -6px; border: 0; border-radius: 50%; width: 24px; height: 24px; background: var(--bad); color: #fff; cursor: pointer; }
+.gate { min-height: 100%; display: grid; place-items: center; padding: 20px; } .gate .card { width: min(400px, 100%); }
+.chat { display: grid; gap: 8px; max-height: 50vh; overflow: auto; } .msg { padding: 8px 12px; border-radius: 12px; background: var(--soft); max-width: 85%; white-space: pre-wrap; overflow-wrap: anywhere; } .msg.me { justify-self: end; background: var(--mint); color: #0E1512; }
+dialog { border: 0; border-radius: 16px; padding: 0; width: min(520px, calc(100% - 24px)); background: var(--card); color: var(--text); }
+dialog::backdrop { background: rgba(0, 0, 0, .5); } .dlg { padding: 18px; display: grid; gap: 12px; }
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #0E1512; color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 50; max-width: calc(100% - 24px); }
+@media (max-width: 1000px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: auto auto auto 1fr; height: auto; min-height: 100%; }
+  .side { grid-row: auto; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px; align-items: center; }
+  .brand { margin: 0; padding: 6px 10px; flex: none; } .brand small { font-size: 10px; } .brand b { font-size: 15px; letter-spacing: 0; }
+  .nav { display: flex; gap: 6px; } .nav button { white-space: nowrap; width: auto; } .nav .out { margin-top: 0; }
+  .top { grid-column: auto; } .top h1 { white-space: normal; } .live { order: 3; } .main { order: 4; } .live { border-left: 0; border-bottom: 1px solid var(--line); overflow: visible; } .main { overflow: visible; }
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
+<div id="toastRoot" aria-live="polite"></div>
+<script>
+"use strict";
+// ---------- partner helpers ----------
+// Pure functions, tested by tools/test_partner.cjs. Nothing in this block touches the page.
+const P_TABS = [["home", "Home"], ["history", "Order History"], ["earnings", "Earnings"], ["menu", "Menu"], ["profile", "Profile"], ["reels", "Reels Promotion"], ["help", "Help Centre"]];
+const P_STATUS = { placed: "New", accepted: "Cooking", ready: "Ready for rider", picked_up: "On the way", arrived: "At the door", delivered: "Delivered",
+  rejected: "Rejected", missed: "Missed", cancelled: "Cancelled", not_found: "Customer not found", refused: "Customer refused", failed: "Not delivered" };
+const P_RIDER = { searching: "Finding a rider", assigned: "Rider is coming", at_restaurant: "Rider is here", picked_up: "Rider has the bag", at_door: "Rider is at the door", delivered: "Delivered" };
+const P_REJECT_REASONS = ["A dish is finished", "Kitchen is too busy", "Kitchen is closing", "Other"];
+function pEsc(v) { return String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function pInr(paise) {
+  const n = Number(paise) || 0, r = Math.abs(n) / 100;
+  return (n < 0 ? "-" : "") + "₹" + r.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(r) ? 0 : 2, maximumFractionDigits: 2 });
+}
+// "189", "189.5", "₹1,200" → paise; anything else → null
+function pPaise(text) {
+  const s = String(text ?? "").replace(/[₹,\s]/g, "");
+  if (!/^\d{1,6}(\.\d{1,2})?$/.test(s)) return null;
+  return Math.round(Number(s) * 100);
+}
+function pStatus(s) { return P_STATUS[s] || "Unknown"; }
+function pStatusTone(s) { return s === "delivered" ? "good" : s === "placed" || ["rejected", "missed", "cancelled", "not_found", "refused", "failed"].includes(s) ? "bad" : "warn"; }
+function pRider(d) { return d ? (P_RIDER[d.status] || "Rider") + (d.rider ? " · " + d.rider : "") : "No rider yet"; }
+function pUploadId(v) { return /^[a-z2-7]{32}$/.test(String(v || "")) ? String(v) : ""; }
+function pPhoto(id) { const ok = pUploadId(id); return ok ? "/v1/uploads/" + ok : ""; }
+// the day in India (the server counts days in India too), as YYYY-MM-DD
+function pDay(ms) { return new Date(ms + 19800000).toISOString().slice(0, 10); }
+function pRange(preset, now) {
+  const day = 86400000, today = pDay(now);
+  if (preset === "yesterday") return { from: pDay(now - day), to: pDay(now - day) };
+  if (preset === "week") return { from: pDay(now - 6 * day), to: today };
+  if (preset === "month") return { from: today.slice(0, 8) + "01", to: today };
+  return { from: today, to: today };
+}
+function pRangeError(from, to) {
+  const re = /^\d{4}-\d{2}-\d{2}$/;
+  if (!re.test(from) || !re.test(to)) return "Pick both dates.";
+  if (from > to) return "The first date is after the last date.";
+  if ((Date.parse(to) - Date.parse(from)) / 86400000 + 1 > 92) return "Pick at most three months at a time.";
+  return "";
+}
+function pTime(iso) {
+  const t = Date.parse(iso || ""); if (!t) return "";
+  try { return new Date(t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }); } catch { return ""; }
+}
+function pDate(ymd) {
+  const t = Date.parse(ymd + "T00:00:00+05:30"); if (!t) return "";
+  try { return new Date(t).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }); } catch { return ymd; }
+}
+// time left until a deadline, as "4:05"; "" when there is none, "0:00" when it has passed
+function pLeft(iso, now) {
+  const t = Date.parse(iso || ""); if (!t) return "";
+  const s = Math.max(0, Math.round((t - now) / 1000));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+// what the kitchen can do with an order right now
+function pActions(o) {
+  if (!o) return [];
+  if (o.status === "placed") return o.holdUntil ? ["wait"] : ["accept", "unavailable", "reject"];
+  if (o.status === "accepted") return o.extendedMin ? ["ready", "cancel"] : ["ready", "extend", "cancel"];
+  if (o.status === "ready") return ["pickup", "cancel"];
+  return [];
+}
+function pDishError(d) {
+  if (!d.categoryId) return "Pick a category.";
+  if (!String(d.name || "").trim()) return "Give the dish a name.";
+  if (d.pricePaise == null) return "Enter the price in rupees, like 189.";
+  if (d.pricePaise < 100 || d.pricePaise > 5000000) return "The price must be between ₹1 and ₹50,000.";
+  if (!String(d.portion || "").trim()) return "Say how much it is, like \"250 g · serves 1\".";
+  if ((d.photos || []).length > 6) return "A dish can have up to 6 photos.";
+  return "";
+}
+function pPhoneError(v) { return /^[6-9]\d{9}$/.test(String(v || "").replace(/^\+?91/, "").replace(/\D/g, "")) ? "" : "Enter your 10-digit mobile number."; }
+function pPinError(v) { return /^\d{4,8}$/.test(String(v || "")) ? "" : "Enter your 4 to 8 digit PIN."; }
+function pNewIds(seen, orders) { return (orders || []).map(o => o.id).filter(id => !seen.includes(id)); }
+// errors come as {error:{code,message}}
+function pError(status, data) {
+  const code = data && data.error && data.error.code || (status === 401 ? "unauthorized" : "unknown");
+  const message = data && data.error && typeof data.error.message === "string" && data.error.message
+    || (status >= 500 || !status ? "Couldn't reach the server. Check your connection and try again." : "That didn't go through. Please try again.");
+  return { status, code, message };
+}
+// ---------- end partner helpers ----------
+
+const $ = s => document.querySelector(s), esc = pEsc;
+const st = { me: null, list: [], rest: null, tab: "home", seq: 0, timer: null, tick: null, news: [], active: [], seen: null, alarm: null, audio: null,
+  range: { history: pRange("today", Date.now()), earnings: pRange("week", Date.now()) }, history: { items: [], next: "" }, menu: null, busy: false };
+
+async function api(method, path, body, raw) {
+  const opt = { method, credentials: "same-origin", headers: { "X-Requested-With": "neighbor" } };
+  if (raw) { opt.body = raw; opt.headers["Content-Type"] = raw.type || "image/jpeg"; }
+  else if (body !== undefined) { opt.body = JSON.stringify(body); opt.headers["Content-Type"] = "application/json"; }
+  let res;
+  try { res = await fetch("/v1" + path, opt); } catch { throw pError(0, null); }
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (res.ok) return data || {};
+  throw pError(res.status, data);
+}
+const rp = path => "/food/partner/restaurants/" + encodeURIComponent(st.rest.id) + path;
+function toast(t) {
+  if (!t) return;
+  $("#toastRoot").innerHTML = `<div class="toast" role="status">${esc(t)}</div>`;
+  clearTimeout(toast.t); toast.t = setTimeout(() => { $("#toastRoot").innerHTML = ""; }, 4000);
+}
+function onErr(e) {
+  if (e && (e.status === 401 || e.code === "unauthorized" || e.code === "signed_out_elsewhere")) return loginScreen(e.code === "signed_out_elsewhere" ? "This account was logged in on another device. Log in again here." : "");
+  toast(e && e.message || "That didn't go through. Please try again.");
+}
+const pill = (text, tone) => `<span class="pill ${tone || ""}">${esc(text)}</span>`;
+const brand = `<div class="brand" aria-label="NeighborDoor"><small>Neighbor</small><b>Door</b></div>`;
+
+// ---------- login (the same phone code and PIN as the app) ----------
+function stopAll() { clearInterval(st.timer); clearInterval(st.tick); st.timer = st.tick = null; alarm(false); closeDlg(); }
+function gate(html) { stopAll(); $("#root").innerHTML = `<div class="gate"><div class="card stack">${brand}${html}</div></div>`; }
+function loginScreen(why) {
+  gate(`<h2>Partner login</h2><p class="muted">Use the mobile number your restaurant is registered with.</p>
+    ${why ? `<p class="err">${esc(why)}</p>` : ""}
+    <form id="f" class="stack" novalidate><label>Mobile number<input id="phone" inputmode="numeric" autocomplete="tel-national" maxlength="14" placeholder="10-digit mobile number"></label>
+    <p class="err" id="e" role="alert" hidden></p><button class="btn" id="go">Send code</button></form>
+    <p class="small muted">Logging in here logs this account out of any other device.</p>`);
+  const show = m => { $("#e").textContent = m; $("#e").hidden = false; };
+  $("#f").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const digits = $("#phone").value.replace(/^\+?91/, "").replace(/\D/g, ""), bad = pPhoneError(digits);
+    if (bad) return show(bad);
+    $("#go").disabled = true;
+    try { const r = await api("POST", "/auth/otp", { phone: digits }); codeScreen(digits, r.devCode); }
+    catch (e) { show(e.message); $("#go").disabled = false; }
+  });
+  setTimeout(() => $("#phone") && $("#phone").focus(), 30);
+}
+function codeScreen(phone, devCode) {
+  gate(`<h2>Enter the code</h2><p class="muted">We sent a code by SMS to ${esc(phone)}.${devCode ? ` Test code: <b>${esc(devCode)}</b>` : ""}</p>
+    <form id="f" class="stack" novalidate><label>Code<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label>
+    <p class="err" id="e" role="alert" hidden></p><button class="btn" id="go">Continue</button><button type="button" class="btn ghost" data-act="relogin">Change number</button></form>`);
+  $("#f").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const code = $("#code").value.trim();
+    if (!/^\d{4,8}$/.test(code)) { $("#e").textContent = "Enter the code from the SMS."; $("#e").hidden = false; return; }
+    $("#go").disabled = true;
+    try { const r = await api("POST", "/auth/verify", { phone, code }); if (r.ticket) pinScreen(r.ticket, r.step === "set_pin"); else boot(); }
+    catch (e) { $("#e").textContent = e.message; $("#e").hidden = false; $("#go").disabled = false; }
+  });
+  setTimeout(() => $("#code") && $("#code").focus(), 30);
+}
+function pinScreen(ticket, fresh) {
+  gate(`<h2>${fresh ? "Make a PIN" : "Enter your PIN"}</h2><p class="muted">${fresh ? "Choose a 4 to 8 digit PIN. You will need it every time you log in." : "The PIN you use in the NeighborDoor app."}</p>
+    <form id="f" class="stack" novalidate><label>PIN<input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8"></label>
+    ${fresh ? `<label>PIN again<input id="pin2" type="password" inputmode="numeric" autocomplete="off" maxlength="8"></label>` : ""}
+    <p class="err" id="e" role="alert" hidden></p><button class="btn" id="go">Log in</button><button type="button" class="btn ghost" data-act="relogin">Start again</button></form>`);
+  const show = m => { $("#e").textContent = m; $("#e").hidden = false; };
+  $("#f").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const pin = $("#pin").value.trim(), bad = pPinError(pin);
+    if (bad) return show(bad);
+    if (fresh && $("#pin2").value.trim() !== pin) return show("The two PINs are not the same.");
+    $("#go").disabled = true;
+    try { await api("POST", "/auth/pin", { ticket, pin }); unlockSound(); boot(); }
+    catch (e) { show(e.message); $("#go").disabled = false; }
+  });
+  setTimeout(() => $("#pin") && $("#pin").focus(), 30);
+}
+
+// ---------- start ----------
+async function boot() {
+  try {
+    st.list = (await api("GET", "/food/partner/restaurants")).items || [];
+    st.me = await api("GET", "/me");
+  } catch (e) { if (e.status === 401 || e.code === "signed_out_elsewhere") return onErr(e); return gate(`<h2>Couldn't open the page</h2><p>${esc(e.message)}</p><button class="btn" data-act="boot">Try again</button>`); }
+  if (!st.list.length) return gate(`<h2>No restaurant on this account</h2><p>The NeighborDoor team adds your restaurant with your mobile number. If you gave a different number, log in with that one, or ask the team to add this number.</p><button class="btn ghost" data-act="logout">Log out</button>`);
+  st.rest = st.list.find(x => st.rest && x.id === st.rest.id) || st.list[0];
+  st.seen = null; st.news = []; st.active = []; st.menu = null;
+  shell(); show(st.tab); poll();
+  clearInterval(st.timer); st.timer = setInterval(poll, 6000);
+  clearInterval(st.tick); st.tick = setInterval(renderLive, 1000);
+}
+function shell() {
+  $("#root").innerHTML = `<div class="app">
+    <aside class="side">${brand}<nav class="nav" id="nav" aria-label="Sections"></nav></aside>
+    <header class="top" id="top"></header>
+    <main class="main" id="main" tabindex="-1"></main>
+    <section class="live" aria-label="Live orders"><h2><span class="dot" id="dot"></span>Live Order</h2><div id="live" aria-live="polite"></div></section></div>`;
+  renderNav(); renderTop();
+}
+function renderNav() {
+  $("#nav").innerHTML = P_TABS.map(([id, name]) => `<button data-act="tab" data-tab="${id}" ${id === st.tab ? 'aria-current="page"' : ""}>${esc(name)}</button>`).join("")
+    + `<button class="out" data-act="logout">Logout</button>`;
+}
+function renderTop() {
+  const r = st.rest, logo = pPhoto(r.logo);
+  $("#top").innerHTML = `${logo ? `<img class="logo" src="${logo}" alt="">` : `<div class="logo" aria-hidden="true">${esc((r.name || "?").slice(0, 1).toUpperCase())}</div>`}
+    ${st.list.length > 1 ? `<select id="pick" aria-label="Restaurant" style="width:auto;max-width:50%">${st.list.map(x => `<option value="${esc(x.id)}" ${x.id === r.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>` : `<h1 class="grow">${esc(r.name)}</h1>`}
+    ${st.list.length > 1 ? `<span class="grow"></span>` : ""}${r.status !== "live" ? pill("Not live yet", "warn") : ""}
+    <button class="btn ghost sm" data-act="sound" id="soundBtn">${st.audio ? "Sound is on" : "Turn sound on"}</button>
+    <button class="switch" role="switch" aria-checked="${r.isOpen ? "true" : "false"}" data-act="open">${r.isOpen ? "Open" : "Closed"}<i></i></button>`;
+}
+
+// ---------- live orders (shown beside every section) ----------
+async function poll() {
+  if (!st.rest || st.busy) return;
+  const id = st.rest.id;
+  try {
+    const [a, b] = await Promise.all([api("GET", rp("/orders?tab=new")), api("GET", rp("/orders?tab=active"))]);
+    if (!st.rest || st.rest.id !== id) return;
+    const fresh = st.seen ? pNewIds(st.seen, a.items) : [], counts = st.news.length + "/" + st.active.length;
+    st.news = a.items || []; st.active = b.items || [];
+    if (st.tab === "home" && counts !== st.news.length + "/" + st.active.length && !$("#dlg").open) show("home", true);
+    st.seen = (st.seen || []).concat(pNewIds(st.seen || [], st.news)).slice(-200);
+    renderLive(); alarm(st.news.some(o => !o.holdUntil));
+    if (fresh.length && !$("#dlg").open) orderDialog(fresh[0]);
+  } catch (e) { if (e.status === 401 || e.code === "signed_out_elsewhere") onErr(e); }
+}
+function orderLines(o) { return `<ul>${(o.items || []).map(i => `<li class="${i.removed ? "gone" : ""}">${esc(i.qty)} × ${esc(i.name)} <span class="muted small">${esc(i.portion)}</span></li>`).join("")}</ul>`; }
+function orderCard(o) {
+  const now = Date.now(), acts = pActions(o);
+  const label = { accept: "Accept", reject: "Reject", unavailable: "A dish is not available", ready: "Food is packed", extend: "Need more time", cancel: "Cancel order", pickup: "Give to rider" };
+  const head = o.status === "placed" ? (o.holdUntil ? `Waiting for the customer · ${pLeft(o.holdUntil, now)}` : `Answer in ${pLeft(o.acceptBy, now)}`)
+    : o.status === "accepted" ? `Ready by ${pTime(o.promisedAt) || "soon"}` : pRider(o.delivery);
+  return `<article class="order ${o.status === "placed" ? "new" : ""}">
+    <div class="row"><b class="grow">${esc(o.ref)} · ${esc(o.customer || "Customer")}</b>${pill(pStatus(o.status), pStatusTone(o.status))}</div>
+    <div class="small muted">${esc(head)}</div>${orderLines(o)}
+    ${o.note ? `<div class="note"><b>Note:</b> ${esc(o.note)}</div>` : ""}${o.bagOf ? `<div class="note">This is the packed bag of ${esc(o.bagOf)}. Do not cook again.</div>` : ""}
+    <div class="row"><b class="grow">${pInr(o.itemTotalPaise)}</b>${o.status !== "placed" && o.status !== "accepted" ? `<span class="small muted">${esc(pRider(o.delivery))}</span>` : ""}</div>
+    <div class="row">${acts.filter(a => a !== "wait").map(a => `<button class="btn sm ${a === "accept" || a === "ready" || a === "pickup" ? "" : a === "reject" || a === "cancel" ? "danger" : "ghost"}" data-act="order" data-do="${a}" data-id="${esc(o.id)}">${label[a]}</button>`).join("")}</div></article>`;
+}
+function renderLive() {
+  const el = $("#live"); if (!el) return;
+  const focus = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.do + document.activeElement.dataset.id : "";
+  const all = st.news.concat(st.active);
+  el.innerHTML = all.length ? all.map(orderCard).join("") : `<div class="empty">No orders right now.${st.rest.isOpen ? "" : "<br>Your restaurant is closed."}</div>`;
+  if (focus) { const b = [...el.querySelectorAll("button")].find(x => x.dataset.do + x.dataset.id === focus); if (b) b.focus(); }
+  $("#dot").classList.toggle("on", st.news.length > 0);
+  document.title = (st.news.length ? `(${st.news.length}) New order · ` : "") + "NeighborDoor Partner";
+}
+// a loud repeating beep while a new order waits; browsers allow sound only after a click on the page
+function unlockSound() { try { st.audio = st.audio || new (window.AudioContext || window.webkitAudioContext)(); st.audio.resume(); } catch {} const b = $("#soundBtn"); if (b && st.audio) b.textContent = "Sound is on"; }
+function beep() {
+  if (!st.audio) return;
+  try { [0, .25, .5].forEach(d => { const o = st.audio.createOscillator(), g = st.audio.createGain(); o.frequency.value = 880; g.gain.value = .25; o.connect(g); g.connect(st.audio.destination); const t = st.audio.currentTime + d; o.start(t); o.stop(t + .15); }); } catch {}
+}
+function alarm(on) {
+  if (on && !st.alarm) { beep(); st.alarm = setInterval(beep, 3000); }
+  if (!on && st.alarm) { clearInterval(st.alarm); st.alarm = null; }
+}
+
+// ---------- dialogs ----------
+function openDlg(html) { const d = $("#dlg"); d.innerHTML = `<div class="dlg">${html}</div>`; if (!d.open) d.showModal(); }
+function closeDlg() { const d = $("#dlg"); if (d && d.open) d.close(); if (d) d.innerHTML = ""; }
+function findOrder(id) { return st.news.concat(st.active).find(o => o.id === id); }
+function orderDialog(id) {
+  const o = findOrder(id); if (!o) return;
+  openDlg(`<h2 id="dlgTitle">New order ${esc(o.ref)}</h2><p class="muted">${esc(o.customer || "Customer")} · ${pInr(o.itemTotalPaise)}</p>${orderLines(o)}
+    ${o.note ? `<div class="note"><b>Note:</b> ${esc(o.note)}</div>` : ""}
+    <div class="row"><button class="btn grow" data-act="order" data-do="accept" data-id="${esc(o.id)}">Accept</button>
+    <button class="btn danger" data-act="order" data-do="reject" data-id="${esc(o.id)}">Reject</button><button class="btn ghost" data-act="close">Later</button></div>`);
+}
+async function orderAct(id, body, done) {
+  if (st.busy) return; st.busy = true;
+  try { await api("POST", rp("/orders/" + encodeURIComponent(id)), body); closeDlg(); toast(done); }
+  catch (e) { const el = $("#dlgErr"); if (el && $("#dlg").open) { el.textContent = e.message; el.hidden = false; } else onErr(e); }
+  finally { st.busy = false; poll(); if (st.tab === "home") show("home", true); }
+}
+function orderStep(act, id) {
+  const o = findOrder(id); if (!o) return poll();
+  unlockSound();
+  if (act === "accept") return orderAct(id, { action: "accept" }, "Order accepted. Start cooking.");
+  const err = `<p class="err" id="dlgErr" role="alert" hidden></p>`, cancelBtn = `<button type="button" class="btn ghost" data-act="close">Back</button>`;
+  if (act === "reject" || act === "cancel") {
+    openDlg(`<form id="df" class="stack"><h2 id="dlgTitle">${act === "reject" ? "Reject" : "Cancel"} order ${esc(o.ref)}?</h2><p class="muted">The customer gets all their money back.</p>
+      <label>Why?<select id="why">${P_REJECT_REASONS.map(r => `<option>${esc(r)}</option>`).join("")}</select></label>
+      <label>More details (needed for "Other")<input id="more" maxlength="150"></label>${err}<div class="row"><button class="btn danger grow">${act === "reject" ? "Reject order" : "Cancel order"}</button>${cancelBtn}</div></form>`);
+    $("#df").addEventListener("submit", ev => { ev.preventDefault();
+      const why = $("#why").value, more = $("#more").value.trim();
+      if (why === "Other" && !more) { $("#dlgErr").textContent = "Tell us why."; $("#dlgErr").hidden = false; return; }
+      orderAct(id, { action: act, reason: why === "Other" ? more : more ? why + ": " + more : why }, act === "reject" ? "Order rejected." : "Order cancelled."); });
+  } else if (act === "unavailable") {
+    openDlg(`<form id="df" class="stack"><h2 id="dlgTitle">Which dish can't you make?</h2><p class="muted">The customer chooses: get the rest, or cancel. The dish is switched off on your menu.</p>
+      ${(o.items || []).map(i => `<label class="row" style="font-weight:400"><input type="checkbox" name="gone" value="${esc(i.itemId)}" style="width:auto;min-height:0"> ${esc(i.qty)} × ${esc(i.name)}</label>`).join("")}
+      ${err}<div class="row"><button class="btn grow">Tell the customer</button>${cancelBtn}</div></form>`);
+    $("#df").addEventListener("submit", ev => { ev.preventDefault();
+      const ids = [...document.querySelectorAll('input[name="gone"]:checked')].map(x => x.value);
+      if (!ids.length) { $("#dlgErr").textContent = "Tick the dish that is not available."; $("#dlgErr").hidden = false; return; }
+      orderAct(id, { action: "unavailable", itemIds: ids }, "We asked the customer."); });
+  } else if (act === "extend") {
+    openDlg(`<h2 id="dlgTitle">Need more time for ${esc(o.ref)}?</h2><p class="muted">You can do this once for an order. The customer is told.</p>${err}
+      <div class="row"><button class="btn grow" data-act="extend" data-min="5" data-id="${esc(id)}">5 more minutes</button><button class="btn grow" data-act="extend" data-min="10" data-id="${esc(id)}">10 more minutes</button>${cancelBtn}</div>`);
+  } else if (act === "ready") {
+    openDlg(`<form id="df" class="stack"><h2 id="dlgTitle">Pack and seal ${esc(o.ref)}</h2><p class="muted">Take a photo of the sealed bag. It protects you if there is a complaint.</p>
+      <label>Photo of the sealed bag<input id="seal" type="file" accept="image/*" capture="environment"></label>${err}
+      <div class="row"><button class="btn grow">Food is ready</button>${cancelBtn}</div></form>`);
+    $("#df").addEventListener("submit", async ev => { ev.preventDefault();
+      const f = $("#seal").files[0], e = $("#dlgErr");
+      if (!f) { e.textContent = "Take a photo of the sealed bag first."; e.hidden = false; return; }
+      try { const photoId = await uploadPhoto(f); orderAct(id, { action: "ready", photoId }, "Marked ready. The rider is told."); } catch (x) { e.textContent = x.message; e.hidden = false; } });
+  } else if (act === "pickup") {
+    openDlg(`<form id="df" class="stack"><h2 id="dlgTitle">Give ${esc(o.ref)} to the rider</h2><p class="muted">${esc(pRider(o.delivery))}. Ask the rider for the 4-digit code and type it here.</p>
+      <label>Rider's code<input id="otp" inputmode="numeric" maxlength="4" autocomplete="off"></label>${err}<div class="row"><button class="btn grow">Hand over</button>${cancelBtn}</div></form>`);
+    $("#df").addEventListener("submit", ev => { ev.preventDefault();
+      const otp = $("#otp").value.trim();
+      if (!/^\d{4}$/.test(otp)) { $("#dlgErr").textContent = "Enter the rider's 4-digit code."; $("#dlgErr").hidden = false; return; }
+      orderAct(id, { action: "pickup", otp }, "Handed to the rider."); });
+    setTimeout(() => $("#otp") && $("#otp").focus(), 30);
+  }
+}
+// photos are made smaller in the browser, so a big camera picture uploads quickly
+async function uploadPhoto(file) {
+  let blob = file;
+  try {
+    const bmp = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    blob = await new Promise(r => c.toBlob(b => r(b || file), "image/jpeg", .85));
+  } catch {}
+  return (await api("POST", "/uploads?kind=photo", undefined, blob)).id;
+}
+
+// ---------- sections ----------
+const VIEWS = { home: viewHome, history: viewHistory, earnings: viewEarnings, menu: viewMenu, profile: viewProfile, reels: viewReels, help: viewHelp };
+async function show(tab, quiet) {
+  st.tab = tab; renderNav();
+  const seq = ++st.seq, el = $("#main"); if (!el) return;
+  if (!quiet) el.innerHTML = `<div class="empty">Loading…</div>`;
+  try { const html = await VIEWS[tab](); if (seq !== st.seq) return; el.innerHTML = html; }
+  catch (e) {
+    if (seq !== st.seq) return;
+    if (e.status === 401 || e.code === "signed_out_elsewhere") return onErr(e);
+    if (!quiet) el.innerHTML = `<div class="empty" role="alert"><b>Couldn't load this section</b><p>${esc(e.message)}</p><button class="btn sm" data-act="tab" data-tab="${tab}">Try again</button></div>`;
+  }
+}
+function orderRows(items, withMoney) {
+  if (!items.length) return `<div class="empty">No orders on these days.</div>`;
+  return `<div class="tablewrap"><table><thead><tr><th>Order</th><th>When</th><th>Dishes</th><th>Status</th>${withMoney ? `<th class="right">Food value</th><th class="right">You get</th>` : ""}</tr></thead><tbody>${items.map(o => `<tr>
+    <td><b>${esc(o.ref)}</b><div class="small muted">${esc(o.customer || "")}</div></td><td>${esc(pTime(o.placedAt))}</td>
+    <td>${(o.items || []).map(i => `${esc(i.qty)} × ${esc(i.name)}`).join("<br>")}${o.note ? `<div class="small muted">Note: ${esc(o.note)}</div>` : ""}</td>
+    <td>${pill(pStatus(o.status), pStatusTone(o.status))}${o.cancelReason ? `<div class="small muted">${esc(o.cancelReason)}</div>` : ""}</td>
+    ${withMoney ? `<td class="right">${pInr(o.itemTotalPaise)}</td><td class="right"><b>${pInr(o.youGetPaise)}</b></td>` : ""}</tr>`).join("")}</tbody></table></div>`;
+}
+async function viewHome() {
+  const today = pRange("today", Date.now()), q = `?from=${today.from}&to=${today.to}`;
+  const [earn, hist] = await Promise.all([api("GET", rp("/earnings" + q)), api("GET", rp("/history" + q))]);
+  const r = st.rest, t = earn.totals || {};
+  return `<div class="stack"><h2>Today</h2>
+    <div class="grid"><div class="card stat"><span class="muted">New orders</span><b>${st.news.length}</b></div><div class="card stat"><span class="muted">Being made or on the way</span><b>${st.active.length}</b></div>
+    <div class="card stat"><span class="muted">Delivered today</span><b>${esc(t.orders || 0)}</b></div><div class="card stat"><span class="muted">You earned today</span><b>${pInr(t.netPaise)}</b></div></div>
+    <div class="card stack"><h3>Kitchen is busy?</h3><p class="muted small">For one hour customers see a longer cooking time, so you are not late.</p>
+      <div class="row">${[[0, "Normal"], [10, "+10 minutes"], [20, "+20 minutes"]].map(([m, name]) => `<button class="btn sm ${Number(r.busyExtraMin || 0) === m ? "" : "ghost"}" data-act="busy" data-min="${m}">${name}</button>`).join("")}</div></div>
+    <div class="card stack"><h3>Today's finished orders</h3>${orderRows(hist.items || [], true)}</div></div>`;
+}
+function rangeBar(key) {
+  const r = st.range[key];
+  return `<form class="row" data-range="${key}"><button type="button" class="btn sm ghost" data-act="preset" data-key="${key}" data-p="today">Today</button><button type="button" class="btn sm ghost" data-act="preset" data-key="${key}" data-p="yesterday">Yesterday</button>
+    <button type="button" class="btn sm ghost" data-act="preset" data-key="${key}" data-p="week">Last 7 days</button><button type="button" class="btn sm ghost" data-act="preset" data-key="${key}" data-p="month">This month</button>
+    <label style="width:auto">From<input type="date" name="from" value="${esc(r.from)}"></label><label style="width:auto">To<input type="date" name="to" value="${esc(r.to)}"></label><button class="btn sm" style="align-self:end">Show</button></form>`;
+}
+async function viewHistory() {
+  const r = st.range.history, out = await api("GET", rp(`/history?from=${r.from}&to=${r.to}`));
+  st.history = { items: out.items || [], next: out.next || "" };
+  return `<div class="stack"><h2>Order History</h2>${rangeBar("history")}<div class="card" id="histList">${orderRows(st.history.items, true)}</div>
+    ${st.history.next ? `<button class="btn ghost" data-act="more">Show older orders</button>` : ""}</div>`;
+}
+async function viewEarnings() {
+  const r = st.range.earnings, out = await api("GET", rp(`/earnings?from=${r.from}&to=${r.to}`)), t = out.totals || {};
+  return `<div class="stack"><h2>Earnings</h2>${rangeBar("earnings")}
+    <div class="grid"><div class="card stat"><span class="muted">Orders paid</span><b>${esc(t.orders || 0)}</b></div><div class="card stat"><span class="muted">Food value</span><b>${pInr(t.foodPaise)}</b></div>
+    <div class="card stat"><span class="muted">NeighborDoor commission + GST on it</span><b>${pInr(t.deductedPaise)}</b></div><div class="card stat"><span class="muted">You get</span><b>${pInr(t.netPaise)}</b></div></div>
+    <div class="card">${(out.days || []).length ? `<div class="tablewrap"><table><thead><tr><th>Day</th><th class="right">Orders</th><th class="right">Food value</th><th class="right">You get</th></tr></thead><tbody>
+      ${out.days.map(d => `<tr><td>${esc(pDate(d.date))}</td><td class="right">${esc(d.orders)}</td><td class="right">${pInr(d.foodPaise)}</td><td class="right"><b>${pInr(d.netPaise)}</b></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No earnings on these days.</div>`}</div>
+    <p class="small muted">Your commission is ${esc((Number(st.rest.commissionBps || 0) / 100).toString())}% of the food value, plus 18% GST on the commission. Rejected and refunded orders pay nothing.</p></div>`;
+}
+async function viewMenu() {
+  st.menu = (await api("GET", rp("/menu"))).categories || [];
+  const dishes = st.menu.reduce((n, c) => n + (c.items || []).length, 0);
+  return `<div class="stack"><div class="row"><h2 class="grow">Menu</h2><button class="btn ghost" data-act="newcat">Add category</button><button class="btn" data-act="dish" ${st.menu.length ? "" : "disabled"}>Add dish</button></div>
+    <p class="muted small">Dishes: ${dishes} · Categories: ${st.menu.length}. Switch a dish off when it is finished for the day; customers stop seeing it at once.</p>
+    ${st.menu.length ? st.menu.map(c => `<div class="card"><h3>${esc(c.name)}</h3>${(c.items || []).length ? c.items.map(i => `<div class="dish">
+      ${pPhoto((i.photos || [])[0]) ? `<img class="thumb" src="${pPhoto(i.photos[0])}" alt="" loading="lazy">` : `<div class="thumb" aria-hidden="true"></div>`}
+      <div class="grow"><div class="row" style="gap:6px"><span class="veg ${i.isVeg ? "" : "non"}" title="${i.isVeg ? "Veg" : "Non-veg"}"></span><b>${esc(i.name)}</b></div><div class="small muted">${esc(i.portion)} · ${pInr(i.pricePaise)}</div></div>
+      <button class="switch" role="switch" aria-checked="${i.available ? "true" : "false"}" aria-label="${esc(i.name)} available" data-act="avail" data-id="${esc(i.id)}">${i.available ? "On" : "Off"}<i></i></button>
+      <button class="btn sm ghost" data-act="dish" data-id="${esc(i.id)}">Edit</button></div>`).join("") : `<p class="muted small">No dishes here yet.</p>`}</div>`).join("")
+      : `<div class="card empty">Start with a category, like "Starters" or "Main course". Then add your dishes.</div>`}</div>`;
+}
+function dishDialog(id) {
+  const cur = id ? st.menu.flatMap(c => (c.items || []).map(i => ({ ...i, categoryId: c.id }))).find(i => i.id === id) : null;
+  const d = cur || { name: "", description: "", portion: "", isVeg: true, photos: [], categoryId: st.menu[0] && st.menu[0].id };
+  st.dish = { id: id || "", photos: (d.photos || []).slice() };
+  openDlg(`<form id="dishForm" class="stack" novalidate><h2 id="dlgTitle">${id ? "Edit dish" : "Add dish"}</h2>
+    <label>Category<select id="dCat">${st.menu.map(c => `<option value="${esc(c.id)}" ${c.id === d.categoryId ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
+    <label>Dish name<input id="dName" maxlength="80" value="${esc(d.name)}"></label>
+    <div class="row"><label class="grow">Price (₹)<input id="dPrice" inputmode="decimal" value="${d.pricePaise ? esc(d.pricePaise / 100) : ""}"></label>
+    <label class="grow">Veg or non-veg<select id="dVeg"><option value="1" ${d.isVeg ? "selected" : ""}>Veg</option><option value="0" ${d.isVeg ? "" : "selected"}>Non-veg</option></select></label></div>
+    <label>How much is it?<input id="dPortion" maxlength="60" placeholder="250 g · serves 1" value="${esc(d.portion)}"></label>
+    <label>Description (optional)<textarea id="dDesc" maxlength="300">${esc(d.description)}</textarea></label>
+    <div class="stack"><b class="small">Photos (up to 6)</b><div class="photos" id="dPhotos"></div><input id="dFile" type="file" accept="image/*" multiple aria-label="Add photos"></div>
+    <p class="err" id="dlgErr" role="alert" hidden></p>
+    <div class="row"><button class="btn grow" id="dSave">Save dish</button>${id ? `<button type="button" class="btn danger" data-act="deldish" data-id="${esc(id)}">Remove</button>` : ""}<button type="button" class="btn ghost" data-act="close">Back</button></div></form>`);
+  drawDishPhotos();
+  $("#dFile").addEventListener("change", async ev => {
+    const e = $("#dlgErr"); e.hidden = true;
+    for (const f of [...ev.target.files]) {
+      if (st.dish.photos.length >= 6) { e.textContent = "A dish can have up to 6 photos."; e.hidden = false; break; }
+      try { st.dish.photos.push(await uploadPhoto(f)); drawDishPhotos(); } catch (x) { e.textContent = x.message; e.hidden = false; break; }
+    }
+    ev.target.value = "";
+  });
+  $("#dishForm").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const body = { categoryId: $("#dCat").value, name: $("#dName").value.trim(), pricePaise: pPaise($("#dPrice").value), isVeg: $("#dVeg").value === "1",
+      portion: $("#dPortion").value.trim(), description: $("#dDesc").value.trim(), photos: st.dish.photos }, bad = pDishError(body), e = $("#dlgErr");
+    if (bad) { e.textContent = bad; e.hidden = false; return; }
+    $("#dSave").disabled = true;
+    try { await api(id ? "PATCH" : "POST", rp("/items" + (id ? "/" + encodeURIComponent(id) : "")), body); closeDlg(); toast("Dish saved."); show("menu", true); }
+    catch (x) { e.textContent = x.message; e.hidden = false; $("#dSave").disabled = false; }
+  });
+}
+function drawDishPhotos() {
+  $("#dPhotos").innerHTML = st.dish.photos.map((p, n) => `<div><img class="thumb" src="${pPhoto(p)}" alt="Photo ${n + 1}"><button type="button" data-act="unphoto" data-n="${n}" aria-label="Remove photo ${n + 1}">×</button></div>`).join("");
+}
+async function viewProfile() {
+  const r = st.rest = (await api("GET", rp(""))).restaurant; renderTop();
+  st.list = st.list.map(x => x.id === r.id ? r : x);
+  const line = (k, v) => `<tr><th>${esc(k)}</th><td>${esc(v || "—")}</td></tr>`;
+  return `<div class="stack"><h2>Profile</h2>
+    <div class="card stack"><h3>Restaurant</h3><div class="row">${pPhoto(r.logo) ? `<img class="logo" style="width:72px;height:72px" src="${pPhoto(r.logo)}" alt="Restaurant logo">` : `<div class="logo" style="width:72px;height:72px" aria-hidden="true">${esc((r.name || "?").slice(0, 1).toUpperCase())}</div>`}
+      <div class="stack" style="gap:6px"><label>Restaurant logo<input id="logoFile" type="file" accept="image/*"></label>${r.logo ? `<button class="btn sm ghost" data-act="unlogo">Remove logo</button>` : ""}</div></div>
+      <div class="tablewrap"><table><tbody>${line("Name", r.name)}${line("Address", r.address)}${line("Kitchen phone", r.phone)}${line("FSSAI number", r.fssaiNo)}${line("GSTIN", r.gstin)}
+      ${line("Commission", (Number(r.commissionBps || 0) / 100) + "%")}${line("Smallest order", pInr(r.minOrderPaise))}${line("Cooking time", (r.prepMinutes || 0) + " minutes")}${line("Status", r.status === "live" ? "Live on NeighborDoor" : "Not live yet")}</tbody></table></div>
+      <p class="small muted">To change these details, write to us in the Help Centre. The NeighborDoor team checks every change.</p></div>
+    <div class="card stack"><h3>Your account</h3><p>${esc(st.me.nick || "")} · ${esc(st.me.phone || st.me.email || "")}</p>
+      <form id="pinForm" class="stack" novalidate style="max-width:360px"><b>Change PIN</b><label>Current PIN<input id="p0" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></label>
+      <label>New PIN<input id="p1" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></label><label>New PIN again<input id="p2" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></label>
+      <p class="err" id="pinErr" role="alert" hidden></p><button class="btn">Change PIN</button></form></div></div>`;
+}
+async function viewReels() {
+  const items = (await api("GET", rp("/reels"))).items || [];
+  return `<div class="stack"><h2>Reels Promotion</h2><p class="muted">Short videos of your dishes in the NeighborDoor app. A customer who watches one can order that dish with one tap.</p>
+    <div class="card">${items.length ? `<div class="tablewrap"><table><thead><tr><th>Dish</th><th>Caption</th><th>Live since</th></tr></thead><tbody>${items.map(v => `<tr><td><b>${esc(v.dish)}</b></td><td>${esc(v.caption)}</td><td>${esc(pTime(v.publishedAt))}</td></tr>`).join("")}</tbody></table></div>`
+      : `<div class="empty">No videos of your dishes are live yet.</div>`}</div>
+    <p class="small muted">Videos are posted from the NeighborDoor app and checked by our team before customers see them. Posting from this page is coming soon.</p></div>`;
+}
+async function viewHelp() {
+  const out = await api("GET", "/support");
+  return `<div class="stack"><h2>Help Centre</h2><p class="muted">Write to the NeighborDoor team about an order, a payment or your restaurant's details.</p>${helpCard(out)}</div>`;
+}
+function helpCard(out) {
+  const ms = out.messages || [], t = out.ticket;
+  return `<div class="card stack" id="helpCard">${ms.length ? `<div class="chat">${ms.map(m => `<div class="msg ${m.fromAgent ? "" : "me"}">${m.fromAgent && m.name ? `<b class="small">${esc(m.name)}</b><br>` : ""}${esc(m.body)}<div class="small" style="opacity:.7">${esc(pTime(m.at))}</div></div>`).join("")}</div>` : `<p class="muted">No messages yet.</p>`}
+    <form id="helpForm" class="stack" novalidate><label>Your message<textarea id="helpBody" maxlength="1000"></textarea></label><p class="err" id="helpErr" role="alert" hidden></p>
+    <div class="row"><button class="btn">Send</button>${t && t.status !== "resolved" ? `<button type="button" class="btn ghost" data-act="callme" ${t.callRequested ? "disabled" : ""}>${t.callRequested ? "We will call you" : "Ask for a phone call"}</button>` : ""}</div></form></div>`;
+}
+
+// ---------- actions ----------
+async function act(fn, done) { try { await fn(); if (done) toast(done); } catch (e) { onErr(e); } }
+document.addEventListener("click", ev => {
+  const b = ev.target.closest("[data-act]"); if (!b) return;
+  const a = b.dataset.act;
+  if (a !== "boot" && a !== "relogin" && a !== "logout") unlockSound();
+  if (a === "tab") show(b.dataset.tab);
+  else if (a === "boot") boot();
+  else if (a === "relogin") loginScreen();
+  else if (a === "close") closeDlg();
+  else if (a === "sound") { unlockSound(); beep(); }
+  else if (a === "logout") act(async () => { stopAll(); try { await api("POST", "/auth/logout"); } catch {} st.rest = null; loginScreen(); });
+  else if (a === "open") act(async () => {
+    const want = !st.rest.isOpen;
+    if (!want && (st.news.length || st.active.length) && !confirm("You still have live orders. Close anyway? You must finish them.")) return;
+    const r = await api("PUT", rp("/open"), { open: want }); st.rest.isOpen = !!r.isOpen; renderTop(); renderLive();
+  });
+  else if (a === "busy") act(async () => { const r = await api("PUT", rp("/busy"), { extraMinutes: Number(b.dataset.min) }); st.rest.busyExtraMin = r.busyExtraMin; show("home", true); }, "Saved.");
+  else if (a === "order") orderStep(b.dataset.do, b.dataset.id);
+  else if (a === "extend") orderAct(b.dataset.id, { action: "extend", minutes: Number(b.dataset.min) }, "The customer is told.");
+  else if (a === "preset") { st.range[b.dataset.key] = pRange(b.dataset.p, Date.now()); show(b.dataset.key); }
+  else if (a === "more") act(async () => {
+    const r = st.range.history, out = await api("GET", rp(`/history?from=${r.from}&to=${r.to}&after=${encodeURIComponent(st.history.next)}`));
+    st.history.items = st.history.items.concat(out.items || []); st.history.next = out.next || "";
+    $("#histList").innerHTML = orderRows(st.history.items, true); if (!st.history.next) b.remove();
+  });
+  else if (a === "newcat") {
+    openDlg(`<form id="catForm" class="stack" novalidate><h2 id="dlgTitle">Add category</h2><label>Name<input id="catName" maxlength="40" placeholder="Starters"></label><p class="err" id="dlgErr" role="alert" hidden></p>
+      <div class="row"><button class="btn grow">Add</button><button type="button" class="btn ghost" data-act="close">Back</button></div></form>`);
+    $("#catForm").addEventListener("submit", async e => { e.preventDefault();
+      try { await api("POST", rp("/categories"), { name: $("#catName").value.trim() }); closeDlg(); show("menu", true); } catch (x) { $("#dlgErr").textContent = x.message; $("#dlgErr").hidden = false; } });
+    setTimeout(() => $("#catName") && $("#catName").focus(), 30);
+  }
+  else if (a === "dish") dishDialog(b.dataset.id);
+  else if (a === "unphoto") { st.dish.photos.splice(Number(b.dataset.n), 1); drawDishPhotos(); }
+  else if (a === "deldish") { if (confirm("Remove this dish from your menu?")) act(async () => { await api("DELETE", rp("/items/" + encodeURIComponent(b.dataset.id))); closeDlg(); show("menu", true); }, "Dish removed."); }
+  else if (a === "avail") act(async () => {
+    const want = b.getAttribute("aria-checked") !== "true";
+    await api("PUT", rp("/items/" + encodeURIComponent(b.dataset.id) + "/available"), { available: want }); show("menu", true);
+  });
+  else if (a === "unlogo") act(async () => { await api("PUT", rp("/logo"), { photoId: "" }); show("profile", true); }, "Logo removed.");
+  else if (a === "callme") act(async () => { const out = await api("POST", "/support/call"); $("#helpCard").outerHTML = helpCard(out); }, "We will call you.");
+});
+document.addEventListener("change", ev => {
+  if (ev.target.id === "pick") { st.rest = st.list.find(x => x.id === ev.target.value) || st.rest; st.seen = null; st.news = []; st.active = []; alarm(false); renderTop(); renderLive(); show(st.tab); poll(); }
+  if (ev.target.id === "logoFile" && ev.target.files[0]) act(async () => { const photoId = await uploadPhoto(ev.target.files[0]); await api("PUT", rp("/logo"), { photoId }); show("profile", true); }, "Logo saved.");
+});
+document.addEventListener("submit", ev => {
+  const f = ev.target;
+  if (f.dataset.range) {
+    ev.preventDefault();
+    const from = f.elements.from.value, to = f.elements.to.value, bad = pRangeError(from, to);
+    if (bad) return toast(bad);
+    st.range[f.dataset.range] = { from, to }; show(f.dataset.range);
+  } else if (f.id === "pinForm") {
+    ev.preventDefault();
+    const e = $("#pinErr"), fail = m => { e.textContent = m; e.hidden = false; }, cur = $("#p0").value.trim(), pin = $("#p1").value.trim();
+    if (pPinError(cur) || pPinError(pin)) return fail("A PIN is 4 to 8 digits.");
+    if (pin !== $("#p2").value.trim()) return fail("The two new PINs are not the same.");
+    api("PUT", "/me/pin", { current: cur, pin }).then(() => { f.reset(); e.hidden = true; toast("PIN changed."); }, x => fail(x.message));
+  } else if (f.id === "helpForm") {
+    ev.preventDefault();
+    const body = $("#helpBody").value.trim(), e = $("#helpErr");
+    if (!body) { e.textContent = "Write your message first."; e.hidden = false; return; }
+    api("POST", "/support/messages", { body, topic: "order" }).then(out => { $("#helpCard").outerHTML = helpCard(out); toast("Message sent."); }, x => { e.textContent = x.message; e.hidden = false; });
+  }
+});
+$("#dlg").addEventListener("close", () => { if (!$("#dlg").open) $("#dlg").innerHTML = ""; });
+boot();
+</script>
+</body>
+</html>

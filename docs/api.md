@@ -417,9 +417,16 @@ Ordering (plan 2). Amounts are always the server's; there is no cash on delivery
 Order states: `pending_payment → placed → accepted → ready → picked_up → arrived`; final: `delivered`, `expired` (not paid in `payMinutes`), `rejected`, `missed` (no answer in `acceptMinutes`), `cancelled`, `not_found`, `refused`. Delivery task states: `searching → assigned → at_restaurant → picked_up → at_door`; final: `delivered`, `not_found`, `refused`, `cancelled`.
 
 The restaurant's own team (works while `food` is off; 404 for anyone not on the team):
+The team uses these from the partner website `/partner` (`web/partner.html`). Panel reads are limited to 60 burst / 120 per minute for each person.
 
 | Method | Path | Body / response |
 |---|---|---|
+| GET | `/food/partner/restaurants` | `{items}`: the restaurants the caller is on the team of (at most 20), each as below. An empty list for anyone else |
+| GET | `/food/partner/restaurants/{id}` | `{restaurant: {id, name, kind, status, address, lat, lng, fssaiNo, gstin, commissionBps, minOrderPaise, prepMinutes, isOpen, rating, ratingCount, phone, busyExtraMin, busyUntil, logo, role}}`. `logo` is an upload id or `""` |
+| PUT | `/food/partner/restaurants/{id}/logo` | `{photoId}` → `{logo}`. The photo must be the caller's own upload (400 otherwise); it becomes public like a dish photo. `""` removes the logo. 403 `paused` for a paused account |
+| GET | `/food/partner/restaurants/{id}/earnings?from=&to=` | Days are `YYYY-MM-DD` in India, both default to today, at most 92 days (400). `{from, to, totals: {orders, foodPaise, netPaise, deductedPaise}, days: [{date, orders, foodPaise, netPaise}]}`, newest day first. Read from the ledger by the day the order ended: `netPaise` is what the restaurant gets, `deductedPaise` is commission plus GST on it. Orders that paid the restaurant nothing are not counted |
+| GET | `/food/partner/restaurants/{id}/history?from=&to=&after=` | Finished orders placed on those days, newest first, 30 a page: `{items, next}`. Each item is the order as in the list below plus `youGetPaise` and `closedAt`. `next` is the cursor for `after` (`""` on the last page) |
+| GET | `/food/partner/restaurants/{id}/reels` | `{items: [{id, caption, dish, publishedAt}]}`: the live videos that show this restaurant's dishes (at most 50) |
 | GET | `/food/partner/restaurants/{id}/menu` | `{restaurant, categories}` with `gstBps` and `commissionBps` on each dish, empty categories included |
 | POST | `/food/partner/restaurants/{id}/categories` | `{name}`; at most 40 (409 `too_many`) |
 | POST | `/food/partner/restaurants/{id}/items` | `{categoryId, name, pricePaise, isVeg, portion, description?, photos?, tags?}`. `portion` is required ("250 g · serves 1"); price ₹1–₹50,000; up to 6 photos (the caller's own uploads) and 12 tags; at most 500 dishes |

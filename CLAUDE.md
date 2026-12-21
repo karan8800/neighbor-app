@@ -54,6 +54,7 @@ server/            Go 1.24 API + realtime + serves the website (module github.co
   internal/config  every environment variable (config.go is the list)
 web/index.html     the whole website: one HTML file with CSS + vanilla JS (~4,800 lines)
 web/*.html         privacy, terms, refund, shipping, contact (served at /privacy etc.)
+web/partner.html   the restaurant's own website, served at /partner (ops.html = staff food desk at /ops, crm.html = /crm)
 mobile/            Flutter Android app (same features, calls the same /v1 API). Read mobile/AGENTS.md
 .github/workflows/checks.yml    PR/push/manual Quality gate: Go, web/tools, Android and browser
 .github/workflows/android.yml   reusable strict Flutter checks + TEST ONLY APK; manual production candidate
@@ -109,7 +110,7 @@ To install PostGIS on a fresh Ubuntu VM: `sudo apt-get install -y postgresql pos
    transaction with row locks where money or a deal's state is involved. Client checks only make screens
    friendlier.
 5. **Migrations only go forward.** Add `server/internal/db/migrations/00NN_<name>.sql` (next number; the
-   latest is `0037_deals.sql`). Never edit an old migration because production has already run it. Use
+   latest is `0038_partner_panel.sql`). Never edit an old migration because production has already run it. Use
    `IF NOT EXISTS` and avoid long table locks.
 6. **Tests must pass** (`make test-server`, with a real disposable PostGIS database; skipped tests fail). Add a test for every new endpoint or rule. Integration tests live
    in `server/internal/app/*_test.go` and use the helpers in `app_test.go`: `setup(t)` (a test server plus

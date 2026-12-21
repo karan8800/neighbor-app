@@ -244,7 +244,13 @@ func (a *App) Routes() http.Handler {
 				// Food (food_*.go). A restaurant's team sets up its menu before launch, so the partner side is not
 				// behind the `food` switch; everything a customer can reach is.
 				r.Route("/food", func(r chi.Router) {
+					r.Get("/partner/restaurants", h(a.partnerRestaurants))
 					r.Route("/partner/restaurants/{id}", func(r chi.Router) {
+						r.Get("/", h(a.partnerRestaurantDetail))
+						r.Put("/logo", h(a.partnerSetLogo))
+						r.Get("/earnings", h(a.partnerEarnings))
+						r.Get("/history", h(a.partnerHistory))
+						r.Get("/reels", h(a.partnerReels))
 						r.Get("/menu", h(a.partnerMenu))
 						r.Post("/categories", h(a.partnerCreateCategory))
 						r.Post("/items", h(a.partnerCreateItem))
@@ -666,6 +672,11 @@ func (a *App) static() http.Handler {
 			w.Header().Set("Content-Security-Policy", opsPagePolicy)
 			http.ServeFile(w, r, filepath.Join(root, "ops.html"))
 			return
+		case "/partner": // the restaurant's own page. One self-contained file; its only pictures are this server's uploads.
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Content-Security-Policy", partnerPagePolicy)
+			http.ServeFile(w, r, filepath.Join(root, "partner.html"))
+			return
 		case "/privacy", "/terms", "/refund", "/shipping", "/contact":
 			w.Header().Set("Cache-Control", "public, max-age=3600")
 			http.ServeFile(w, r, filepath.Join(root, r.URL.Path[1:]+".html"))
@@ -681,6 +692,11 @@ func (a *App) static() http.Handler {
 		fs.ServeHTTP(w, r)
 	})
 }
+
+// partnerPagePolicy is the Content-Security-Policy of /partner: like /ops, plus pictures from this server
+// (dish photos, the logo) and pictures the browser itself holds while it makes an upload smaller.
+const partnerPagePolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; " +
+	"img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 // opsPagePolicy is the Content-Security-Policy of /ops: inline script and style of the page itself, requests to this
 // server only, no images, frames, fonts or forms going anywhere else.
