@@ -252,3 +252,37 @@ func TestRemoveLines(t *testing.T) {
 		t.Fatalf("split sums to %d, want %d", got, smaller.ToPay)
 	}
 }
+
+// A resold bag (a cancelled order's food bought as a deal): the restaurant was paid by the first order, so it
+// gets nothing here, no commission is charged, and the books still balance for every ending.
+func TestCloseResale(t *testing.T) {
+	s := Defaults()
+	lines := []Line{{10100, 1, 500, 0}} // the ₹144 dish at ₹101
+	b, err := Quote(lines, 1300, 0, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const gw = 300
+	got := Close(b, lines, Closing{Ending: EndDelivered, RiderAssigned: true, GatewayPaise: gw, Resale: true}, s)
+	want := Split{Rider: 3000, Tax: 505 + 198, Gateway: gw}
+	want.Platform = b.ToPay - want.Rider - want.Tax - gw
+	if got != want {
+		t.Fatalf("delivered:\n got %+v\nwant %+v", got, want)
+	}
+	if want.Platform != 10100+1100-gw {
+		t.Fatalf("platform keeps the food money and its fee less the gateway fee, got %d", want.Platform)
+	}
+	withCommission := []Line{{10100, 2, 500, 1700}}
+	b2, _ := Quote(withCommission, 4200, 1500, s)
+	for e := EndDelivered; e <= EndFailedRider+1; e++ {
+		for _, assigned := range []bool{false, true} {
+			sp := Close(b2, withCommission, Closing{Ending: e, RiderAssigned: assigned, FromReel: true, GatewayPaise: gw, Resale: true}, s)
+			if sp.Restaurant != 0 || sp.Commission != 0 || sp.CommissionGST != 0 || sp.Creator != 0 {
+				t.Fatalf("ending %d pays the restaurant again: %+v", e, sp)
+			}
+			if sum := sp.Rider + sp.Tax + sp.Gateway + sp.Platform + sp.Refund; sum != b2.ToPay || sp.Tax < 0 {
+				t.Fatalf("ending %d: parts %d != paid %d (%+v)", e, sum, b2.ToPay, sp)
+			}
+		}
+	}
+}

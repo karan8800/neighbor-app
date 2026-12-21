@@ -393,10 +393,11 @@ func (a *App) foodCancelOrder(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ending := settleRefundAll
+	cooked := false // the kitchen has the food, so it can go to another customer as a deal
 	switch o.Status {
 	case "pending_payment", "placed":
 	case "accepted", "ready":
-		ending = settleCustomerCancel
+		ending, cooked = settleCustomerCancel, true
 		// Still no rider long after the kitchen accepted: that is not the customer's doing, so nothing is kept.
 		if t, err := loadDeliveryTask(ctx, tx, true, o.ID); err != nil {
 			return err
@@ -408,6 +409,12 @@ func (a *App) foodCancelOrder(w http.ResponseWriter, r *http.Request) error {
 	default:
 		return conflict("wrong_step", "This order can't be cancelled now.")
 	}
+	offered := false
+	if cooked {
+		if offered, err = a.offerCancelledFoodTx(ctx, tx, o); err != nil {
+			return err
+		}
+	}
 	if err := a.closeFoodOrderTx(ctx, tx, o, "cancelled", "customer", clean(in.Reason, 200), ending, &me.ID); err != nil {
 		return err
 	}
@@ -416,7 +423,11 @@ func (a *App) foodCancelOrder(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		if err := a.enqueuePushTx(ctx, tx, staff, foodNote(o, "Order cancelled", o.ref()+" was cancelled by the customer.")); err != nil {
+		body := o.ref() + " was cancelled by the customer."
+		if offered {
+			body += " Please still pack it: it may go to another customer."
+		}
+		if err := a.enqueuePushTx(ctx, tx, staff, foodNote(o, "Order cancelled", body)); err != nil {
 			return err
 		}
 	}

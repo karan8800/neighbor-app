@@ -490,6 +490,22 @@ Staff (admin panel unlocked; every change needs a `reason` and is audited). Only
 The app never decides that a payment worked: after the browser it asks `GET /v1/food/orders/{id}` until the
 status leaves `pending_payment`.
 
+### Deals (food at a lower price)
+
+Rules and reasons: `docs/designs/food-deals.md`. All three are behind the `food` switch and need a login.
+
+| Call | What it does |
+|---|---|
+| `GET /v1/food/deals?lat=&lng=` | `{deals: [{id, restaurant: {id, name}, items: [{name, portion, isVeg, qty}], menuPaise, pricePaise, photo, distanceM}]}`. The server picks which deals this customer is offered; an empty list is normal. `menuPaise` is the real menu price, `pricePaise` the price right now. Nothing about time, the discount or why the food is a deal is ever sent. |
+| `POST /v1/food/deals/{id}/quote` `{addressId, tipPaise}` | `{deal, bill, lines, distanceM}`: the normal bill with the food at the deal price, for one of the customer's own addresses. |
+| `POST /v1/food/deals/{id}/order` `{addressId, tipPaise, note, idempotencyKey}` | Buys the deal: `{order, checkout}` exactly like `POST /v1/food/orders`. The price is fixed in the order; the time to pay is `deal_settings.pay_minutes` (5). One deal has one buyer; an unpaid order that expires frees it. |
+
+Errors: `409 deal_gone` for a deal this customer may not have, whatever the reason (sold, too far, past its time,
+not offered to them); `404 address_gone`; `409 not_served`, `409 too_far`, `503 orders_paused`, `503 pay_off` as for
+any order. A deal's order is a normal food order afterwards (pay, track, cancel, refunds). For the kitchen
+(`GET …/partner/restaurants/{id}/orders`): a cancelled order whose food is being offered has `keepPacked: true`,
+and the order that bought it has `bagOf: "ND-100001"` (hand over that packed bag).
+
 ### Reels (short food videos)
 
 The video is not on this server. It lives in a private S3-compatible bucket (Cloudflare R2); the phone uploads and

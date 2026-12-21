@@ -109,7 +109,7 @@ To install PostGIS on a fresh Ubuntu VM: `sudo apt-get install -y postgresql pos
    transaction with row locks where money or a deal's state is involved. Client checks only make screens
    friendlier.
 5. **Migrations only go forward.** Add `server/internal/db/migrations/00NN_<name>.sql` (next number; the
-   latest is `0036_reels.sql`). Never edit an old migration because production has already run it. Use
+   latest is `0037_deals.sql`). Never edit an old migration because production has already run it. Use
    `IF NOT EXISTS` and avoid long table locks.
 6. **Tests must pass** (`make test-server`, with a real disposable PostGIS database; skipped tests fail). Add a test for every new endpoint or rule. Integration tests live
    in `server/internal/app/*_test.go` and use the helpers in `app_test.go`: `setup(t)` (a test server plus

@@ -224,7 +224,13 @@ func (a *App) finishFoodPayment(ctx context.Context, rzpOrderID, paymentID strin
 		if err != nil {
 			return err
 		}
-		if err := a.enqueuePushTx(ctx, tx, staff, foodNote(o, "New order "+o.ref(), "Open NeighborDoor to accept it.")); err != nil {
+		body := "Open NeighborDoor to accept it."
+		if _, bag, err := orderDeal(ctx, tx, o.ID); err != nil {
+			return err
+		} else if bag != "" {
+			body = "It is the packed bag of " + bag + ". Open NeighborDoor to accept it."
+		}
+		if err := a.enqueuePushTx(ctx, tx, staff, foodNote(o, "New order "+o.ref(), body)); err != nil {
 			return err
 		}
 		return tx.Commit()
@@ -253,9 +259,12 @@ func foodOrderMakeable(ctx context.Context, tx *sql.Tx, o *foodOrderRow) (bool, 
 	err := tx.QueryRowContext(ctx, `SELECT r.status = 'live' AND r.is_open AND r.archived_at IS NULL
 			AND NOT (SELECT orders_paused FROM food_settings WHERE id = 1)
 			AND COALESCE((SELECT enabled FROM services WHERE key = 'food'), false)
-			AND NOT EXISTS (SELECT 1 FROM food_order_items x JOIN menu_items i ON i.id = x.item_id
-				WHERE x.order_id = $2 AND (NOT i.available OR i.archived_at IS NOT NULL))
-		FROM restaurants r WHERE r.id = $1`, o.RestaurantID, o.ID).Scan(&okNow)
+			AND CASE WHEN o.deal_id IS NULL
+				THEN NOT EXISTS (SELECT 1 FROM food_order_items x JOIN menu_items i ON i.id = x.item_id
+					WHERE x.order_id = o.id AND (NOT i.available OR i.archived_at IS NOT NULL))
+				-- a deal's food is already cooked: the menu does not matter, only that the deal still runs
+				ELSE EXISTS (SELECT 1 FROM deals d WHERE d.id = o.deal_id AND d.ended_at IS NULL AND d.fresh_until > now()) END
+		FROM restaurants r JOIN food_orders o ON o.restaurant_id = r.id WHERE r.id = $1 AND o.id = $2`, o.RestaurantID, o.ID).Scan(&okNow)
 	return okNow, err
 }
 
@@ -302,6 +311,11 @@ func (a *App) settleFoodOrderTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow
 	}
 	lines, _ := splitLines(items) // a dish taken off the bill was refunded then and is nobody's money now
 	closing := pricing.Closing{Ending: ending, GatewayPaise: p.GatewayPaise}
+	if kind, _, err := orderDeal(ctx, tx, o.ID); err != nil {
+		return err
+	} else if kind == "cancelled" {
+		closing.Resale = true // the first order paid the restaurant for this food
+	}
 	var rider any
 	t, err := loadDeliveryTask(ctx, tx, false, o.ID)
 	if err != nil {

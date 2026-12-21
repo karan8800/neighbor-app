@@ -118,6 +118,26 @@ class _FakeFood extends FoodApi {
     return quoted!;
   }
 
+  List<FoodDeal> dealList = const [];
+  @override
+  Future<List<FoodDeal>> deals(double lat, double lng) async {
+    calls.add('deals');
+    return dealList;
+  }
+
+  @override
+  Future<FoodDealQuote> dealQuote(String id, {required String addressId, int tipPaise = 0}) async {
+    calls.add('dealQuote $id $addressId tip $tipPaise');
+    if (fail != null) throw fail!;
+    return FoodDealQuote(deal: dealList.firstWhere((d) => d.id == id), bill: quoted!.bill);
+  }
+
+  @override
+  Future<FoodPlaced> buyDeal(String id, {required String addressId, required String idempotencyKey, int tipPaise = 0}) async {
+    placedWith.add({'deal': id, 'addressId': addressId, 'key': idempotencyKey, 'tip': tipPaise});
+    return placed!;
+  }
+
   @override
   Future<FoodPlaced> place({
     required String restaurantId,
@@ -535,6 +555,89 @@ void main() {
       await finish(tester, session);
     });
 
+    testWidgets('deals: menu price and price now, no timer, then the server bill and the payment page', (tester) async {
+      await phone(tester);
+      const deal = FoodDeal(
+        id: 'd_deal1',
+        restaurantId: 'r_one',
+        restaurantName: 'Sharma Family Kitchen And Sweets Of Sector Sixty Two',
+        items: [
+          FoodDealItem(name: 'Extra Special Paneer Butter Masala With Butter Naan Combo', portion: '300 g · serves 1', isVeg: true),
+          FoodDealItem(name: 'Jeera Rice', portion: 'serves 1', isVeg: true, qty: 2),
+        ],
+        menuPaise: 18900,
+        pricePaise: 13200,
+        distanceM: 1340,
+      );
+      for (final b in Brightness.values) {
+        final api = _FakeFood()..dealList = [deal];
+        final session = FoodSession(api: api)..useAddress(const FoodAddress(id: 'a_1', label: 'home', flat: 'B-12', area: 'Sector 62', lat: 28.62, lng: 77.36));
+        api.quoted = FoodQuote(bill: FoodBill.parse(_orderJson()['bill']));
+        final pending = _order(status: 'pending_payment', more: {'payBy': DateTime.now().toUtc().add(const Duration(minutes: 5)).toIso8601String()});
+        api.placed = FoodPlaced(pending, FoodCheckout.parse({'payUrl': '/pay/food/o_1?k=u.1.abc', 'amountPaise': 34538}));
+        api.next = pending;
+        final opened = <Uri>[];
+
+        await tester.pumpWidget(_app(Scaffold(key: UniqueKey(), body: FoodDealsScreen(onExplore: _noop, api: api, session: session)), b));
+        await tester.pump();
+        expect(find.text('₹132'), findsOneWidget);
+        expect(find.text('₹189'), findsOneWidget, reason: 'the real menu price, struck through');
+        expect(find.textContaining('+ 1 more'), findsOneWidget);
+        for (final hint in ['min', 'left', 'ends', 'off', 'cancel']) {
+          expect(find.textContaining(RegExp('\\b$hint\\b', caseSensitive: false)), findsNothing, reason: 'a deal never shows "$hint"');
+        }
+        expect(tester.takeException(), isNull);
+
+        // open the deal with the payment page stubbed
+        unawaited(
+          tester.state<NavigatorState>(find.byType(Navigator)).push(
+            MaterialPageRoute<void>(
+              builder: (_) => FoodDealScreen(
+                deal: deal,
+                api: api,
+                session: session,
+                openPage: (_, uri) async {
+                  opened.add(uri);
+                  return true;
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(api.calls, contains('dealQuote d_deal1 a_1 tip 0'));
+        expect(find.text('Proceed to pay ₹345.38'), findsOneWidget, reason: 'the server total');
+        expect(find.textContaining('already cooked and packed'), findsOneWidget);
+        expect(find.text('× 2'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Proceed to pay ₹345.38'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(api.placedWith.single['deal'], 'd_deal1');
+        expect(api.placedWith.single['addressId'], 'a_1');
+        expect((api.placedWith.single['key']! as String).length, 32);
+        expect(opened.single.path, '/pay/food/o_1');
+        await finish(tester, session);
+      }
+    });
+
+    testWidgets('deals: a deal that has gone says so and offers the way back', (tester) async {
+      await phone(tester);
+      const deal = FoodDeal(id: 'd_deal1', restaurantId: 'r_one', restaurantName: 'Sharma Kitchen', items: [FoodDealItem(name: 'Dal Makhani')], menuPaise: 18900, pricePaise: 13200);
+      final api = _FakeFood()
+        ..dealList = [deal]
+        ..fail = ApiException('deal_gone', 'This deal has just gone. Deals come and go quickly.', 409);
+      final session = FoodSession(api: api)..useAddress(const FoodAddress(id: 'a_1', label: 'home', flat: 'B-12', area: 'Sector 62', lat: 28.62, lng: 77.36));
+      await tester.pumpWidget(_app(FoodDealScreen(deal: deal, api: api, session: session)));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Back to deals'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('This deal has just gone. Deals come and go quickly.'), findsOneWidget);
+      expect(find.text('Back to deals'), findsOneWidget);
+      expect(tester.widget<CtaButton>(find.byType(CtaButton)).onPressed, isNull);
+      await finish(tester, session);
+    });
+
     testWidgets('home, gallery, restaurant and dish fit a small phone in both themes', (tester) async {
       await phone(tester);
       final api = _FakeFood();
@@ -572,11 +675,11 @@ void main() {
       await phone(tester);
       for (final b in Brightness.values) {
         final session = FoodSession(api: _FakeFood());
-        await tester.pumpWidget(_app(FoodShell(key: UniqueKey(), cart: FoodCart(), session: session, pages: const [Text('home page'), FoodReelsScreen(onExplore: _noop), FoodDealsScreen(onExplore: _noop), Text('waiting page')]), b));
+        await tester.pumpWidget(_app(FoodShell(key: UniqueKey(), cart: FoodCart(), session: session, pages: [const Text('home page'), const FoodReelsScreen(onExplore: _noop), FoodDealsScreen(onExplore: _noop, api: _FakeFood(), session: session), const Text('waiting page')]), b));
         await tester.pump();
         await tester.tap(find.text('Deals'));
         await tester.pump();
-        expect(find.text('Deals are coming soon'), findsOneWidget);
+        expect(find.text('No deals near you right now'), findsOneWidget);
         openFoodProfile(tester.element(find.byType(FoodTabBar)));
         await tester.pumpAndSettle();
         expect(find.byType(FoodTabBar), findsNothing, reason: 'Profile is a page over the tabs');

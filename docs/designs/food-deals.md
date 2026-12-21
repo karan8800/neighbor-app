@@ -1,6 +1,8 @@
 # Design: Deals (food at a lower price)
 
-Status: **draft for the Owner's yes** (21 December 2026). Nothing here is built except the empty Deals tab.
+Status: **cancelled-food deals are built** (server and Android 1.18.0, 22 December 2026). Closing-time offers and
+the staff page are not built yet. One point still waits for the Owner's word: who keeps the buyer's food money
+(section 4, Money).
 Parent design: [`food-delivery-v1.md`](food-delivery-v1.md). Where the two differ on deals, this file wins.
 
 ## 1. Intent
@@ -66,15 +68,28 @@ restaurant plus the ride). A bag is shown only if it will still be good on arriv
 and never with less than 20 minutes of keeping time left. So it leaves the list by itself: first for people
 far away, then for everyone. It also leaves when someone buys it. If the buyer's payment fails it comes back.
 
-**Who can see it.**
+**Who can see it.** The Owner's rule (22 December 2026): the person who cancels must not be able to guess where
+the food will be offered, and telling friends "I will cancel, one of you will get it" must not work.
 
-- Never the customer who cancelled, and never any account that has ordered to an address within **1 km** of
-  the cancelled order's address in the last 90 days.
-- Never a customer whose delivery address for this purchase is within 1 km of it (checked again at buying).
-- Of the customers who remain and whom the restaurant can deliver to, each one sees a given bag only by
-  chance (start: 1 in 2, decided by the server from the bag and the account, so refreshing does not change
-  it). A friend outside 1 km therefore cannot count on finding it.
+- Never the customer who cancelled.
+- Never within **1 km** of the cancelled order's address. That counts the customer's delivery point, every
+  address they ever saved and every place they ever ordered to, so adding a far address does not help.
+- Never a customer who once bought a bag of the same canceller.
+- At most 3 cancelled bags a week per customer.
+- Of the customers who remain and whom the restaurant can deliver to, chance decides twice: the deal is offered
+  only in a random half of the small areas (cells of about 550 m), and there only to a random third of the
+  customers. Both are decided by the deal's secret number, so refreshing or asking again never changes the
+  answer and nobody can work out where a bag will show.
+- Every "no" looks the same in the app: the deal is simply not there, or "This deal has just gone".
 - The list never says why the food is a deal or where the first order was going.
+- Why cheating does not pay anyway: a customer who cancels after Accept gets only the delivery fee back. They
+  pay the full food price and a friend pays again for the same food, so the pair always pays more than one
+  normal order.
+
+**Cancelling (unchanged, same idea as the big delivery apps).** Free and with a full refund until the restaurant
+accepts. After Accept the food is being cooked: only the delivery fee comes back. The one genuine case with a
+full refund after Accept is when no rider was found for a long time. A restaurant or staff cancel is always a
+full refund.
 
 **Money.**
 
