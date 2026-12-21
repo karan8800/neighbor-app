@@ -2,4 +2,6 @@
 <resources>
     <!-- colour of the small NeighborDoor icon on notifications -->
     <color name="neighbor_notification">#1F8A5B</color>
+    <!-- brand mint: the screen Android shows while the app starts (same as kBrandMint in lib/ui/brand.dart) -->
+    <color name="neighbor_launch">#2AFAC0</color>
 </resources>

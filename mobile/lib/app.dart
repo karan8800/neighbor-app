@@ -9,6 +9,7 @@ import 'features/captain/captain_screen.dart';
 import 'features/updates/app_update_host.dart';
 import 'food/shell.dart';
 import 'food/theme.dart';
+import 'ui/brand.dart';
 import 'ui/nav.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
@@ -83,7 +84,7 @@ class _RootState extends State<_Root> {
     _last = s.phase;
     switch (s.phase) {
       case AppPhase.starting:
-        return const _Splash();
+        return const BrandSplash();
       case AppPhase.loggedOut:
         return const LoginScreen();
       case AppPhase.live:
@@ -92,38 +93,6 @@ class _RootState extends State<_Root> {
         }
         return const AppSides();
     }
-  }
-}
-
-class _Splash extends StatelessWidget {
-  const _Splash();
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return Scaffold(
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.radio_button_checked_rounded, color: c.accent, size: 56),
-            const SizedBox(height: 12),
-            Text(
-              'NeighborDoor',
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w900,
-                letterSpacing: -1,
-              ),
-            ),
-            const SizedBox(height: 24),
-            const SizedBox(
-              width: 28,
-              height: 28,
-              child: CircularProgressIndicator(strokeWidth: 3),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }
 

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The window while the app starts: brand mint in light and dark mode. Flutter then draws the same colour. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/neighbor_launch" />
+</layer-list>
