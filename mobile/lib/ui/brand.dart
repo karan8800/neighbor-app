@@ -56,3 +56,74 @@ class BrandSplash extends StatelessWidget {
     );
   }
 }
+
+/// The name as on the login page: "NeighborDoor" with a small "Technologies" under its end.
+class BrandWordmark extends StatelessWidget {
+  const BrandWordmark({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = Theme.of(context).colorScheme.onSurface;
+    return Semantics(
+      label: 'NeighborDoor Technologies',
+      excludeSemantics: true,
+      child: IntrinsicWidth(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'NeighborDoor',
+                style: TextStyle(
+                  fontFamily: 'DMSans',
+                  fontSize: 36,
+                  height: 1.05,
+                  fontWeight: FontWeight.w900,
+                  fontVariations: const [FontVariation('wght', 900)],
+                  letterSpacing: -1.2,
+                  color: ink,
+                ),
+              ),
+            ),
+            Text('Technologies', style: TextStyle(fontFamily: 'DMSans', fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: .4, color: ink.withValues(alpha: .7))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What NeighborDoor does, in five pictures: food, on its way, handed over, at your door, happy.
+class BrandStory extends StatelessWidget {
+  const BrandStory({super.key});
+
+  static const _steps = [
+    (Icons.lunch_dining_rounded, 'Food'),
+    (Icons.delivery_dining_rounded, 'On the way'),
+    (Icons.shopping_bag_rounded, 'Packed'),
+    (Icons.door_front_door_rounded, 'At your door'),
+    (Icons.sentiment_very_satisfied_rounded, 'Enjoy'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Food, delivered to your door',
+      excludeSemantics: true,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          for (final (icon, _) in _steps)
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(color: kBrandMint, borderRadius: BorderRadius.circular(14)),
+              child: Icon(icon, color: kBrandInk, size: 26),
+            ),
+        ],
+      ),
+    );
+  }
+}

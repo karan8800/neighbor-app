@@ -9,10 +9,13 @@ import '../../core/api.dart';
 import '../../core/config.dart';
 import '../../core/json.dart';
 import '../../core/store.dart';
+import '../../ui/brand.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 
 /// Step 1: Google or a code sent to the phone. Step 2: the account PIN.
+/// The page follows the Owner's sketch: the name, Google, the login fields, what NeighborDoor does in five
+/// pictures, and "create new account" at the bottom.
 /// One account is logged in on one device at a time.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -23,6 +26,7 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _phone = TextEditingController();
   final _code = TextEditingController();
+  final _phoneFocus = FocusNode();
   String _step = 'phone'; // phone | code
   String _sentTo = '', _hint = '';
   String? _googleClientId;
@@ -42,6 +46,7 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() {
     _phone.dispose();
     _code.dispose();
+    _phoneFocus.dispose();
     super.dispose();
   }
 
@@ -156,106 +161,186 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  /// "Create new account": Google when it is set up, else the phone number field on this page.
+  Future<void> _create() async {
+    if (_googleClientId != null) return _google();
+    _phoneFocus.requestFocus();
+    showToast(context, _phoneSignup ? 'Enter your mobile number and we will send you a code.' : 'New accounts are created with Google. Please try again in a moment.');
+  }
+
   Widget _form(BuildContext context, AppStore s) {
     final c = context.c;
     final reason = s.logoutReason;
+    final small = TextStyle(color: c.muted, fontSize: 13);
     return Scaffold(
       body: SafeArea(
-        child: ListView(padding: const EdgeInsets.fromLTRB(24, 32, 24, 24), children: [
-          Row(children: [
-            Icon(Icons.radio_button_checked_rounded, color: c.accent, size: 34),
-            const SizedBox(width: 8),
-            Text('NeighborDoor', style: context.tt.headlineMedium?.copyWith(fontWeight: FontWeight.w900, letterSpacing: -1)),
-          ]),
-          gap24,
-          Text('Welcome to NeighborDoor', style: context.tt.headlineLarge?.copyWith(fontWeight: FontWeight.w900)),
-          gap8,
-          Text('Rides, home food, rentals and secondhand finds from people within ${AppConfig.radiusKm.round()} km.', style: TextStyle(color: c.muted, fontSize: 16)),
-          gap24,
-          if (reason != null) ...[Banner2(icon: Icons.lock_outline_rounded, child: Text(reason, style: const TextStyle(fontWeight: FontWeight.w700))), gap16],
-          if (_step == 'phone') ...[
-            if (_googleClientId != null) ...[
-              _GoogleButton(onPressed: _google),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 18),
-                child: Row(children: [
-                  const Expanded(child: Divider()),
-                  Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('or use your phone number', style: TextStyle(color: c.muted))),
-                  const Expanded(child: Divider()),
+        child: LayoutBuilder(
+          builder: (context, box) => SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+            child: ConstrainedBox(
+              // the page fills the screen, so "create new account" sits at the bottom; on a small phone it scrolls
+              constraints: BoxConstraints(minHeight: box.maxHeight - 40, maxWidth: 480),
+              child: IntrinsicHeight(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  const SizedBox(height: 16),
+                  const Center(child: BrandWordmark()),
+                  const SizedBox(height: 36),
+                  if (reason != null) ...[Banner2(icon: Icons.lock_outline_rounded, child: Text(reason, style: const TextStyle(fontWeight: FontWeight.w700))), gap16],
+                  if (_step == 'phone') ...[
+                    if (_googleClientId != null) ...[
+                      GoogleButton(onPressed: _google),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Row(children: [
+                          const Expanded(child: Divider()),
+                          Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('or use your phone number', style: TextStyle(color: c.muted))),
+                          const Expanded(child: Divider()),
+                        ]),
+                      ),
+                    ] else if (!_configLoaded)
+                      const Padding(padding: EdgeInsets.only(bottom: 16), child: LinearProgressIndicator(minHeight: 2)),
+                    TextField(
+                      controller: _phone,
+                      focusNode: _phoneFocus,
+                      keyboardType: TextInputType.phone,
+                      autofillHints: const [AutofillHints.telephoneNumber],
+                      maxLength: 14,
+                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ]'))],
+                      decoration: const InputDecoration(labelText: 'Mobile number', hintText: '98765 43210', prefixText: '+91  ', counterText: ''),
+                      onSubmitted: (_) => _sendCode(),
+                    ),
+                    if (!_phoneSignup)
+                      Padding(padding: const EdgeInsets.only(top: 4), child: Text('Phone login is for existing accounts.', style: small)),
+                    gap16,
+                    AsyncButton(label: 'Login', color: kBrandMint, onPressed: _sendCode),
+                  ] else ...[
+                    Text(_hint, style: TextStyle(color: c.muted)),
+                    gap12,
+                    TextField(
+                      controller: _code,
+                      autofocus: true,
+                      keyboardType: TextInputType.number,
+                      autofillHints: const [AutofillHints.oneTimeCode],
+                      maxLength: 6,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 26, letterSpacing: 10, fontWeight: FontWeight.w700),
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(labelText: '6-digit code', counterText: ''),
+                      onChanged: (v) {
+                        if (v.length == 6) unawaited(_verify());
+                      },
+                    ),
+                    if (_verifying) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator(minHeight: 2)),
+                    gap16,
+                    AsyncButton(label: 'Continue', color: kBrandMint, onPressed: _verifying ? null : _verify),
+                    gap8,
+                    TextButton(onPressed: () => setState(() => _step = 'phone'), child: const Text('Change number')),
+                  ],
+                  const SizedBox(height: 32),
+                  const BrandStory(),
+                  const Spacer(),
+                  const SizedBox(height: 24),
+                  if (_step == 'phone') ...[
+                    Text("I don't have an account", textAlign: TextAlign.center, style: context.tt.titleMedium),
+                    Center(child: TextButton(onPressed: _create, child: const Text('Create new account'))),
+                  ],
+                  Text('Logging in here logs your account out of any other device.', textAlign: TextAlign.center, style: small),
+                  gap8,
+                  Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    Text('By continuing you agree to our ', style: small),
+                    InkWell(onTap: () => openLink(context, AppConfig.web('/terms')), child: Text('Terms', style: TextStyle(color: c.accent, fontWeight: FontWeight.w700, fontSize: 13))),
+                    Text(' and ', style: small),
+                    InkWell(onTap: () => openLink(context, AppConfig.web('/privacy')), child: Text('Privacy Policy', style: TextStyle(color: c.accent, fontWeight: FontWeight.w700, fontSize: 13))),
+                  ]),
                 ]),
               ),
-            ] else if (!_configLoaded)
-              const Padding(padding: EdgeInsets.only(bottom: 16), child: LinearProgressIndicator(minHeight: 2)),
-            TextField(
-              controller: _phone,
-              keyboardType: TextInputType.phone,
-              autofillHints: const [AutofillHints.telephoneNumber],
-              maxLength: 14,
-              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ]'))],
-              decoration: const InputDecoration(labelText: 'Mobile number', hintText: '98765 43210', prefixText: '+91  ', counterText: ''),
-              onSubmitted: (_) => _sendCode(),
             ),
-            if (!_phoneSignup)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  'Phone login is for existing accounts. New here? Sign up with Google above.',
-                  style: TextStyle(color: c.muted, fontSize: 13),
-                ),
-              ),
-            gap16,
-            AsyncButton(label: 'Send code', onPressed: _sendCode),
-          ] else ...[
-            Text(_hint, style: TextStyle(color: c.muted)),
-            gap12,
-            TextField(
-              controller: _code,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              autofillHints: const [AutofillHints.oneTimeCode],
-              maxLength: 6,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 26, letterSpacing: 10, fontWeight: FontWeight.w700),
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(labelText: '6-digit code', counterText: ''),
-              onChanged: (v) {
-                if (v.length == 6) unawaited(_verify());
-              },
-            ),
-            if (_verifying) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator(minHeight: 2)),
-            gap16,
-            AsyncButton(label: 'Continue', onPressed: _verifying ? null : _verify),
-            gap8,
-            TextButton(onPressed: () => setState(() => _step = 'phone'), child: const Text('Change number')),
-          ],
-          gap24,
-          Text('Logging in here logs your account out of any other device.', textAlign: TextAlign.center, style: TextStyle(color: c.muted, fontSize: 13)),
-          gap8,
-          Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            Text('By continuing you agree to our ', style: TextStyle(color: c.muted, fontSize: 13)),
-            InkWell(onTap: () => openLink(context, AppConfig.web('/terms')), child: Text('Terms', style: TextStyle(color: c.accent, fontWeight: FontWeight.w700, fontSize: 13))),
-            Text(' and ', style: TextStyle(color: c.muted, fontSize: 13)),
-            InkWell(onTap: () => openLink(context, AppConfig.web('/privacy')), child: Text('Privacy Policy', style: TextStyle(color: c.accent, fontWeight: FontWeight.w700, fontSize: 13))),
-          ]),
-        ]),
+          ),
+        ),
       ),
     );
   }
 }
 
-class _GoogleButton extends StatelessWidget {
-  const _GoogleButton({required this.onPressed});
+/// "Sign in with Google": a white pill with Google's "G", as Google's sign-in button guidelines ask.
+class GoogleButton extends StatelessWidget {
+  const GoogleButton({super.key, required this.onPressed});
   final Future<void> Function() onPressed;
+
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return AsyncButton(
-      label: 'Continue with Google',
-      icon: Icons.g_mobiledata_rounded,
-      color: dark ? const Color(0xFF131314) : Colors.white,
+    return _BusyTap(
       onPressed: onPressed,
+      builder: (context, onTap, busy) => OutlinedButton(
+        onPressed: onTap,
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(64, 48),
+          backgroundColor: dark ? const Color(0xFF131314) : Colors.white,
+          foregroundColor: dark ? const Color(0xFFE3E3E3) : const Color(0xFF1F1F1F),
+          side: BorderSide(color: dark ? const Color(0xFF8E918F) : const Color(0xFF747775)),
+          shape: const StadiumBorder(),
+        ),
+        child: busy
+            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4))
+            : const Row(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(width: 20, height: 20, child: CustomPaint(painter: _GoogleG())),
+                SizedBox(width: 10),
+                Flexible(child: Text('Sign in with Google', overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600))),
+              ]),
+      ),
     );
   }
+}
+
+/// Runs an async tap once at a time and tells the button when it is busy.
+class _BusyTap extends StatefulWidget {
+  const _BusyTap({required this.onPressed, required this.builder});
+  final Future<void> Function() onPressed;
+  final Widget Function(BuildContext context, VoidCallback? onTap, bool busy) builder;
+  @override
+  State<_BusyTap> createState() => _BusyTapState();
+}
+
+class _BusyTapState extends State<_BusyTap> {
+  bool _busy = false;
+
+  Future<void> _run() async {
+    setState(() => _busy = true);
+    try {
+      await widget.onPressed();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _busy ? null : _run, _busy);
+}
+
+/// Google's four-colour "G", drawn so the app needs no picture file for it.
+class _GoogleG extends CustomPainter {
+  const _GoogleG();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.shortestSide, stroke = w * .2;
+    final rect = Rect.fromCircle(center: size.center(Offset.zero), radius: (w - stroke) / 2);
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke;
+    const deg = 3.141592653589793 / 180;
+    void arc(Color color, double from, double sweep) => canvas.drawArc(rect, from * deg, sweep * deg, false, p..color = color);
+    arc(const Color(0xFFEA4335), 180, 110); // red, top left
+    arc(const Color(0xFFFBBC05), 135, 50); // yellow, left
+    arc(const Color(0xFF34A853), 45, 95); // green, bottom
+    arc(const Color(0xFF4285F4), -10, 60); // blue, right
+    // the bar of the G
+    canvas.drawRect(Rect.fromLTWH(size.width / 2, size.height / 2 - stroke / 2, w / 2 - stroke * .1, stroke), Paint()..color = const Color(0xFF4285F4));
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 /// Step 2 of every login: create the PIN (new accounts) or enter it. "Forgot PIN" emails a code.
