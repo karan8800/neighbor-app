@@ -406,3 +406,64 @@ FoodStep foodStep(FoodOrder o) {
   }
   return const FoodStep('Order update', '');
 }
+
+/// One dish in a deal's bag.
+class FoodDealItem {
+  const FoodDealItem({required this.name, this.portion = '', this.isVeg = false, this.qty = 1});
+  final String name, portion;
+  final bool isVeg;
+  final int qty;
+}
+
+/// A deal: food that is already cooked, at a lower price (docs/designs/food-deals.md). The server sends the
+/// real menu price and the price to pay now, and nothing else about how the price is made.
+class FoodDeal {
+  const FoodDeal({
+    required this.id,
+    required this.restaurantId,
+    required this.restaurantName,
+    required this.items,
+    required this.menuPaise,
+    required this.pricePaise,
+    this.photo = '',
+    this.distanceM = 0,
+  });
+  final String id, restaurantId, restaurantName, photo;
+  final List<FoodDealItem> items;
+  final int menuPaise, pricePaise, distanceM;
+
+  /// "Paneer Butter Masala + 2 more"
+  String get title => items.length == 1 ? items.first.name : '${items.first.name} + ${items.length - 1} more';
+  int get count => items.fold(0, (a, x) => a + x.qty);
+
+  static FoodDeal? parse(Object? v) {
+    final d = asMap(v);
+    final id = asId(d['id']);
+    final rest = FoodRestaurant.parse(d['restaurant']);
+    final items = <FoodDealItem>[
+      for (final x in asList(d['items']).map(asMap))
+        if (asStr(x['name'], 80).isNotEmpty)
+          FoodDealItem(name: asStr(x['name'], 80), portion: asStr(x['portion'], 60), isVeg: asBool(x['isVeg']), qty: asInt(x['qty'], 1, 1, 50)),
+    ];
+    final menu = _paise(d['menuPaise']), price = _paise(d['pricePaise']);
+    if (id == null || rest == null || items.isEmpty || price <= 0 || menu < price) return null;
+    final photos = d['photo'] is String ? fileIds([d['photo']], 1) : const <String>[];
+    return FoodDeal(
+      id: id,
+      restaurantId: rest.id,
+      restaurantName: rest.name,
+      items: items,
+      menuPaise: menu,
+      pricePaise: price,
+      photo: photos.isEmpty ? '' : photos.first,
+      distanceM: asInt(d['distanceM'], 0, 0),
+    );
+  }
+}
+
+/// The bill for a deal delivered to one address, with the deal as it is priced right now.
+class FoodDealQuote {
+  const FoodDealQuote({required this.deal, required this.bill});
+  final FoodDeal deal;
+  final FoodBill bill;
+}

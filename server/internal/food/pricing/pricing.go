@@ -213,6 +213,9 @@ const (
 type Closing struct {
 	Ending        Ending
 	RiderAssigned bool  // a rider held the order when it ended
+	// Resale: the food was already paid for once (a cancelled order's bag sold as a deal), so the restaurant
+	// earns nothing more and no commission is charged; what the buyer paid for it is NeighborDoor's.
+	Resale bool
 	WaitBonus     int64 // the wait bonus this rider earned, already decided (0 or Settings.WaitBonusPaise)
 	FromReel      bool
 	GatewayPaise  int64
@@ -265,6 +268,10 @@ func Close(b Bill, lines []Line, c Closing, s Settings) Split {
 		sp.Refund = b.ToPay
 	default: // EndRefundAll, and anything unknown gives the money back
 		sp.Refund = b.ToPay
+	}
+	if c.Resale {
+		sp.Tax -= sp.CommissionGST
+		sp.Restaurant, sp.Commission, sp.CommissionGST, sp.Creator = 0, 0, 0, 0
 	}
 	sp.Platform = b.ToPay - sp.Restaurant - sp.Rider - sp.Tax - sp.Creator - sp.Gateway - sp.Refund
 	return sp

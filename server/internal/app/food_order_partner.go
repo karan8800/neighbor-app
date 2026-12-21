@@ -88,7 +88,23 @@ func (a *App) partnerOrders(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		items = append(items, f.o.partnerJSON(lines, f.name, f.delivery, f.rider))
+		j := f.o.partnerJSON(lines, f.name, f.delivery, f.rider)
+		// Deals: which packed bag this order takes, or that a cancelled order's bag is still being offered.
+		if _, bag, err := orderDeal(ctx, a.db, f.o.ID); err != nil {
+			return err
+		} else if bag != "" {
+			j["bagOf"] = bag
+		}
+		if f.o.Status == "cancelled" {
+			var keep bool
+			if err := a.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM deals d WHERE d.source_order_id = $1 AND d.ended_at IS NULL AND d.fresh_until > now()
+				AND NOT EXISTS (SELECT 1 FROM food_orders b WHERE b.deal_id = d.id AND b.status IN ('picked_up', 'arrived', 'delivered', 'not_found', 'refused', 'failed')))`,
+				f.o.ID).Scan(&keep); err != nil {
+				return err
+			}
+			j["keepPacked"] = keep
+		}
+		items = append(items, j)
 	}
 	return ok(w, map[string]any{"items": items})
 }

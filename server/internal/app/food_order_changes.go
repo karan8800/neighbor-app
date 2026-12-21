@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -42,6 +43,12 @@ func (a *App) acceptFoodOrderTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow
 		return err
 	}
 	o.Status, o.AcceptedAt = "accepted", sql.NullTime{Time: time.Now(), Valid: true}
+	// A cancelled order's bag is already cooked: nothing to wait for but its own ready time and the ride.
+	if err := tx.QueryRowContext(ctx, `UPDATE food_orders o SET ready_by = GREATEST(now(), d.ready_at),
+			promised_at = GREATEST(now(), d.ready_at) + make_interval(mins => $2 + 5)
+		FROM deals d WHERE o.id = $1 AND d.id = o.deal_id AND d.kind = 'cancelled' RETURNING o.promised_at`, o.ID, ride).Scan(&o.PromisedAt); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
 	return a.startDeliveryTx(ctx, tx, o, s)
 }
 

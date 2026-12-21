@@ -100,6 +100,22 @@ class FoodApi {
   /// The customer's answer when a dish cannot be made: `send_rest` or `cancel`.
   Future<FoodOrder> choose(String id, String choice) async => _order(await _api.post('/food/orders/$id/choice', {'choice': choice}));
 
+  /// Deals near a point. The list is the server's choice for this customer; an empty list is normal.
+  Future<List<FoodDeal>> deals(double lat, double lng) async =>
+      asList((await _api.get('/food/deals', _at(lat, lng)))['deals']).map(FoodDeal.parse).whereType<FoodDeal>().toList();
+
+  /// The bill for a deal delivered to one of the customer's addresses, at the price right now.
+  Future<FoodDealQuote> dealQuote(String id, {required String addressId, int tipPaise = 0}) async {
+    final r = await _api.post('/food/deals/$id/quote', {'addressId': addressId, 'tipPaise': tipPaise});
+    final deal = FoodDeal.parse(r['deal']);
+    if (deal == null) throw ApiException('deal_gone', 'This deal has just gone. Deals come and go quickly.');
+    return FoodDealQuote(deal: deal, bill: FoodBill.parse(r['bill']));
+  }
+
+  /// Buys a deal: an order waiting for payment, with the price fixed from now on.
+  Future<FoodPlaced> buyDeal(String id, {required String addressId, required String idempotencyKey, int tipPaise = 0}) async =>
+      FoodPlaced.parse(await _api.post('/food/deals/$id/order', {'addressId': addressId, 'tipPaise': tipPaise, 'idempotencyKey': idempotencyKey}));
+
   static FoodOrder _order(Map<String, dynamic> r) {
     final o = FoodOrder.parse(r['order']);
     if (o == null) throw ApiException('unknown', "That didn't go through. Please try again.");
