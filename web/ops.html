@@ -111,7 +111,7 @@ form.stack{display:flex;flex-direction:column;gap:12px}
 // ---------- ops helpers ----------
 // Pure helpers for the food desk page. The server decides every permission and amount; these only format the screen.
 const OPS_TABS = [["overview", "Overview", "view_orders"], ["orders", "Orders", "view_orders"], ["approvals", "Approvals", "refund_orders"],
-  ["refunds", "Refunds", "view_orders"], ["riders", "Riders", "view_orders"], ["kitchens", "Kitchens", "view_orders"], ["reels", "Reels", "manage_reels"], ["team", "Team", "manage_staff"]];
+  ["refunds", "Refunds", "view_orders"], ["riders", "Riders", "view_orders"], ["kitchens", "Kitchens", "view_orders"], ["restaurants", "Restaurants", "manage_restaurants"], ["reels", "Reels", "manage_reels"], ["team", "Team", "manage_staff"]];
 const OPS_REEL_VIEWS = [["review", "Waiting"], ["live", "Live"], ["rejected", "Rejected"], ["removed", "Removed"]];
 const OPS_REEL_ACTIONS = { approve: ["Approve reel", "Everyone near the author can watch it", "Approve", "Reel is live"],
   reject: ["Reject reel", "The author sees your reason", "Reject", "Reel rejected"], remove: ["Take reel down", "It leaves the feed now. The author sees your reason", "Take down", "Reel taken down"] };
@@ -142,6 +142,35 @@ const opsCan = (me, permission) => !!me && Array.isArray(me.permissions) && me.p
 // A video link from the server opens in a new tab only if it is a plain web address (never javascript: or data:).
 const opsVideoLink = u => /^https:\/\/[^\s"'<>]+$/.test(String(u || "")) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/[^\s"'<>]*$/.test(String(u || "")) ? String(u) : "";
 const opsSeconds = ms => Math.max(1, Math.round((Number(ms) || 0) / 1000)) + " s";
+// Restaurants: what staff may do next with one, by its status (the server allows the same moves).
+const OPS_REST_STATUS = { draft: ["New, kitchen not checked", "warn"], inspected: ["Kitchen checked", "info"], live: ["Live", "good"], paused: ["Paused", "warn"], suspended: ["Suspended", "bad"], closed: ["Closed", ""] };
+const OPS_REST_MOVES = { draft: [["inspect", "Kitchen checked"], ["closed", "Close"]], inspected: [["live", "Make live"], ["closed", "Close"]], live: [["paused", "Pause"], ["suspended", "Suspend"]],
+  paused: [["live", "Make live"], ["suspended", "Suspend"]], suspended: [["live", "Make live"], ["closed", "Close"]], closed: [] };
+const opsRestMoves = status => OPS_REST_MOVES[status] || [];
+// "28.6280, 77.3649" as copied from Google Maps → {lat, lng}; null when it is not a place in India
+function opsLatLng(text) {
+  const m = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(String(text ?? ""));
+  if (!m) return null;
+  const lat = Number(m[1]), lng = Number(m[2]);
+  return lat >= 6 && lat <= 38 && lng >= 68 && lng <= 98 ? { lat, lng } : null;
+}
+// the Add restaurant form → the body for the server, or {error}
+function opsRestaurantBody(f) {
+  const at = opsLatLng(f.location), pct = Number(String(f.commission ?? "").trim()), owner = String(f.owner ?? "").trim(), phone = String(f.phone ?? "").replace(/[\s-]/g, "");
+  if (String(f.name ?? "").trim().length < 2) return { error: "Add the restaurant's name." };
+  if (String(f.address ?? "").trim().length < 5) return { error: "Add the restaurant's full address." };
+  if (!at) return { error: "Paste the location from Google Maps, like 28.6280, 77.3649." };
+  if (String(f.commission ?? "").trim() === "" || !(pct >= 0 && pct <= 17)) return { error: "Commission is a number from 0 to 17 (percent)." };
+  if (!owner) return { error: "Add the owner's mobile number or Google email." };
+  const body = { name: f.name.trim(), address: f.address.trim(), lat: at.lat, lng: at.lng, commissionBps: Math.round(pct * 100) };
+  if (owner.includes("@")) body.ownerEmail = owner; else body.ownerPhone = owner.replace(/[\s-]/g, "");
+  if (phone) body.phone = phone; else if (body.ownerEmail) return { error: "Add the kitchen's phone number." };
+  if (String(f.fssai ?? "").trim()) body.fssaiNo = f.fssai.trim();
+  if (String(f.gstin ?? "").trim()) body.gstin = f.gstin.trim();
+  if (String(f.minOrder ?? "").trim()) { const p = opsPaise(f.minOrder); if (!p) return { error: "The smallest order is an amount in rupees, like 99." }; body.minOrderPaise = p; }
+  if (String(f.prep ?? "").trim()) { const n = Number(f.prep); if (!Number.isInteger(n) || n < 5 || n > 120) return { error: "Cooking time is 5 to 120 minutes." }; body.prepMinutes = n; }
+  return { body };
+}
 const opsTabs = me => OPS_TABS.filter(t => opsCan(me, t[2]));
 const opsOrderFromHash = hash => { const m = /^#order=([a-z0-9_]+)$/.exec(String(hash || "")); return m && OPS_ORDER_ID.test(m[1]) ? m[1] : null; };
 // short "how long ago" from an ISO time: just now, 5 min, 3 h, 2 d
@@ -269,7 +298,7 @@ function renderTabs() {
   $("#tabs").innerHTML = opsTabs(st.me).map(([id, name]) =>
     `<button class="tab" data-act="tab" data-tab="${id}" ${id === st.tab ? 'aria-current="page"' : ""}>${esc(name)}${id === "approvals" && st.pending ? `<span class="n">${st.pending}</span>` : ""}${id === "reels" && st.reelsWaiting ? `<span class="n">${st.reelsWaiting}</span>` : ""}</button>`).join("");
 }
-const LOADERS = { overview: loadOverview, orders: loadOrders, approvals: loadApprovals, refunds: loadRefunds, riders: loadRiders, kitchens: loadKitchens, reels: loadReels, team: loadTeam };
+const LOADERS = { overview: loadOverview, orders: loadOrders, approvals: loadApprovals, refunds: loadRefunds, riders: loadRiders, kitchens: loadKitchens, restaurants: loadRestaurants, reels: loadReels, team: loadTeam };
 async function load(quiet) {
   if (quiet && st.tab === "orders" && st.orders.paged) return; // a background refresh would drop the pages already opened
   const seq = ++st.seq, tab = st.tab;
@@ -360,6 +389,17 @@ async function loadKitchens() {
     ${d.items.length ? `<div class="card scroll"><table><thead><tr><th>Kitchen</th><th class="r">Orders</th><th class="r">Delivered</th><th class="r">Rejected</th><th class="r">Missed</th><th class="r">Cancelled</th><th class="r">Dish not available</th><th class="r">Answer time</th></tr></thead><tbody>
       ${d.items.map(k => `<tr><td>${esc(k.name)}${k.status !== "live" ? " " + pill(k.status, "warn") : ""}</td><td class="r num">${esc(k.orders)}</td><td class="r num">${esc(k.delivered)}</td><td class="r num">${esc(k.rejected)}</td><td class="r num">${esc(k.missed)}</td><td class="r num">${esc(k.cancelledByKitchen)}</td><td class="r num">${esc(k.unavailable)}</td><td class="r num">${k.acceptSeconds == null ? "" : esc(k.acceptSeconds) + " s"}</td></tr>`).join("")}
       </tbody></table></div>` : `<div class="empty">No kitchen had an order in this time.</div>`}`;
+}
+
+// Restaurants: staff add one for its owner, visit the kitchen, then let it go live. The owner fills the menu at /partner.
+async function loadRestaurants() {
+  const d = await api("GET", "/admin/food/restaurants");
+  return `<div class="bar"><button class="btn sm" data-act="rest-add">Add restaurant</button><span class="muted">The owner logs in at /partner and adds the menu. A restaurant shows to customers only when it is Live and switched Open.</span></div>
+    <div class="list">${d.items.length ? d.items.map(k => `<div class="row">
+      <span class="l1"><b>${esc(k.name)}</b>${pill((OPS_REST_STATUS[k.status] || [k.status, ""])[0], (OPS_REST_STATUS[k.status] || ["", ""])[1])}${k.status === "live" ? pill(k.isOpen ? "Open" : "Closed now", k.isOpen ? "good" : "") : ""}</span>
+      <span class="l2">${esc(k.address)} · Commission ${esc(Number(k.commissionBps || 0) / 100)}% · Kitchen phone ${esc(k.phone || "none")}</span>
+      <span class="acts">${opsRestMoves(k.status).map(([to, label]) => `<button class="btn sm ${to === "live" || to === "inspect" ? "" : "ghost"}" data-act="rest-move" data-to="${to}" data-label="${esc(label)}" data-id="${esc(k.id)}" data-name="${esc(k.name)}">${esc(label)}</button>`).join("")}</span></div>`).join("")
+      : `<div class="empty">No restaurants yet. Add the first one.</div>`}</div>`;
 }
 
 // Every reel is watched by a person before it is public. The video opens in a new tab, straight from the bucket.
@@ -552,6 +592,26 @@ document.addEventListener("click", e => {
     return actionForm({ title: text[0], sub: esc(`By ${a.dataset.who} · ${text[1]}`), submit: text[2], tone: what === "approve" ? "" : "bad", reasonOptional: what === "approve",
       reasonLabel: what === "approve" ? "NOTE (OPTIONAL)" : "REASON (THE AUTHOR SEES THIS)", reasonHint: what === "approve" ? "Anything the team should know" : "For example: the video is not about food",
       run: reason => api("POST", "/admin/food/reels/" + encodeURIComponent(a.dataset.id), reason ? { action: what, reason } : { action: what }), done: () => { toast(text[3]); load(); } });
+  }
+  if (act === "rest-add") {
+    const f = (id, label, hint, more) => `<label class="f">${label}<input id="${id}" maxlength="200" autocomplete="off" placeholder="${esc(hint)}" ${more || ""}></label>`;
+    return actionForm({ title: "Add restaurant", sub: "It starts as a draft. Nothing shows to customers yet.", submit: "Add restaurant", reasonLabel: "NOTE", reasonHint: "Who asked for it, or where you met them",
+      fields: f("rName", "RESTAURANT NAME", "Hello Pizza Cafe") + f("rAddr", "FULL ADDRESS", "Shop 4, C Block Market, Sector 62, Noida") + f("rLoc", "LOCATION (FROM GOOGLE MAPS)", "28.6280, 77.3649")
+        + f("rOwner", "OWNER'S MOBILE NUMBER OR GOOGLE EMAIL (THEY LOG IN WITH IT)", "+919876543210 or name@gmail.com") + f("rPhone", "KITCHEN PHONE (THE RIDER CALLS IT)", "+919876543210", 'inputmode="tel"')
+        + f("rPct", "COMMISSION %", "15", 'inputmode="decimal"') + f("rFssai", "FSSAI NUMBER (OPTIONAL)", "14 digits") + f("rGstin", "GSTIN (OPTIONAL)", "")
+        + f("rMin", "SMALLEST ORDER IN ₹ (OPTIONAL)", "99", 'inputmode="decimal"') + f("rPrep", "COOKING TIME IN MINUTES (OPTIONAL, NORMALLY 20)", "20", 'inputmode="numeric"'),
+      run: (reason, show) => {
+        const v = id => $("#" + id).value, made = opsRestaurantBody({ name: v("rName"), address: v("rAddr"), location: v("rLoc"), owner: v("rOwner"), phone: v("rPhone"), commission: v("rPct"), fssai: v("rFssai"), gstin: v("rGstin"), minOrder: v("rMin"), prep: v("rPrep") });
+        if (made.error) { show(made.error); return false; }
+        return api("POST", "/admin/food/restaurants", { ...made.body, reason });
+      }, done: () => { toast("Restaurant added"); load(); } });
+  }
+  if (act === "rest-move") {
+    const to = a.dataset.to, id = encodeURIComponent(a.dataset.id), inspect = to === "inspect";
+    return actionForm({ title: a.dataset.label, sub: esc(a.dataset.name) + (inspect ? " · you visited the kitchen and it is clean and safe" : to === "live" ? " · customers can order once the owner switches it Open" : ""), submit: a.dataset.label,
+      tone: to === "suspended" || to === "closed" ? "bad" : "", reasonHint: inspect ? "Who visited and when" : "Why",
+      run: reason => inspect ? api("POST", `/admin/food/restaurants/${id}/inspection`, { passed: true, note: reason }) : api("POST", `/admin/food/restaurants/${id}/status`, { to, reason }),
+      done: () => { toast("Saved"); load(); } });
   }
   if (act === "kitchen-days") { st.kitchens.days = Number(a.dataset.days); return load(); }
   if (act === "order") return openOrder(a.dataset.id);

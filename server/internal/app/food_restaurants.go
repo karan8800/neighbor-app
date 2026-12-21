@@ -106,6 +106,7 @@ type restaurantIn struct {
 	PrepMinutes   *int     `json:"prepMinutes"`
 	Phone         *string  `json:"phone"`
 	OwnerPhone    string   `json:"ownerPhone"`
+	OwnerEmail    string   `json:"ownerEmail"` // for an owner who signed up with Google and has no phone on the account
 	Reason        string   `json:"reason"`
 }
 
@@ -225,8 +226,14 @@ func (a *App) adminCreateRestaurant(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	phone, okPhone := normPhone(in.OwnerPhone)
-	if !okPhone {
-		return badRequest("Add the phone number of the restaurant's owner.")
+	email := strings.ToLower(strings.TrimSpace(in.OwnerEmail))
+	switch {
+	case strings.TrimSpace(in.OwnerPhone) != "" && !okPhone:
+		return badRequest("The owner's phone number doesn't look right.")
+	case !okPhone && email == "":
+		return badRequest("Add the phone number or the Google email of the restaurant's owner.")
+	case !okPhone:
+		phone = ""
 	}
 	ctx := r.Context()
 	tx, err := a.adminFoodTx(r, "manage_restaurants")
@@ -245,10 +252,15 @@ func (a *App) adminCreateRestaurant(w http.ResponseWriter, r *http.Request) erro
 	if in.CommissionBps == nil {
 		return badRequest("Set the commission for this restaurant.")
 	}
+	if x.Phone == "" {
+		return badRequest("Add the kitchen's phone number. The rider calls it when needed.")
+	}
+	// the phone number names the owner when both are given; the email is for accounts that have no phone
 	var ownerID int64
-	if err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE phone = $1`, phone).Scan(&ownerID); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE ($1 <> '' AND phone = $1) OR ($2 <> '' AND lower(email) = $2)
+		ORDER BY (phone IS NOT DISTINCT FROM NULLIF($1, '')) DESC, id LIMIT 1`, phone, email).Scan(&ownerID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return badRequest("The owner must first sign up in the app with this phone number.")
+			return badRequest("The owner must first sign up in the app with this phone number or Google account.")
 		}
 		return err
 	}
