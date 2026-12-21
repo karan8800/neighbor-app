@@ -11,7 +11,7 @@ import '../theme.dart';
 import '../widgets.dart';
 
 /// Profile → Personal Details: who I am, my PIN and how the app looks. Nothing else lives here: orders, help
-/// and log out have their own tiles on the Profile tab, and partners, riders and staff have their own apps.
+/// and log out have their own tiles on the Profile page, and partners, riders and staff have their own apps.
 class FoodPersonalScreen extends StatelessWidget {
   const FoodPersonalScreen({super.key});
 

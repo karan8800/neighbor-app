@@ -375,7 +375,7 @@ The address is fixed when the order is placed, because the delivery fee and the 
 
 Built to the design system in the handoff (DM Sans; primary `#1147C5`, accent `#FFD53B`, background `#F7F6F2`;
 radius 8/12/16/pill; spacing 4–32; 20 px side margin), with a dark theme derived from it.
-Tabs: Home · Reels · Waiting · Profile.
+Tabs: Home · Reels · Deals · Waiting (owner decision, 21 December 2026). Profile opens from the round button at the top of Home. Deals is a "coming soon" page until its rules are designed.
 
 - **Login**: phone + OTP, name on first use (existing login; Google sign-in stays).
 - **Home**: location, search, banner carousel (5 s), Order by mood, Food Gallery. Mood card → that mood's dish
