@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neighbor/core/api.dart';
+import 'package:neighbor/core/appearance.dart';
 import 'package:neighbor/food/api.dart';
 import 'package:neighbor/food/cart.dart';
 import 'package:neighbor/food/models.dart';
@@ -14,6 +15,7 @@ import 'package:neighbor/food/screens/gallery_screen.dart';
 import 'package:neighbor/food/screens/home_screen.dart';
 import 'package:neighbor/food/screens/orders_screen.dart';
 import 'package:neighbor/food/screens/pay_screen.dart';
+import 'package:neighbor/food/screens/personal_screen.dart';
 import 'package:neighbor/food/screens/profile_screen.dart';
 import 'package:neighbor/food/screens/restaurant_screen.dart';
 import 'package:neighbor/food/screens/waiting_screen.dart';
@@ -594,6 +596,43 @@ void main() {
         expect(foodTab.value, FoodTab.reels);
         expect(find.text('Food stories are coming soon'), findsOneWidget);
         await finish(tester, session);
+      }
+    });
+
+    test('appearance: the saved choice is read back, anything else follows the phone', () {
+      expect(themeModeFrom('light'), ThemeMode.light);
+      expect(themeModeFrom('dark'), ThemeMode.dark);
+      expect(themeModeFrom('system'), ThemeMode.system);
+      expect(themeModeFrom(null), ThemeMode.system);
+      expect(themeModeFrom(7), ThemeMode.system);
+      expect(themeModeFrom('DARK'), ThemeMode.system);
+    });
+
+    testWidgets('personal details has only edit profile, PIN and appearance', (tester) async {
+      await phone(tester);
+      addTearDown(() => Appearance.instance.mode.value = ThemeMode.system);
+      for (final b in Brightness.values) {
+        Appearance.instance.mode.value = ThemeMode.system;
+        await tester.pumpWidget(_app(const FoodProfileScreen(), b));
+        await tester.tap(find.text('Personal Details'));
+        await tester.pumpAndSettle();
+        expect(find.byType(FoodPersonalScreen), findsOneWidget);
+        for (final label in ['Edit profile', 'Create a PIN', 'Appearance', 'Same as phone', 'Light', 'Dark']) {
+          expect(find.text(label), findsOneWidget, reason: label);
+        }
+        // the old app's account menu must not come back here (owner decision, 21 December 2026)
+        for (final gone in ['Your earnings', 'Order history', 'My orders', 'Switch account', 'Start a business', 'Help & contact', 'Admin panel', 'Careers', 'Log out']) {
+          expect(find.text(gone), findsNothing, reason: gone);
+        }
+        await tester.tap(find.text('Dark'));
+        await tester.pump();
+        expect(Appearance.instance.mode.value, ThemeMode.dark);
+        await tester.tap(find.text('Light'));
+        await tester.pump();
+        expect(Appearance.instance.mode.value, ThemeMode.light);
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(seconds: 1)); // the saved choice is written a moment later
+        await tester.pumpWidget(const SizedBox());
       }
     });
 

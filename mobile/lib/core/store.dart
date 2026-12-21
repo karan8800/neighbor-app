@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api.dart';
+import 'appearance.dart';
 import 'config.dart';
 import 'format.dart';
 import 'geo.dart';
@@ -107,6 +108,7 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> start() async {
     WidgetsBinding.instance.addObserver(this);
     await Prefs.instance.load();
+    Appearance.instance.restore();
     Api.instance.onAuthLost = _authLost;
     Api.instance.onWrongSide = (_) => unawaited(reloadMe());
     String? token;
