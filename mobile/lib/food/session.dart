@@ -226,8 +226,8 @@ class FoodSession extends ChangeNotifier {
   }
 }
 
-/// The food app's tabs. Reels joins them with plan 8.
-enum FoodTab { home, reels, waiting, profile }
+/// The food app's tabs. Profile is not a tab: it opens from the round button at the top of Home.
+enum FoodTab { home, reels, deals, waiting }
 
 /// Which tab is showing; screens set it to send the customer somewhere ("Track order").
 final ValueNotifier<FoodTab> foodTab = ValueNotifier(FoodTab.home);

@@ -12,7 +12,10 @@ import 'address.dart';
 import 'orders_screen.dart';
 import 'personal_screen.dart';
 
-/// The Profile tab: a grid of the customer's places in the app, then Log out.
+/// Opens Profile over the tabs (the round button at the top of Home).
+void openFoodProfile(BuildContext context) => unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FoodProfileScreen())));
+
+/// The Profile page: a grid of the customer's places in the app, then Log out.
 class FoodProfileScreen extends StatelessWidget {
   const FoodProfileScreen({super.key});
 
@@ -42,21 +45,21 @@ class FoodProfileScreen extends StatelessWidget {
       ),
       _Tile(Icons.campaign_outlined, 'Refer & Earn', () => _push(context, const FoodSoonScreen(title: 'Refer & Earn', icon: Icons.campaign_outlined, body: 'Soon you can invite friends to NeighborDoor.'))),
       _Tile(Icons.info_outline_rounded, 'About Us', () => _push(context, const FoodAboutScreen())),
-      _Tile(Icons.play_circle_outline_rounded, 'Reels Profile', () => foodTab.value = FoodTab.reels, tint: c.accent),
+      _Tile(Icons.play_circle_outline_rounded, 'Reels Profile', () {
+        // back to the tabs, on Reels
+        Navigator.of(context).popUntil((r) => r.isFirst);
+        foodTab.value = FoodTab.reels;
+      }, tint: c.accent),
     ];
-    return SafeArea(
-      bottom: false,
-      child: LayoutBuilder(
+    return Scaffold(
+      appBar: AppBar(title: const Text('Profile')),
+      body: LayoutBuilder(
         builder: (context, box) {
           final scale = MediaQuery.textScalerOf(context).scale(1);
           return CustomScrollView(
             slivers: [
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(Sp.side, Sp.x4, Sp.side, Sp.x4),
-                sliver: SliverToBoxAdapter(child: Text('Profile', style: tt.headlineMedium)),
-              ),
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: Sp.side),
+                padding: const EdgeInsets.fromLTRB(Sp.side, Sp.x2, Sp.side, 0),
                 sliver: SliverGrid(
                   // three tiles a row as in the design; more on a wide screen
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: box.maxWidth >= 600 ? 5 : 3, mainAxisSpacing: Sp.x3, crossAxisSpacing: Sp.x3, mainAxisExtent: 64 + 40 * scale),

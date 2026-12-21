@@ -10,13 +10,14 @@ import 'models.dart';
 import 'session.dart';
 import 'screens/about_screen.dart';
 import 'screens/cart_screen.dart';
+import 'screens/deals_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/waiting_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// The customer's food app: Home · Reels · Waiting · Profile, with the cart and the running order always one tap away.
+/// The customer's food app: Home · Reels · Deals · Waiting, with the cart and the running order always one tap away.
 class FoodShell extends StatefulWidget {
   const FoodShell({super.key, this.session, this.cart, this.pages});
   final FoodSession? session;
@@ -70,10 +71,10 @@ class _FoodShellState extends State<FoodShell> {
               children:
                   widget.pages ??
                   [
-                    FoodHomeScreen(onProfile: () => foodTab.value = FoodTab.profile),
+                    FoodHomeScreen(onProfile: () => openFoodProfile(context)),
                     FoodReelsScreen(onExplore: () => foodTab.value = FoodTab.home),
+                    FoodDealsScreen(onExplore: () => foodTab.value = FoodTab.home),
                     const FoodWaitingScreen(),
-                    const FoodProfileScreen(),
                   ],
             ),
             bottomNavigationBar: Column(
@@ -94,7 +95,7 @@ class _FoodShellState extends State<FoodShell> {
   }
 }
 
-/// The floating bottom bar of the design: a white rounded card with Home · Reels · Waiting · Profile.
+/// The floating bottom bar of the design: a white rounded card with Home · Reels · Deals · Waiting.
 class FoodTabBar extends StatelessWidget {
   const FoodTabBar({super.key, required this.tab, required this.onTap, this.orderRunning = false});
   final FoodTab tab;
@@ -104,8 +105,8 @@ class FoodTabBar extends StatelessWidget {
   static const _items = [
     (FoodTab.home, 'Home', Icons.home_outlined, Icons.home_rounded),
     (FoodTab.reels, 'Reels', Icons.play_circle_outline_rounded, Icons.play_circle_rounded),
+    (FoodTab.deals, 'Deals', Icons.local_offer_outlined, Icons.local_offer_rounded),
     (FoodTab.waiting, 'Waiting', Icons.watch_later_outlined, Icons.watch_later_rounded),
-    (FoodTab.profile, 'Profile', Icons.person_outline_rounded, Icons.person_rounded),
   ];
 
   @override

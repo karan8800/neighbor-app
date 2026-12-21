@@ -10,6 +10,7 @@ import 'package:neighbor/food/cart.dart';
 import 'package:neighbor/food/models.dart';
 import 'package:neighbor/food/screens/about_screen.dart';
 import 'package:neighbor/food/screens/cart_screen.dart';
+import 'package:neighbor/food/screens/deals_screen.dart';
 import 'package:neighbor/food/screens/dish_screen.dart';
 import 'package:neighbor/food/screens/gallery_screen.dart';
 import 'package:neighbor/food/screens/home_screen.dart';
@@ -365,13 +366,14 @@ void main() {
         final cart = FoodCart();
         final session = FoodSession(api: _FakeFood());
         await tester.pumpWidget(
-          _app(FoodShell(key: UniqueKey(), cart: cart, session: session, pages: const [Text('home page'), Text('reels page'), Text('waiting page'), Text('profile page')]), b),
+          _app(FoodShell(key: UniqueKey(), cart: cart, session: session, pages: const [Text('home page'), Text('reels page'), Text('deals page'), Text('waiting page')]), b),
         );
         await tester.pump();
         expect(find.text('Home'), findsOneWidget);
         expect(find.text('Reels'), findsOneWidget);
-        expect(find.text('Waiting'), findsOneWidget);
-        expect(find.text('Profile'), findsOneWidget);
+        expect(find.text('Profile'), findsNothing, reason: 'Profile opens from the top of Home, not from a tab');
+        final labels = tester.widgetList<Text>(find.descendant(of: find.byType(FoodTabBar), matching: find.byType(Text))).map((t) => t.data).toList();
+        expect(labels, ['Home', 'Reels', 'Deals', 'Waiting']);
         expect(find.textContaining('items ·'), findsNothing);
 
         cart.add(_dish('d_1'));
@@ -388,9 +390,10 @@ void main() {
         expect(find.text('Track'), findsNothing, reason: 'the Waiting tab shows the order itself');
         expect(find.text('2 items · ₹288'), findsNothing);
 
-        await tester.tap(find.text('Profile'));
+        await tester.tap(find.text('Deals'));
         await tester.pump();
-        expect(foodTab.value, FoodTab.profile);
+        expect(foodTab.value, FoodTab.deals);
+        expect(find.text('deals page'), findsOneWidget);
         await finish(tester, session);
       }
     });
@@ -569,10 +572,14 @@ void main() {
       await phone(tester);
       for (final b in Brightness.values) {
         final session = FoodSession(api: _FakeFood());
-        await tester.pumpWidget(_app(FoodShell(key: UniqueKey(), cart: FoodCart(), session: session, pages: const [Text('home page'), FoodReelsScreen(onExplore: _noop), Text('waiting page'), FoodProfileScreen()]), b));
+        await tester.pumpWidget(_app(FoodShell(key: UniqueKey(), cart: FoodCart(), session: session, pages: const [Text('home page'), FoodReelsScreen(onExplore: _noop), FoodDealsScreen(onExplore: _noop), Text('waiting page')]), b));
         await tester.pump();
-        await tester.tap(find.text('Profile'));
+        await tester.tap(find.text('Deals'));
         await tester.pump();
+        expect(find.text('Deals are coming soon'), findsOneWidget);
+        openFoodProfile(tester.element(find.byType(FoodTabBar)));
+        await tester.pumpAndSettle();
+        expect(find.byType(FoodTabBar), findsNothing, reason: 'Profile is a page over the tabs');
         for (final label in ['Personal Details', 'Previous Orders', 'Saved Addresses', 'Saved Items', 'Help Center', 'Payment Methods', 'Refer & Earn', 'About Us', 'Reels Profile', 'Log out']) {
           expect(find.text(label), findsOneWidget, reason: label);
         }
@@ -592,7 +599,7 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Reels Profile'));
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(foodTab.value, FoodTab.reels);
         expect(find.text('Food stories are coming soon'), findsOneWidget);
         await finish(tester, session);
