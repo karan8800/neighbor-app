@@ -182,6 +182,7 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     _loadedOnce = false;
     Cart.instance
         .clear(); // a shared phone must not hand the next person this cart
+    Prefs.instance.set('food:address', null);
   }
 
   void _authLost(ApiException e) {

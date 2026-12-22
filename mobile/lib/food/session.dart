@@ -81,7 +81,8 @@ class FoodSession extends ChangeNotifier {
     _manualChoice = false;
     _usingFallback = false;
     _events ??= _store?.foodEvents.listen(_onEvent);
-    if (_locate != null && point == null) {
+    if (_locate != null) {
+      point = null;
       unawaited(locateCurrent());
     } else if (point == null) {
       _applyFallback(notify: false);
