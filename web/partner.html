@@ -160,6 +160,12 @@ function pDishError(d) {
 }
 function pPhoneError(v) { return /^[6-9]\d{9}$/.test(String(v || "").replace(/^\+?91/, "").replace(/\D/g, "")) ? "" : "Enter your 10-digit mobile number."; }
 function pPinError(v) { return /^\d{4,8}$/.test(String(v || "")) ? "" : "Enter your 4 to 8 digit PIN."; }
+// who is logged in, in words a person recognises: "Karan · +91 98••••2211" (never the whole number)
+function pAccount(me) {
+  const m = me || {}, phone = String(m.phone || ""), email = String(m.email || "");
+  const contact = phone ? phone.slice(0, -8) + " " + phone.slice(-10, -8) + "••••" + phone.slice(-4) : email ? email.replace(/^(.).*(@.*)$/, "$1•••$2") : "";
+  return [m.nick, contact].filter(Boolean).join(" · ") || "an account without a name";
+}
 function pNewIds(seen, orders) { return (orders || []).map(o => o.id).filter(id => !seen.includes(id)); }
 // errors come as {error:{code,message}}
 function pError(status, data) {
@@ -258,7 +264,8 @@ async function boot() {
     st.list = (await api("GET", "/food/partner/restaurants")).items || [];
     st.me = await api("GET", "/me");
   } catch (e) { if (e.status === 401 || e.code === "signed_out_elsewhere") return onErr(e); return gate(`<h2>Couldn't open the page</h2><p>${esc(e.message)}</p><button class="btn" data-act="boot">Try again</button>`); }
-  if (!st.list.length) return gate(`<h2>No restaurant on this account</h2><p>The NeighborDoor team adds your restaurant with your mobile number. If you gave a different number, log in with that one, or ask the team to add this number.</p><button class="btn ghost" data-act="logout">Log out</button>`);
+  if (!st.list.length) return gate(`<h2>No restaurant on this account</h2><p>You are logged in as <b>${esc(pAccount(st.me))}</b>.</p>
+    <p>A restaurant opens only for the mobile number or Google account the NeighborDoor team added it with. If that is a different one, log out and log in with it, or ask the team to add this account to the restaurant's team.</p><button class="btn" data-act="logout">Log out and use another account</button>`);
   st.rest = st.list.find(x => st.rest && x.id === st.rest.id) || st.list[0];
   st.seen = null; st.news = []; st.active = []; st.menu = null;
   shell(); show(st.tab); poll();
