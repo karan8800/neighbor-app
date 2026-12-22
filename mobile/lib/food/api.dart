@@ -116,6 +116,25 @@ class FoodApi {
   Future<FoodPlaced> buyDeal(String id, {required String addressId, required String idempotencyKey, int tipPaise = 0}) async =>
       FoodPlaced.parse(await _api.post('/food/deals/$id/order', {'addressId': addressId, 'tipPaise': tipPaise, 'idempotencyKey': idempotencyKey}));
 
+  /// Active promotional, sponsor and affiliate banners for this area (up to 8).
+  Future<List<FoodBanner>> banners(double lat, double lng) async =>
+      asList((await _api.get('/food/banners', _at(lat, lng)))['items']).map(FoodBanner.parse).whereType<FoodBanner>().toList();
+
+  /// Records first-party impressions for shown banners in one batched request.
+  Future<void> bannerSeen(List<String> ids) async {
+    if (ids.isEmpty) return;
+    await _api.post('/food/banners/seen', {'ids': ids.take(8).toList()});
+  }
+
+  /// Logs a tap on a banner and returns its latest destination from the server.
+  Future<FoodBannerAction> bannerClick(String id) async {
+    final r = await _api.post('/food/banners/$id/click');
+    return FoodBannerAction(
+      actionType: asStr(r['actionType'], 20).toLowerCase(),
+      actionTarget: asStr(r['actionTarget'], 500),
+    );
+  }
+
   static FoodOrder _order(Map<String, dynamic> r) {
     final o = FoodOrder.parse(r['order']);
     if (o == null) throw ApiException('unknown', "That didn't go through. Please try again.");
@@ -160,4 +179,9 @@ class FoodPlaced {
     if (o == null) throw ApiException('unknown', "That didn't go through. Please try again.");
     return FoodPlaced(o, FoodCheckout.parse(r['checkout']));
   }
+}
+
+class FoodBannerAction {
+  const FoodBannerAction({required this.actionType, this.actionTarget = ''});
+  final String actionType, actionTarget;
 }

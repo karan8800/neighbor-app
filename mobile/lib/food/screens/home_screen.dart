@@ -6,6 +6,7 @@ import '../../core/api.dart';
 import '../../core/store.dart';
 import '../../ui/theme.dart';
 import '../api.dart';
+import '../banner_carousel.dart';
 import '../models.dart';
 import '../session.dart';
 import '../theme.dart';
@@ -39,6 +40,8 @@ class _FoodHomeScreenState extends State<FoodHomeScreen> {
   late final FoodSession _session = widget.session ?? FoodSession.instance;
   FoodHome? _home;
   List<FoodDish> _dishes = const [];
+  List<FoodBanner> _banners = const [];
+  final Set<String> _seenBanners = {};
   bool _more = false;
   String? _error;
   String _loadedFor = '', _loadedTitle = '';
@@ -83,24 +86,48 @@ class _FoodHomeScreenState extends State<FoodHomeScreen> {
       setState(() {
         _home = null;
         _dishes = const [];
+        _banners = const [];
         _error = null;
       });
       return;
     }
     try {
-      final results = await Future.wait([_api.home(p.lat, p.lng), _api.gallery(p.lat, p.lng, limit: _preview)]);
+      final results = await Future.wait([
+        _api.home(p.lat, p.lng),
+        _api.gallery(p.lat, p.lng, limit: _preview),
+        _fetchBanners(p.lat, p.lng),
+      ]);
       if (!mounted || load != _load) return;
-      final home = results[0] as FoodHome, page = results[1] as FoodGalleryPage;
+      final home = results[0] as FoodHome, page = results[1] as FoodGalleryPage, banners = results[2] as List<FoodBanner>;
       setState(() {
         _home = home;
         _dishes = page.dishes;
+        _banners = banners;
         _more = page.next.isNotEmpty;
         _error = null;
       });
+      if (home.served) _reportSeen(banners);
     } on ApiException catch (e) {
       if (!mounted || load != _load) return;
       setState(() => _error = e.message);
     }
+  }
+
+  Future<List<FoodBanner>> _fetchBanners(double lat, double lng) async {
+    try {
+      return await _api.banners(lat, lng);
+    } on ApiException {
+      return const []; // banners are optional: a hiccup here never breaks Food Home
+    }
+  }
+
+  void _reportSeen(List<FoodBanner> banners) {
+    final fresh = [
+      for (final b in banners)
+        if (_seenBanners.add(b.id)) b.id,
+    ];
+    if (fresh.isEmpty) return;
+    unawaited(_api.bannerSeen(fresh).catchError((Object _) {}));
   }
 
   Future<void> _refresh() async {
@@ -114,7 +141,6 @@ class _FoodHomeScreenState extends State<FoodHomeScreen> {
       await _fetch();
     }
   }
-
   void _openGallery({bool search = false}) =>
       unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FoodGalleryScreen(focusSearch: search))));
 
@@ -218,6 +244,13 @@ class _FoodHomeScreenState extends State<FoodHomeScreen> {
                 ),
               )
             else ...[
+              if (_banners.isNotEmpty)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(Sp.side, 0, Sp.side, Sp.x4),
+                  sliver: SliverToBoxAdapter(
+                    child: FoodBannerCarousel(banners: _banners, api: _api),
+                  ),
+                ),
               if (home.ordersPaused)
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(Sp.side, 0, Sp.side, Sp.x4),
