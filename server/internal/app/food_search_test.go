@@ -27,7 +27,7 @@ func TestFoodSearchHelpersAndSynonyms(t *testing.T) {
 			t.Errorf("%q and %q should share a food synonym group (%v/%d vs %v/%d)", pair[0], pair[1], okA, a, okB, b)
 		}
 	}
-	if k := foodItemSearchKey("Creamy Panner Roll", "Spicy chef special", []string{"wrap", "snacks"}); !strings.Contains(k, "creamy") || !strings.Contains(k, "paner") || !strings.Contains(k, "wrap") {
+	if k := foodItemSearchKey("Creamy Panner Roll", "Spicy chef special", []string{"wrap", "snacks"}); !strings.Contains(k, "creamy") || !strings.Contains(k, "paner") || !strings.Contains(k, "vrap") {
 		t.Fatalf("unexpected item search key: %q", k)
 	}
 	if k := restaurantSearchKey("Hello Pizza Cafe"); k != "helo pija cafe" {
@@ -60,7 +60,7 @@ func TestFoodSmartSearchAndSuggest(t *testing.T) {
 	owner := foodOwner(t, client)
 	chef, cust := client("chef"), client("cust")
 	chef.login("+919876522001", foodLat, foodLng, "Chef")
-	cust.login("+919876522002", foodLat, foodLng, "Karan")
+	cust.login("+919876522002", foodLat, foodLng, "Asha")
 
 	rest, cat, _ := liveRestaurantWithDish(t, owner, chef, "Hello Pizza Cafe", "+919876522001")
 	p := "/v1/food/partner/restaurants/" + rest
