@@ -138,3 +138,7 @@ test('errors: the server\'s own words, or a friendly line', () => {
   assert.match(h.pError(0, null).message, /connection/);
   assert.match(h.pError(400, {}).message, /try again/);
 });
+test('login: a way in when no SMS code comes', () => {
+  assert.match(html, /<a href="\/">Log in on the NeighborDoor website<\/a>/);
+  assert.match(html, /r\.devAdmin/, 'a team number is told its code is not sent by SMS');
+});

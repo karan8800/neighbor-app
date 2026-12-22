@@ -30,6 +30,7 @@ label { display: grid; gap: 4px; font-weight: 600; font-size: 14px; }
 .pill { display: inline-block; padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; background: var(--line); white-space: nowrap; }
 .pill.good { background: var(--soft); color: var(--good); } .pill.bad { color: var(--bad); } .pill.warn { color: var(--warn); }
 .err { color: var(--bad); font-weight: 600; }
+a { color: var(--good); font-weight: 700; }
 .empty { text-align: center; padding: 36px 16px; color: var(--muted); }
 
 .app { display: grid; grid-template-columns: 190px minmax(0, 1fr) 330px; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
@@ -205,6 +206,7 @@ function loginScreen(why) {
     ${why ? `<p class="err">${esc(why)}</p>` : ""}
     <form id="f" class="stack" novalidate><label>Mobile number<input id="phone" inputmode="numeric" autocomplete="tel-national" maxlength="14" placeholder="10-digit mobile number"></label>
     <p class="err" id="e" role="alert" hidden></p><button class="btn" id="go">Send code</button></form>
+    <p class="small muted">No code, or you use Google to log in? <a href="/">Log in on the NeighborDoor website</a> in this browser, then open this page again.</p>
     <p class="small muted">Logging in here logs this account out of any other device.</p>`);
   const show = m => { $("#e").textContent = m; $("#e").hidden = false; };
   $("#f").addEventListener("submit", async ev => {
@@ -212,13 +214,14 @@ function loginScreen(why) {
     const digits = $("#phone").value.replace(/^\+?91/, "").replace(/\D/g, ""), bad = pPhoneError(digits);
     if (bad) return show(bad);
     $("#go").disabled = true;
-    try { const r = await api("POST", "/auth/otp", { phone: digits }); codeScreen(digits, r.devCode); }
+    try { const r = await api("POST", "/auth/otp", { phone: digits }); codeScreen(digits, r.devCode, r.devAdmin); }
     catch (e) { show(e.message); $("#go").disabled = false; }
   });
   setTimeout(() => $("#phone") && $("#phone").focus(), 30);
 }
-function codeScreen(phone, devCode) {
-  gate(`<h2>Enter the code</h2><p class="muted">We sent a code by SMS to ${esc(phone)}.${devCode ? ` Test code: <b>${esc(devCode)}</b>` : ""}</p>
+function codeScreen(phone, devCode, staffNumber) {
+  gate(`<h2>Enter the code</h2><p class="muted">${devCode ? `Test code for ${esc(phone)}: <b>${esc(devCode)}</b>` : staffNumber ? `The code for ${esc(phone)} is not sent by SMS. It is a NeighborDoor team number: log in on the NeighborDoor website instead.` : `We sent a code by SMS to ${esc(phone)}.`}</p>
+    <p class="small muted">No code? <a href="/">Log in on the NeighborDoor website</a> in this browser, then open this page again.</p>
     <form id="f" class="stack" novalidate><label>Code<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label>
     <p class="err" id="e" role="alert" hidden></p><button class="btn" id="go">Continue</button><button type="button" class="btn ghost" data-act="relogin">Change number</button></form>`);
   $("#f").addEventListener("submit", async ev => {

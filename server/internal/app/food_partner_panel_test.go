@@ -165,3 +165,39 @@ func TestPartnerPageIsServed(t *testing.T) {
 		t.Fatalf("restaurants without a login: %d", code)
 	}
 }
+
+// A restaurant's owner who signed up with Google has no phone number on the account: staff name them by email.
+func TestRestaurantOwnerByGoogleEmail(t *testing.T) {
+	_, client := setup(t)
+	owner := foodOwner(t, client)
+	chef := client("chef")
+	chef.login("+919876500061", foodLat, foodLng, "Chef")
+	if _, err := testApp.db.Exec(`UPDATE users SET email = 'Chef.Sharma@gmail.com' WHERE phone = '+919876500061'`); err != nil {
+		t.Fatal(err)
+	}
+	body := func(extra map[string]any) map[string]any {
+		b := map[string]any{"name": "Sharma Kitchen", "address": "Shop 4, C Block Market, Sector 62", "lat": foodLat, "lng": foodLng, "commissionBps": 1500}
+		for k, v := range extra {
+			b[k] = v
+		}
+		return b
+	}
+	for name, b := range map[string]map[string]any{
+		"nobody named":            body(nil),
+		"unknown email":           body(map[string]any{"ownerEmail": "nobody@gmail.com", "phone": "+919876500063"}),
+		"email, no kitchen phone": body(map[string]any{"ownerEmail": "chef.sharma@gmail.com"}),
+		"bad owner phone":         body(map[string]any{"ownerPhone": "12345", "ownerEmail": "chef.sharma@gmail.com", "phone": "+919876500063"}),
+	} {
+		if code, out := owner.do("POST", "/v1/admin/food/restaurants", b); code != 400 {
+			t.Fatalf("%s: %d %v", name, code, out)
+		}
+	}
+	out := owner.must("POST", "/v1/admin/food/restaurants", body(map[string]any{"ownerEmail": " chef.sharma@GMAIL.com ", "phone": "+919876500063"}))
+	if out["status"] != "draft" || out["phone"] != "+919876500063" {
+		t.Fatalf("created: %v", out)
+	}
+	mine := chef.must("GET", "/v1/food/partner/restaurants", nil)["items"].([]any)
+	if len(mine) != 1 || mine[0].(map[string]any)["id"] != out["id"] || mine[0].(map[string]any)["role"] != "owner" {
+		t.Fatalf("the Google owner runs the restaurant: %v", mine)
+	}
+}

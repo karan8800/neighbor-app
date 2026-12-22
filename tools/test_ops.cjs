@@ -7,7 +7,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../web/ops.html'), 'utf8');
 const NAMES = ['OPS_TABS', 'OPS_STATUS', 'OPS_FLAGS', 'OPS_ACTIONS', 'opsEsc', 'opsInr', 'opsPaise', 'opsStatus', 'opsStatusTone', 'opsFlag', 'opsRole', 'opsCan', 'opsTabs',
-  'opsOrderFromHash', 'opsAgo', 'opsTime', 'opsRefundPlan', 'opsError', 'opsVideoLink', 'opsSeconds', 'OPS_REEL_VIEWS', 'OPS_REEL_ACTIONS'];
+  'opsOrderFromHash', 'opsAgo', 'opsTime', 'opsRefundPlan', 'opsError', 'opsVideoLink', 'opsSeconds', 'OPS_REEL_VIEWS', 'OPS_REEL_ACTIONS',
+  'OPS_REST_STATUS', 'opsRestMoves', 'opsLatLng', 'opsRestaurantBody'];
 function helpers() {
   const from = '// ---------- ops helpers ----------', to = '// ---------- end ops helpers ----------';
   const start = html.indexOf(from), end = html.indexOf(to, start);
@@ -121,4 +122,38 @@ test('reels: the tab needs its permission and a video link is only ever a plain 
   assert.deepEqual(Array.from(h.OPS_REEL_VIEWS, v => v[0]), ['review', 'live', 'rejected', 'removed']);
   assert.deepEqual(Object.keys(h.OPS_REEL_ACTIONS), ['approve', 'reject', 'remove']);
   assert.match(html, /target="_blank" rel="noopener noreferrer"/, 'the video tab cannot reach back into the desk');
+});
+test('restaurants: the tab needs its permission and each status offers only the moves the server allows', () => {
+  const h = helpers(), ids = me => Array.from(h.opsTabs(me), t => t[0]);
+  assert.deepEqual(ids({ permissions: ['manage_restaurants'] }), ['restaurants']);
+  assert.ok(!ids({ permissions: ['view_orders', 'refund_orders', 'manage_staff'] }).includes('restaurants'));
+  const moves = s => Array.from(h.opsRestMoves(s), m => m[0]);
+  assert.deepEqual(moves('draft'), ['inspect', 'closed'], 'a kitchen nobody visited cannot go live');
+  assert.deepEqual(moves('inspected'), ['live', 'closed']);
+  assert.deepEqual(moves('live'), ['paused', 'suspended']);
+  assert.deepEqual(moves('paused'), ['live', 'suspended']);
+  assert.deepEqual(moves('suspended'), ['live', 'closed']);
+  assert.deepEqual(moves('closed'), []);
+  assert.deepEqual(moves('odd'), []);
+  for (const s of ['draft', 'inspected', 'live', 'paused', 'suspended', 'closed']) assert.ok(h.OPS_REST_STATUS[s], s);
+});
+test('restaurants: the location is a place in India copied from Google Maps', () => {
+  const h = helpers();
+  assert.deepEqual({ ...h.opsLatLng('28.6280, 77.3649') }, { lat: 28.628, lng: 77.3649 });
+  assert.deepEqual({ ...h.opsLatLng(' 28.6280 77.3649 ') }, { lat: 28.628, lng: 77.3649 });
+  for (const bad of ['', 'Noida', '77.3649, 28.6280', '0, 0', '28.6', '28.6, 77.3, 5', null]) assert.equal(h.opsLatLng(bad), null, String(bad));
+});
+test('restaurants: the Add form becomes the body the server wants', () => {
+  const h = helpers();
+  const form = { name: ' Hello Pizza Cafe ', address: 'Shop 4, Sector 62, Noida', location: '28.6280, 77.3649', owner: '+91 98765 43210', phone: '', commission: '15', fssai: '', gstin: '', minOrder: '99', prep: '' };
+  assert.deepEqual(JSON.parse(JSON.stringify(h.opsRestaurantBody(form).body)),
+    { name: 'Hello Pizza Cafe', address: 'Shop 4, Sector 62, Noida', lat: 28.628, lng: 77.3649, commissionBps: 1500, ownerPhone: '+919876543210', minOrderPaise: 9900 });
+  const google = h.opsRestaurantBody({ ...form, owner: 'chef@gmail.com', phone: '98765 43210', commission: '12.5', prep: '25' }).body;
+  assert.equal(google.ownerEmail, 'chef@gmail.com');
+  assert.equal(google.ownerPhone, undefined);
+  assert.equal(google.phone, '9876543210');
+  assert.equal(google.commissionBps, 1250);
+  assert.equal(google.prepMinutes, 25);
+  for (const bad of [{ name: '' }, { address: 'x' }, { location: 'Noida' }, { commission: '' }, { commission: '18' }, { commission: 'abc' }, { owner: '' }, { owner: 'chef@gmail.com', phone: '' }, { minOrder: 'abc' }, { prep: '2' }, { prep: '20.5' }])
+    assert.ok(h.opsRestaurantBody({ ...form, ...bad }).error, JSON.stringify(bad));
 });
