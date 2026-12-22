@@ -163,7 +163,7 @@ function pPinError(v) { return /^\d{4,8}$/.test(String(v || "")) ? "" : "Enter y
 // who is logged in, in words a person recognises: "Karan · +91 98••••2211" (never the whole number)
 function pAccount(me) {
   const m = me || {}, phone = String(m.phone || ""), email = String(m.email || "");
-  const contact = phone ? phone.slice(0, -8) + " " + phone.slice(-10, -8) + "••••" + phone.slice(-4) : email ? email.replace(/^(.).*(@.*)$/, "$1•••$2") : "";
+  const contact = phone ? phone.slice(0, -10) + " " + phone.slice(-10, -8) + "••••" + phone.slice(-4) : email ? email.replace(/^(.).*(@.*)$/, "$1•••$2") : "";
   return [m.nick, contact].filter(Boolean).join(" · ") || "an account without a name";
 }
 function pNewIds(seen, orders) { return (orders || []).map(o => o.id).filter(id => !seen.includes(id)); }
