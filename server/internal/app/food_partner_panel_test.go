@@ -274,3 +274,72 @@ func TestRestaurantTeam(t *testing.T) {
 		t.Fatalf("removed member read the menu: %d", code)
 	}
 }
+
+// A live restaurant automatically serves customers within food_settings.max_distance_m by road — no manual
+// delivery zone needed — and its team can update the kitchen pin from /partner.
+func TestPartnerAutoAreaAndLocation(t *testing.T) {
+	_, client := setup(t)
+	owner := foodOwner(t, client)
+	chef := client("chef")
+	chef.login("+919876500092", foodLat, foodLng, "Chef")
+	customer := client("customer")
+	customer.login("+919876500093", foodLat, foodLng, "Asha")
+	owner.must("PUT", "/v1/admin/services/food", map[string]any{"enabled": true, "reason": "auto area test"})
+	restID, _, itemID := liveRestaurantWithDish(t, owner, chef, "Auto Pizza", "+919876500092")
+
+	// No service_areas row exists, yet a customer near the live restaurant is served automatically.
+	nearLat, nearLng := northOf(1000)
+	if h := customer.must("GET", fmt.Sprintf("/v1/food/home?lat=%v&lng=%v", nearLat, nearLng), nil); h["served"] != true || len(h["restaurants"].([]any)) != 1 {
+		t.Fatalf("near a live restaurant with no manual area: %v", h)
+	}
+	if g := customer.must("GET", fmt.Sprintf("/v1/food/gallery?lat=%v&lng=%v", nearLat, nearLng), nil); g["served"] != true || len(g["items"].([]any)) != 1 {
+		t.Fatalf("gallery near a live restaurant with no manual area: %v", g)
+	}
+	if code, out := customer.do("POST", "/v1/food/quote", map[string]any{"restaurantId": restID, "lat": nearLat, "lng": nearLng, "lines": []map[string]any{{"itemId": itemID, "qty": 1}}}); code != 200 {
+		t.Fatalf("quote near live restaurant: %d %v", code, out)
+	}
+
+	// Past 5 km by road (4.2 km straight = 5.46 km road): not served.
+	farLat, farLng := northOf(4200)
+	if h := customer.must("GET", fmt.Sprintf("/v1/food/home?lat=%v&lng=%v", farLat, farLng), nil); h["served"] != false || len(h["restaurants"].([]any)) != 0 {
+		t.Fatalf("outside delivery radius: %v", h)
+	}
+	if code, out := customer.do("POST", "/v1/food/quote", map[string]any{"restaurantId": restID, "lat": farLat, "lng": farLng, "lines": []map[string]any{{"itemId": itemID, "qty": 1}}}); code != 409 || errCode(out) != "not_served" {
+		t.Fatalf("quote outside delivery radius: %d %v", code, out)
+	}
+
+	// Permissions and validation for updating the restaurant location from /partner.
+	locPath := "/v1/food/partner/restaurants/" + restID + "/location"
+	if code, _ := customer.do("PUT", locPath, map[string]any{"lat": 19.076, "lng": 72.8777}); code != 404 {
+		t.Fatalf("stranger updated location: %d", code)
+	}
+	for _, bad := range []map[string]any{
+		{"lat": 0, "lng": 0},
+		{"lat": 91, "lng": 77.3},
+		{"lat": 28.6},
+		{"lat": 28.628, "lng": 77.365, "accuracyM": -5},
+	} {
+		if code, _ := chef.do("PUT", locPath, bad); code != 400 {
+			t.Fatalf("bad location %v: %d", bad, code)
+		}
+	}
+
+	// Move the kitchen to Mumbai: old Noida point stops being served and Mumbai is served at once.
+	before := auditCount(t, "food.restaurant.location")
+	got := chef.must("PUT", locPath, map[string]any{"lat": 19.076, "lng": 72.8777, "accuracyM": 18})
+	if got["lat"] != 19.076 || got["lng"] != 72.8777 || auditCount(t, "food.restaurant.location") != before+1 {
+		t.Fatalf("move location: %v", got)
+	}
+	if h := customer.must("GET", fmt.Sprintf("/v1/food/home?lat=%v&lng=%v", nearLat, nearLng), nil); h["served"] != false {
+		t.Fatalf("old point should no longer be served: %v", h)
+	}
+	if h := customer.must("GET", "/v1/food/home?lat=19.076&lng=72.8777", nil); h["served"] != true || len(h["restaurants"].([]any)) != 1 {
+		t.Fatalf("new point should be served automatically: %v", h)
+	}
+
+	// Pausing the restaurant removes its automatic coverage.
+	owner.must("POST", "/v1/admin/food/restaurants/"+restID+"/status", map[string]any{"to": "paused", "reason": "closed for repair"})
+	if h := customer.must("GET", "/v1/food/home?lat=19.076&lng=72.8777", nil); h["served"] != false {
+		t.Fatalf("paused restaurant should not serve area: %v", h)
+	}
+}

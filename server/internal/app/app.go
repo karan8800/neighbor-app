@@ -248,6 +248,7 @@ func (a *App) Routes() http.Handler {
 					r.Route("/partner/restaurants/{id}", func(r chi.Router) {
 						r.Get("/", h(a.partnerRestaurantDetail))
 						r.Put("/logo", h(a.partnerSetLogo))
+						r.Put("/location", h(a.partnerSetLocation))
 						r.Get("/earnings", h(a.partnerEarnings))
 						r.Get("/history", h(a.partnerHistory))
 						r.Get("/reels", h(a.partnerReels))

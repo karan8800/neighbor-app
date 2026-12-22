@@ -166,6 +166,26 @@ function pAccount(me) {
   const contact = phone ? phone.slice(0, -10) + " " + phone.slice(-10, -8) + "••••" + phone.slice(-4) : email ? email.replace(/^(.).*(@.*)$/, "$1•••$2") : "";
   return [m.nick, contact].filter(Boolean).join(" · ") || "an account without a name";
 }
+function pLatLng(lat, lng) {
+  if (lat == null || lng == null || lat === "" || lng === "") return "Not set";
+  const a = Number(lat), b = Number(lng);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || (a === 0 && b === 0)) return "Not set";
+  return a.toFixed(5) + ", " + b.toFixed(5);
+}
+function pDistM(lat1, lng1, lat2, lng2) {
+  const rad = d => d * Math.PI / 180, dLat = rad(lat2 - lat1), dLng = rad(lng2 - lng1);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+function pDistText(m) { return m < 1000 ? Math.round(m) + " m" : (m / 1000).toFixed(1) + " km"; }
+// Ask to move the restaurant pin only when the browser has an accurate GPS fix clearly away from the saved spot.
+function pLocPrompt(rest, fix) {
+  if (!rest || !fix || !Number.isFinite(fix.lat) || !Number.isFinite(fix.lng)) return null;
+  if (!Number.isFinite(fix.accuracy) || fix.accuracy <= 0 || fix.accuracy > 100) return null;
+  const d = pDistM(Number(rest.lat), Number(rest.lng), fix.lat, fix.lng);
+  if (!Number.isFinite(d) || d <= 300) return null;
+  return { lat: fix.lat, lng: fix.lng, accuracyM: Math.round(fix.accuracy), distanceM: Math.round(d) };
+}
 function pNewIds(seen, orders) { return (orders || []).map(o => o.id).filter(id => !seen.includes(id)); }
 // errors come as {error:{code,message}}
 function pError(status, data) {
@@ -178,7 +198,7 @@ function pError(status, data) {
 
 const $ = s => document.querySelector(s), esc = pEsc;
 const st = { me: null, list: [], rest: null, tab: "home", seq: 0, timer: null, tick: null, news: [], active: [], seen: null, alarm: null, audio: null,
-  range: { history: pRange("today", Date.now()), earnings: pRange("week", Date.now()) }, history: { items: [], next: "" }, menu: null, busy: false };
+  range: { history: pRange("today", Date.now()), earnings: pRange("week", Date.now()) }, history: { items: [], next: "" }, menu: null, busy: false, locPrompt: null, locSkip: {} };
 
 async function api(method, path, body, raw) {
   const opt = { method, credentials: "same-origin", headers: { "X-Requested-With": "neighbor" } };
@@ -267,8 +287,8 @@ async function boot() {
   if (!st.list.length) return gate(`<h2>No restaurant on this account</h2><p>You are logged in as <b>${esc(pAccount(st.me))}</b>.</p>
     <p>A restaurant opens only for the mobile number or Google account the NeighborDoor team added it with. If that is a different one, log out and log in with it, or ask the team to add this account to the restaurant's team.</p><button class="btn" data-act="logout">Log out and use another account</button>`);
   st.rest = st.list.find(x => st.rest && x.id === st.rest.id) || st.list[0];
-  st.seen = null; st.news = []; st.active = []; st.menu = null;
-  shell(); show(st.tab); poll();
+  st.seen = null; st.news = []; st.active = []; st.menu = null; st.locPrompt = null;
+  shell(); show(st.tab); poll(); checkKitchenLoc();
   clearInterval(st.timer); st.timer = setInterval(poll, 6000);
   clearInterval(st.tick); st.tick = setInterval(renderLive, 1000);
 }
@@ -412,6 +432,48 @@ async function uploadPhoto(file) {
   return (await api("POST", "/uploads?kind=photo", undefined, blob)).id;
 }
 
+// ---------- kitchen location ----------
+function readGPS() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error("This browser can't read your location."));
+    navigator.geolocation.getCurrentPosition(
+      pos => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+      err => reject(new Error(err && err.code === 1 ? "Location permission is blocked. Allow it in your browser settings and try again." : "Couldn't get your location right now. Try again.")),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  });
+}
+async function checkKitchenLoc() {
+  const rest = st.rest;
+  if (!rest || st.locSkip[rest.id] || !navigator.geolocation || !navigator.permissions || !navigator.permissions.query) return;
+  try {
+    const p = await navigator.permissions.query({ name: "geolocation" });
+    if (p.state !== "granted") return;
+    const fix = await readGPS();
+    if (!st.rest || st.rest.id !== rest.id || st.locSkip[rest.id]) return;
+    const prompt = pLocPrompt(st.rest, fix);
+    if (prompt) { st.locPrompt = prompt; if (st.tab === "home" && !$("#dlg").open) show("home", true); }
+  } catch {}
+}
+async function saveKitchenLoc(lat, lng, accuracyM) {
+  const out = await api("PUT", rp("/location"), { lat, lng, accuracyM });
+  st.rest.lat = out.lat; st.rest.lng = out.lng;
+  st.list = st.list.map(x => x.id === st.rest.id ? { ...x, lat: out.lat, lng: out.lng } : x);
+  st.locPrompt = null;
+  if (st.tab === "home" || st.tab === "profile") show(st.tab, true);
+}
+async function useCurrentLoc() {
+  const btn = $("#locNowBtn"); if (btn) btn.disabled = true;
+  try {
+    const fix = await readGPS();
+    const d = pDistM(Number(st.rest.lat), Number(st.rest.lng), fix.lat, fix.lng);
+    if (fix.accuracy > 150 && !confirm(`This reading is only accurate to about ${pDistText(fix.accuracy)} (common on laptops). Update the restaurant location anyway?`)) return;
+    if (fix.accuracy <= 150 && d > 1000 && !confirm(`This is ${pDistText(d)} away from the saved restaurant location. Are you at the kitchen right now?`)) return;
+    await saveKitchenLoc(fix.lat, fix.lng, fix.accuracy);
+    toast("Restaurant location updated.");
+  } catch (e) { onErr(e); } finally { if (btn) btn.disabled = false; }
+}
+
 // ---------- sections ----------
 const VIEWS = { home: viewHome, history: viewHistory, earnings: viewEarnings, menu: viewMenu, profile: viewProfile, reels: viewReels, help: viewHelp };
 async function show(tab, quiet) {
@@ -437,7 +499,9 @@ async function viewHome() {
   const today = pRange("today", Date.now()), q = `?from=${today.from}&to=${today.to}`;
   const [earn, hist] = await Promise.all([api("GET", rp("/earnings" + q)), api("GET", rp("/history" + q))]);
   const r = st.rest, t = earn.totals || {};
-  return `<div class="stack"><h2>Today</h2>
+  const locCard = st.locPrompt ? `<div class="card row"><div class="grow"><b>Are you at the kitchen right now?</b><div class="small muted">Your device looks ${esc(pDistText(st.locPrompt.distanceM))} away from the saved location. Updating it shows your restaurant to customers nearby.</div></div>
+    <button class="btn sm" data-act="loc-save">Update location</button><button class="btn sm ghost" data-act="loc-dismiss">Not now</button></div>` : "";
+  return `<div class="stack"><h2>Today</h2>${locCard}
     <div class="grid"><div class="card stat"><span class="muted">New orders</span><b>${st.news.length}</b></div><div class="card stat"><span class="muted">Being made or on the way</span><b>${st.active.length}</b></div>
     <div class="card stat"><span class="muted">Delivered today</span><b>${esc(t.orders || 0)}</b></div><div class="card stat"><span class="muted">You earned today</span><b>${pInr(t.netPaise)}</b></div></div>
     <div class="card stack"><h3>Kitchen is busy?</h3><p class="muted small">For one hour customers see a longer cooking time, so you are not late.</p>
@@ -523,6 +587,9 @@ async function viewProfile() {
       <div class="tablewrap"><table><tbody>${line("Name", r.name)}${line("Address", r.address)}${line("Kitchen phone", r.phone)}${line("FSSAI number", r.fssaiNo)}${line("GSTIN", r.gstin)}
       ${line("Commission", (Number(r.commissionBps || 0) / 100) + "%")}${line("Smallest order", pInr(r.minOrderPaise))}${line("Cooking time", (r.prepMinutes || 0) + " minutes")}${line("Status", r.status === "live" ? "Live on NeighborDoor" : "Not live yet")}</tbody></table></div>
       <p class="small muted">To change these details, write to us in the Help Centre. The NeighborDoor team checks every change.</p></div>
+    <div class="card stack"><h3>Restaurant location</h3>
+      <p class="small muted">Saved pin: <b>${esc(pLatLng(r.lat, r.lng))}</b>. When your restaurant is Live and Open, customers within 5 km by road (~3.8 km straight line) see it automatically.</p>
+      <div class="row"><button class="btn sm" id="locNowBtn" data-act="loc-now">Use my current location</button></div></div>
     <div class="card stack"><h3>Your account</h3><p>${esc(st.me.nick || "")} · ${esc(st.me.phone || st.me.email || "")}</p>
       <form id="pinForm" class="stack" novalidate style="max-width:360px"><b>Change PIN</b><label>Current PIN<input id="p0" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></label>
       <label>New PIN<input id="p1" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></label><label>New PIN again<input id="p2" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></label>
@@ -587,10 +654,13 @@ document.addEventListener("click", ev => {
     await api("PUT", rp("/items/" + encodeURIComponent(b.dataset.id) + "/available"), { available: want }); show("menu", true);
   });
   else if (a === "unlogo") act(async () => { await api("PUT", rp("/logo"), { photoId: "" }); show("profile", true); }, "Logo removed.");
+  else if (a === "loc-now") useCurrentLoc();
+  else if (a === "loc-save") act(async () => { if (st.locPrompt) await saveKitchenLoc(st.locPrompt.lat, st.locPrompt.lng, st.locPrompt.accuracyM); }, "Restaurant location updated.");
+  else if (a === "loc-dismiss") { st.locSkip[st.rest.id] = true; st.locPrompt = null; show("home", true); }
   else if (a === "callme") act(async () => { const out = await api("POST", "/support/call"); $("#helpCard").outerHTML = helpCard(out); }, "We will call you.");
 });
 document.addEventListener("change", ev => {
-  if (ev.target.id === "pick") { st.rest = st.list.find(x => x.id === ev.target.value) || st.rest; st.seen = null; st.news = []; st.active = []; alarm(false); renderTop(); renderLive(); show(st.tab); poll(); }
+  if (ev.target.id === "pick") { st.rest = st.list.find(x => x.id === ev.target.value) || st.rest; st.seen = null; st.news = []; st.active = []; st.locPrompt = null; alarm(false); renderTop(); renderLive(); show(st.tab); poll(); checkKitchenLoc(); }
   if (ev.target.id === "logoFile" && ev.target.files[0]) act(async () => { const photoId = await uploadPhoto(ev.target.files[0]); await api("PUT", rp("/logo"), { photoId }); show("profile", true); }, "Logo saved.");
 });
 document.addEventListener("submit", ev => {

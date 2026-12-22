@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../web/partner.html'), 'utf8');
 const NAMES = ['P_TABS', 'P_STATUS', 'P_RIDER', 'P_REJECT_REASONS', 'pEsc', 'pInr', 'pPaise', 'pStatus', 'pStatusTone', 'pRider', 'pUploadId', 'pPhoto', 'pDay', 'pRange',
-  'pRangeError', 'pTime', 'pDate', 'pLeft', 'pActions', 'pDishError', 'pPhoneError', 'pPinError', 'pNewIds', 'pError', 'pAccount'];
+  'pRangeError', 'pTime', 'pDate', 'pLeft', 'pActions', 'pDishError', 'pPhoneError', 'pPinError', 'pNewIds', 'pError', 'pAccount', 'pLatLng', 'pDistM', 'pDistText', 'pLocPrompt'];
 function helpers() {
   const from = '// ---------- partner helpers ----------', to = '// ---------- end partner helpers ----------';
   const start = html.indexOf(from), end = html.indexOf(to, start);
@@ -148,4 +148,22 @@ test('the page says who is logged in without showing the whole number', () => {
   assert.equal(h.pAccount({ nick: '', email: 'chef.sharma@gmail.com' }), 'c•••@gmail.com');
   assert.equal(h.pAccount(null), 'an account without a name');
   assert.match(html, /You are logged in as/);
+});
+test('kitchen location helpers and safe auto-prompt', () => {
+  const h = helpers();
+  assert.equal(h.pLatLng(28.628, 77.3649), '28.62800, 77.36490');
+  assert.equal(h.pLatLng(0, 0), 'Not set');
+  assert.equal(h.pLatLng(null, 77.3), 'Not set');
+  assert.equal(h.pDistText(180), '180 m');
+  assert.equal(h.pDistText(1420), '1.4 km');
+  const rest = { lat: 28.628, lng: 77.3649 };
+  // close enough: no prompt
+  assert.equal(h.pLocPrompt(rest, { lat: 28.629, lng: 77.3649, accuracy: 20 }), null);
+  // noisy laptop IP fix: no auto-prompt
+  assert.equal(h.pLocPrompt(rest, { lat: 28.65, lng: 77.39, accuracy: 500 }), null);
+  // accurate GPS clearly away from the saved pin: prompt with distance
+  const p = h.pLocPrompt(rest, { lat: 28.64, lng: 77.3649, accuracy: 25 });
+  assert.ok(p && p.distanceM > 1000 && p.accuracyM === 25);
+  assert.match(html, /Use my current location/);
+  assert.match(html, /\/location/);
 });

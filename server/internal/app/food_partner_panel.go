@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -122,6 +123,58 @@ func (a *App) partnerSetLogo(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return ok(w, map[string]any{"logo": *in.PhotoID})
+}
+
+// PUT /v1/food/partner/restaurants/{id}/location {lat, lng, accuracyM?}: updates the restaurant's pin so
+// customers around the real kitchen automatically see it. Every change is audited.
+func (a *App) partnerSetLocation(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Lat       *float64 `json:"lat"`
+		Lng       *float64 `json:"lng"`
+		AccuracyM *float64 `json:"accuracyM"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if in.Lat == nil || in.Lng == nil || !okLatLng(*in.Lat, *in.Lng) {
+		return badRequest("Pick a valid location for the restaurant.")
+	}
+	if in.AccuracyM != nil && (math.IsNaN(*in.AccuracyM) || math.IsInf(*in.AccuracyM, 0) || *in.AccuracyM < 0) {
+		return badRequest("That GPS reading doesn't look right. Try again.")
+	}
+	me, ctx := currentUser(r), r.Context()
+	if me.Paused {
+		return errPaused
+	}
+	if !a.rl.allow("ploc:"+me.PublicID, 10, 6) {
+		return errRate
+	}
+	tx, err := a.begin(ctx, "")
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	x, err := a.partnerRestaurant(r, tx, true, true)
+	if err != nil {
+		return err
+	}
+	if x.Lat != *in.Lat || x.Lng != *in.Lng {
+		if _, err := tx.ExecContext(ctx, `UPDATE restaurants SET loc = ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography, updated_at = now() WHERE id = $1`,
+			x.ID, *in.Lng, *in.Lat); err != nil {
+			return err
+		}
+		detail := map[string]any{"before": map[string]any{"lat": x.Lat, "lng": x.Lng}, "after": map[string]any{"lat": *in.Lat, "lng": *in.Lng}}
+		if in.AccuracyM != nil {
+			detail["accuracyM"] = math.Round(*in.AccuracyM)
+		}
+		if err := a.auditTx(r, tx, "food.restaurant.location", x.PublicID, detail); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return ok(w, map[string]any{"lat": *in.Lat, "lng": *in.Lng})
 }
 
 // partnerRange reads ?from=YYYY-MM-DD&to=YYYY-MM-DD as whole days in India; both default to today.

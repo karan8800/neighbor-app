@@ -401,7 +401,7 @@ async function loadKitchens() {
 // Restaurants: staff add one for its owner, visit the kitchen, then let it go live. The owner fills the menu at /partner.
 async function loadRestaurants() {
   const d = await api("GET", "/admin/food/restaurants");
-  return `<div class="bar"><button class="btn sm" data-act="rest-add">Add restaurant</button><span class="muted">The owner logs in at /partner and adds the menu. A restaurant shows to customers only when it is Live and switched Open.</span></div>
+  return `<div class="bar"><button class="btn sm" data-act="rest-add">Add restaurant</button><span class="muted">The owner logs in at /partner and adds the menu. When a restaurant is Live and Open, customers around it see it automatically (no manual area setup needed).</span></div>
     <div class="list">${d.items.length ? d.items.map(k => `<div class="row">
       <span class="l1"><b>${esc(k.name)}</b>${pill((OPS_REST_STATUS[k.status] || [k.status, ""])[0], (OPS_REST_STATUS[k.status] || ["", ""])[1])}${k.status === "live" ? pill(k.isOpen ? "Open" : "Closed now", k.isOpen ? "good" : "") : ""}</span>
       <span class="l2">${esc(k.address)} · Commission ${esc(Number(k.commissionBps || 0) / 100)}% · Kitchen phone ${esc(k.phone || "none")}</span>

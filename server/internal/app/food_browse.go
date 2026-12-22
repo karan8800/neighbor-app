@@ -30,14 +30,32 @@ func (x *restaurantRow) json(distanceM int) map[string]any {
 
 const pointSQL = `ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography` // $1 = lng, $2 = lat
 
-// servedArea returns the name of the enabled delivery area that contains the point, or "".
+// servedArea returns the name of the enabled delivery area that contains the point, or "Nearby" when a live
+// restaurant is within delivery distance (food_settings.max_distance_m by road). That way a restaurant that goes
+// live automatically serves customers around it without a manual delivery zone.
 func servedArea(ctx context.Context, q rowQueryer, lat, lng float64) (string, error) {
 	var name string
 	err := q.QueryRowContext(ctx, `SELECT name FROM service_areas WHERE enabled AND ST_Covers(area, `+pointSQL+`) ORDER BY id LIMIT 1`, lng, lat).Scan(&name)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+	if err == nil {
+		return name, nil
 	}
-	return name, err
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	var near bool
+	err = q.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM restaurants r JOIN food_settings s ON s.id = 1
+		WHERE r.status = 'live' AND r.archived_at IS NULL
+		  AND ST_DWithin(r.loc, `+pointSQL+`, s.max_distance_m / $3)
+		  AND ceil(ST_Distance(r.loc, `+pointSQL+`) * $3) <= s.max_distance_m
+	)`, lng, lat, roadFactor).Scan(&near)
+	if err != nil {
+		return "", err
+	}
+	if near {
+		return "Nearby", nil
+	}
+	return "", nil
 }
 
 const homeRestaurantLimit = 100
