@@ -55,6 +55,7 @@ class FoodSession extends ChangeNotifier {
 
   DeliveryPoint? point;
   bool locating = false;
+  bool get usingFallback => _usingFallback;
   List<FoodAddress> addresses = const [];
   bool addressesLoaded = false;
 
@@ -129,18 +130,26 @@ class FoodSession extends ChangeNotifier {
   }
 
   void _applyFallback({bool notify = true}) {
-    if (addresses.isNotEmpty) {
+    final me = _store?.me;
+    final nearby = me?.nearby;
+    if (nearby != null &&
+        nearby.source == 'gps' &&
+        nearby.usableAt(DateTime.now())) {
+      point = DeliveryPoint(
+        lat: nearby.lat!,
+        lng: nearby.lng!,
+        title: nearby.area.isEmpty ? 'Current location' : nearby.area,
+      );
+      _usingFallback = true;
+    } else if (addresses.isNotEmpty) {
       final saved = _prefs?.get(_addressKey);
       final current = point?.addressId ?? (saved is String ? saved : null);
       final keep = addresses.where((a) => a.id == current).firstOrNull ?? addresses.first;
       point = DeliveryPoint.of(keep);
       _usingFallback = true;
-    } else {
-      final me = _store?.me;
-      if (me != null && me.lat != null && me.lng != null) {
-        point = DeliveryPoint(lat: me.lat!, lng: me.lng!, title: me.area.isEmpty ? 'Your location' : me.area);
-        _usingFallback = true;
-      }
+    } else if (me != null && me.lat != null && me.lng != null) {
+      point = DeliveryPoint(lat: me.lat!, lng: me.lng!, title: me.area.isEmpty ? 'Your location' : me.area);
+      _usingFallback = true;
     }
     if (notify) notifyListeners();
   }

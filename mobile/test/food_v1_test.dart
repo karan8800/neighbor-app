@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:neighbor/core/api.dart';
 import 'package:neighbor/core/appearance.dart';
 import 'package:neighbor/core/geo.dart';
-import 'package:neighbor/core/models.dart' show Me, Place;
+import 'package:neighbor/core/models.dart' show Me, NearbyArea, Place, SiteConfig;
 import 'package:neighbor/core/store.dart';
 import 'package:neighbor/food/api.dart';
 import 'package:neighbor/food/cart.dart';
@@ -810,14 +810,57 @@ void main() {
       const saved = FoodAddress(id: 'a_1', label: 'home', flat: 'B-12', area: 'Sector 62', lat: 28.62, lng: 77.36);
       final api = _AddressFood([saved]);
 
-      // Failure fallback
-      final failing = FoodSession(api: api, locate: () async => throw GpsException('Denied'));
+      // Failure fallback marks usingFallback so refresh/resume retries GPS
+      var failNow = true;
+      final failing = FoodSession(
+        api: api,
+        locate: () async => failNow ? throw GpsException('Denied') : const GpsFix(28.628, 77.3649, 12),
+      );
       addTearDown(failing.stop);
       failing.start();
       await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
       expect(failing.locating, isFalse);
+      expect(failing.usingFallback, isTrue);
       expect(failing.point?.addressId, 'a_1');
+      failNow = false;
+      await failing.locateCurrent();
+      expect(failing.usingFallback, isFalse);
+      expect(failing.point?.lat, 28.628);
+      expect(failing.point?.addressId, isNull);
+
+      // Fresh server nearby GPS beats an old saved Bengaluru address/profile on fallback
+      final oldMe = AppStore.instance.me;
+      final oldCfg = AppStore.instance.config;
+      final oldPhase = AppStore.instance.phase;
+      addTearDown(() {
+        AppStore.instance.me = oldMe;
+        AppStore.instance.config = oldCfg;
+        AppStore.instance.phase = oldPhase;
+      });
+      AppStore.instance.me = Me(
+        lat: 12.9716,
+        lng: 77.5946,
+        area: 'RBI Layout, Bangalore South',
+        nearby: NearbyArea(
+          mode: 'auto',
+          source: 'gps',
+          area: 'Sector 62 A',
+          lat: 28.628,
+          lng: 77.3649,
+          updatedAt: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+      AppStore.instance.config = const SiteConfig(food: true);
+      AppStore.instance.phase = AppPhase.live;
+      expect(AppStore.instance.nearbyEnabled, isFalse, reason: 'food app owns GPS without NearbyService racing it');
+      final nearbyFallback = FoodSession(api: _AddressFood(const [FoodAddress(id: 'a_blr', label: 'home', flat: '12', area: 'Bengaluru', lat: 12.9716, lng: 77.5946)]), store: AppStore.instance, locate: () async => throw GpsException('Timeout'));
+      addTearDown(nearbyFallback.stop);
+      nearbyFallback.start();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(nearbyFallback.point?.lat, 28.628);
+      expect(nearbyFallback.point?.title, 'Sector 62 A');
 
       // Manual choice while GPS is running ignores late GPS response
       final lateGps = Completer<GpsFix>();

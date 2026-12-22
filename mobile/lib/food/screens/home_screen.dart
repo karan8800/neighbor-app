@@ -103,6 +103,18 @@ class _FoodHomeScreenState extends State<FoodHomeScreen> {
     }
   }
 
+  Future<void> _refresh() async {
+    if (_session.point == null || _session.usingFallback) {
+      final before = _loadedFor;
+      await _session.locateCurrent();
+      if (_keyOf(_session.point) == before && _session.point != null) {
+        await _fetch();
+      }
+    } else {
+      await _fetch();
+    }
+  }
+
   void _openGallery({bool search = false}) =>
       unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FoodGalleryScreen(focusSearch: search))));
 
@@ -114,7 +126,7 @@ class _FoodHomeScreenState extends State<FoodHomeScreen> {
     return SafeArea(
       bottom: false,
       child: RefreshIndicator(
-        onRefresh: () => _session.point == null ? _session.locateCurrent() : _fetch(),
+        onRefresh: _refresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [

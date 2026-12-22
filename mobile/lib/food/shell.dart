@@ -30,7 +30,7 @@ class FoodShell extends StatefulWidget {
   State<FoodShell> createState() => _FoodShellState();
 }
 
-class _FoodShellState extends State<FoodShell> {
+class _FoodShellState extends State<FoodShell> with WidgetsBindingObserver {
   late final FoodSession _session = widget.session ?? FoodSession.instance;
   late final FoodCart _cart = widget.cart ?? FoodCart.instance;
   StreamSubscription<Notice>? _notices;
@@ -38,6 +38,7 @@ class _FoodShellState extends State<FoodShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     foodTab.value = FoodTab.home;
     _cart.restore();
     _session.start();
@@ -49,7 +50,17 @@ class _FoodShellState extends State<FoodShell> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        !_session.locating &&
+        (_session.point == null || _session.usingFallback)) {
+      unawaited(_session.locateCurrent());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     unawaited(_notices?.cancel());
     _session.stop();
     super.dispose();

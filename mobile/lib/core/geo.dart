@@ -99,11 +99,11 @@ Future<GpsFix> currentLocation() async {
     for (final settings in const [
       LocationSettings(
         accuracy: LocationAccuracy.high,
-        timeLimit: Duration(seconds: 10),
+        timeLimit: Duration(seconds: 6),
       ),
       LocationSettings(
         accuracy: LocationAccuracy.medium,
-        timeLimit: Duration(seconds: 10),
+        timeLimit: Duration(seconds: 8),
       ),
     ]) {
       try {

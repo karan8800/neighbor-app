@@ -57,7 +57,10 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   bool _loadedOnce = false;
   bool get loaded => _loadedOnce;
   bool _endingSession = false;
-  bool get nearbyEnabled => phase == AppPhase.live && !_endingSession;
+  bool get nearbyEnabled =>
+      phase == AppPhase.live &&
+      !_endingSession &&
+      !(config.food && !me.isShop && !me.isCaptain);
 
   final _notices = StreamController<Notice>.broadcast();
   final _messages = StreamController<Map<String, dynamic>>.broadcast();
