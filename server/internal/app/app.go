@@ -288,6 +288,9 @@ func (a *App) Routes() http.Handler {
 						r.Get("/orders", h(a.foodMyOrders))
 						r.Get("/home", h(a.foodHome))
 						r.Get("/gallery", h(a.foodGallery))
+						r.Get("/banners", h(a.foodBanners))
+						r.Post("/banners/seen", h(a.foodBannerSeen))
+						r.Post("/banners/{id}/click", h(a.foodBannerClick))
 						r.Get("/restaurants/{id}", h(a.foodRestaurant))
 						r.Get("/items/{id}", h(a.foodItem))
 						r.Post("/quote", h(a.foodQuoteHandler))
@@ -392,6 +395,10 @@ func (a *App) Routes() http.Handler {
 						r.Get("/food/kitchens/health", h(a.adminFoodKitchenHealth))
 						r.Get("/food/reels", h(a.adminReels))
 						r.Post("/food/reels/{id}", h(a.adminReelAction))
+						r.Get("/food/banners", h(a.adminFoodBanners))
+						r.Post("/food/banners", h(a.adminCreateFoodBanner))
+						r.Patch("/food/banners/{id}", h(a.adminUpdateFoodBanner))
+						r.Delete("/food/banners/{id}", h(a.adminArchiveFoodBanner))
 					})
 				})
 			})
@@ -701,6 +708,6 @@ const partnerPagePolicy = "default-src 'none'; script-src 'unsafe-inline'; style
 	"img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 // opsPagePolicy is the Content-Security-Policy of /ops: inline script and style of the page itself, requests to this
-// server only, no images, frames, fonts or forms going anywhere else.
+// server only, and same-origin banner images (plus local preview blobs while uploading). Nothing from outside.
 const opsPagePolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; " +
-	"frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+	"img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"

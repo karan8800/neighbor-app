@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:neighbor/core/api.dart';
 import 'package:neighbor/core/appearance.dart';
 import 'package:neighbor/food/api.dart';
+import 'package:neighbor/food/banner_carousel.dart';
 import 'package:neighbor/food/cart.dart';
 import 'package:neighbor/food/models.dart';
 import 'package:neighbor/food/screens/about_screen.dart';
@@ -136,6 +137,28 @@ class _FakeFood extends FoodApi {
   Future<FoodPlaced> buyDeal(String id, {required String addressId, required String idempotencyKey, int tipPaise = 0}) async {
     placedWith.add({'deal': id, 'addressId': addressId, 'key': idempotencyKey, 'tip': tipPaise});
     return placed!;
+  }
+
+  List<FoodBanner> bannerList = const [];
+  ApiException? bannerFail;
+  @override
+  Future<List<FoodBanner>> banners(double lat, double lng) async {
+    calls.add('banners');
+    if (bannerFail != null) throw bannerFail!;
+    return bannerList;
+  }
+
+  @override
+  Future<void> bannerSeen(List<String> ids) async {
+    calls.add('bannerSeen ${ids.join(',')}');
+  }
+
+  @override
+  Future<FoodBannerAction> bannerClick(String id) async {
+    calls.add('bannerClick $id');
+    if (fail != null) throw fail!;
+    final b = bannerList.firstWhere((x) => x.id == id);
+    return FoodBannerAction(actionType: b.actionType, actionTarget: b.actionTarget);
   }
 
   @override
@@ -770,6 +793,137 @@ void main() {
         expect(find.textContaining('not available, refunded'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
+    });
+
+    test('banners: validates https URLs, upload IDs and disclosure badges', () {
+      const img = 'abcdefghijklmnopqrstuvwxyz234567';
+      expect(isSafeBannerUrl('https://www.flipkart.com/iphone?affid=demo'), isTrue);
+      for (final bad in ['', 'http://flipkart.com', 'javascript:alert(1)', 'https://user:pass@flipkart.com', 'https://flipkart.com/a b']) {
+        expect(isSafeBannerUrl(bad), isFalse, reason: bad);
+      }
+      final aff = FoodBanner.parse({
+        'id': 'b_one',
+        'title': 'iPhone Deal',
+        'subtitle': 'Check Flipkart',
+        'badge': 'affiliate',
+        'imageId': img,
+        'actionType': 'url',
+        'actionTarget': 'https://www.flipkart.com/iphone',
+      });
+      expect(aff, isNotNull);
+      expect(aff!.isExternal, isTrue);
+      expect(aff.hasDisclosure, isTrue);
+      expect(aff.badgeLabel, 'AFFILIATE');
+
+      final deals = FoodBanner.parse({
+        'id': 'b_two',
+        'title': 'Fresh Deals',
+        'badge': 'featured',
+        'imageId': img,
+        'actionType': 'deals',
+        'actionTarget': 'ignored',
+      });
+      expect(deals, isNotNull);
+      expect(deals!.actionTarget, '');
+
+      expect(FoodBanner.parse({'id': 'b_bad', 'title': 'Hi', 'badge': 'affiliate', 'imageId': 'not-32', 'actionType': 'deals'}), isNull);
+      expect(FoodBanner.parse({'id': 'b_bad', 'title': 'Hi', 'badge': 'affiliate', 'imageId': img, 'actionType': 'url', 'actionTarget': 'http://evil.com'}), isNull);
+      expect(FoodBanner.parse({'id': 'b_bad', 'title': 'Hi', 'badge': 'none', 'imageId': img, 'actionType': 'url', 'actionTarget': 'https://flipkart.com'}), isNull);
+      expect(FoodBanner.parse({'id': 'b_bad', 'title': 'X', 'badge': 'new', 'imageId': img, 'actionType': 'deals'}), isNull);
+    });
+
+    testWidgets('banner carousel hides when empty, auto-slides, swipes, taps and fits small phones', (tester) async {
+      const img = 'abcdefghijklmnopqrstuvwxyz234567';
+      const slides = [
+        FoodBanner(id: 'b_1', title: 'Best Biryani at ₹175', subtitle: 'Sector 62 kitchens', badge: 'featured', imageId: img, actionType: 'deals'),
+        FoodBanner(id: 'b_2', title: 'iPhone 17 Launch Deal', subtitle: 'Check price on Flipkart', badge: 'affiliate', imageId: img, actionType: 'url', actionTarget: 'https://www.flipkart.com/iphone'),
+      ];
+      final api = _FakeFood()..bannerList = slides;
+      FoodBannerAction? tapped;
+
+      await tester.pumpWidget(_app(const Scaffold(body: FoodBannerCarousel(banners: []))));
+      expect(find.byType(PageView), findsNothing);
+
+      for (final width in [320.0, 360.0]) {
+        tester.view.physicalSize = Size(width, 720);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        for (final b in Brightness.values) {
+          tapped = null;
+          await tester.pumpWidget(
+            _app(
+              Scaffold(
+                body: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: FoodBannerCarousel(
+                    banners: slides,
+                    api: api,
+                    onAction: (_, action) async => tapped = action,
+                  ),
+                ),
+              ),
+              b,
+            ),
+          );
+          await tester.pump();
+          expect(find.text('FEATURED'), findsOneWidget);
+          expect(find.text('Best Biryani at ₹175'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          // Auto-advances after 3 seconds.
+          await tester.pump(const Duration(seconds: 3));
+          await tester.pumpAndSettle();
+          expect(find.text('AFFILIATE'), findsOneWidget);
+          expect(find.text('iPhone 17 Launch Deal'), findsOneWidget);
+          expect(find.byIcon(Icons.open_in_new_rounded), findsOneWidget);
+
+          // Tapping logs click and passes server target.
+          await tester.tap(find.text('iPhone 17 Launch Deal'));
+          await tester.pumpAndSettle();
+          expect(api.calls, contains('bannerClick b_2'));
+          expect(tapped?.actionType, 'url');
+          expect(tapped?.actionTarget, 'https://www.flipkart.com/iphone');
+
+          // Manual swipe works cleanly.
+          await tester.drag(find.byType(PageView), const Offset(300, 0));
+          await tester.pumpAndSettle();
+          expect(find.text('Best Biryani at ₹175'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 4));
+        }
+      }
+    });
+
+    testWidgets('home shows banners, reports seen once and survives banner errors', (tester) async {
+      await phone(tester);
+      const img = 'abcdefghijklmnopqrstuvwxyz234567';
+      final api = _FakeFood()
+        ..bannerList = const [
+          FoodBanner(id: 'b_home1', title: 'Weekend Pizza Offer', badge: 'ad', imageId: img, actionType: 'deals'),
+        ];
+      final session = FoodSession(api: api)..usePoint(28.62, 77.36, 'Sector 62');
+      await tester.pumpWidget(_app(FoodHomeScreen(onProfile: _noop, api: api, session: session)));
+      await tester.pumpAndSettle();
+      expect(find.text('Weekend Pizza Offer'), findsOneWidget);
+      expect(find.text('AD'), findsOneWidget);
+      expect(api.calls.where((c) => c == 'bannerSeen b_home1').length, 1);
+
+      // Pull to refresh does not double-report already-seen banners.
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 300));
+      await tester.pumpAndSettle();
+      expect(api.calls.where((c) => c == 'bannerSeen b_home1').length, 1);
+      await finish(tester, session);
+
+      // Banner failure never breaks Food Home.
+      final broken = _FakeFood()..bannerFail = ApiException('boom', 'Failed');
+      final session2 = FoodSession(api: broken)..usePoint(28.62, 77.36, 'Sector 62');
+      await tester.pumpWidget(_app(FoodHomeScreen(onProfile: _noop, api: broken, session: session2)));
+      await tester.pumpAndSettle();
+      expect(find.text('Restaurants near you'), findsOneWidget);
+      expect(find.byType(FoodBannerCarousel), findsNothing);
+      await finish(tester, session2);
     });
   });
 }

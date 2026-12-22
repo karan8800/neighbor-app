@@ -467,3 +467,73 @@ class FoodDealQuote {
   final FoodDeal deal;
   final FoodBill bill;
 }
+
+const _bannerBadges = {'none', 'ad', 'sponsored', 'affiliate', 'new', 'featured'};
+const _bannerActions = {'none', 'restaurant', 'dish', 'deals', 'url'};
+
+/// Strict https:// URL check for external sponsor/affiliate banners (no credentials, no whitespace).
+bool isSafeBannerUrl(String raw) {
+  final s = raw.trim();
+  if (s.isEmpty || s.length > 500 || RegExp(r'\s').hasMatch(s)) return false;
+  final uri = Uri.tryParse(s);
+  return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty && uri.userInfo.isEmpty;
+}
+
+/// One promotional, sponsored or affiliate banner shown in the auto-sliding carousel on Food Home.
+class FoodBanner {
+  const FoodBanner({
+    required this.id,
+    required this.title,
+    required this.imageId,
+    this.subtitle = '',
+    this.badge = 'none',
+    this.actionType = 'none',
+    this.actionTarget = '',
+  });
+  final String id, title, subtitle, badge, actionType, actionTarget;
+
+  bool get isExternal => actionType == 'url';
+  bool get isClickable => actionType != 'none';
+  bool get hasDisclosure => badge == 'ad' || badge == 'sponsored' || badge == 'affiliate';
+
+  String get badgeLabel => switch (badge) {
+    'ad' => 'AD',
+    'sponsored' => 'SPONSORED',
+    'affiliate' => 'AFFILIATE',
+    'new' => 'NEW',
+    'featured' => 'FEATURED',
+    _ => '',
+  };
+
+  static FoodBanner? parse(Object? v) {
+    final d = asMap(v);
+    final id = asId(d['id']);
+    final title = asStr(d['title'], 80);
+    final imageId = d['imageId'];
+    if (id == null || title.length < 2 || !okFileId(imageId)) return null;
+    final badge = asStr(d['badge'], 20).toLowerCase();
+    final safeBadge = _bannerBadges.contains(badge) ? badge : 'none';
+    final rawAction = asStr(d['actionType'], 20).toLowerCase();
+    final actionType = _bannerActions.contains(rawAction) ? rawAction : 'none';
+    var target = asStr(d['actionTarget'], 500);
+    if (actionType == 'url') {
+      // Never accept non-https links or undisclosed external ads even if a bad payload arrives.
+      if (!isSafeBannerUrl(target) || safeBadge == 'none') return null;
+    } else if (actionType == 'restaurant' || actionType == 'dish') {
+      final safeId = asId(target);
+      if (safeId == null) return null;
+      target = safeId;
+    } else {
+      target = '';
+    }
+    return FoodBanner(
+      id: id,
+      title: title,
+      subtitle: asStr(d['subtitle'], 120),
+      badge: safeBadge,
+      imageId: imageId as String,
+      actionType: actionType,
+      actionTarget: target,
+    );
+  }
+}

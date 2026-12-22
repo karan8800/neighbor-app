@@ -84,6 +84,9 @@ td.r,th.r{text-align:right}
 .kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:.9rem}
 .kv dt{color:var(--muted)}.kv dd{margin:0;overflow-wrap:anywhere}
 .code{font-family:ui-monospace,Consolas,monospace;font-size:1.7rem;font-weight:700;letter-spacing:.12em;text-align:center;overflow-wrap:anywhere}
+.ban-row{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.ban-thumb{width:128px;height:56px;border-radius:10px;object-fit:cover;background:var(--line);flex:none}
+.ban-preview{width:100%;max-width:320px;aspect-ratio:16/7;border-radius:12px;object-fit:cover;background:var(--line)}
 
 .scrim{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.45);display:flex;justify-content:flex-end}
 .dlg{background:var(--bg);width:min(640px,100%);height:100%;display:flex;flex-direction:column;box-shadow:-8px 0 30px rgba(0,0,0,.25)}
@@ -111,7 +114,10 @@ form.stack{display:flex;flex-direction:column;gap:12px}
 // ---------- ops helpers ----------
 // Pure helpers for the food desk page. The server decides every permission and amount; these only format the screen.
 const OPS_TABS = [["overview", "Overview", "view_orders"], ["orders", "Orders", "view_orders"], ["approvals", "Approvals", "refund_orders"],
-  ["refunds", "Refunds", "view_orders"], ["riders", "Riders", "view_orders"], ["kitchens", "Kitchens", "view_orders"], ["restaurants", "Restaurants", "manage_restaurants"], ["reels", "Reels", "manage_reels"], ["team", "Team", "manage_staff"]];
+  ["refunds", "Refunds", "view_orders"], ["riders", "Riders", "view_orders"], ["kitchens", "Kitchens", "view_orders"], ["restaurants", "Restaurants", "manage_restaurants"], ["banners", "Banners", "manage_settings"], ["reels", "Reels", "manage_reels"], ["team", "Team", "manage_staff"]];
+const OPS_BANNER_BADGES = [["ad", "Ad"], ["sponsored", "Sponsored"], ["affiliate", "Affiliate"], ["new", "New"], ["featured", "Featured"], ["none", "No badge"]];
+const OPS_BANNER_ACTIONS = [["deals", "Deals tab"], ["restaurant", "Restaurant page"], ["dish", "Dish page"], ["url", "External link (Flipkart / Amazon / Sponsor)"], ["none", "Display only"]];
+const OPS_BANNER_STATUS = { live: ["Live", "good"], scheduled: ["Scheduled", "info"], ended: ["Ended", ""], off: ["Off", "warn"] };
 const OPS_REEL_VIEWS = [["review", "Waiting"], ["live", "Live"], ["rejected", "Rejected"], ["removed", "Removed"]];
 const OPS_REEL_ACTIONS = { approve: ["Approve reel", "Everyone near the author can watch it", "Approve", "Reel is live"],
   reject: ["Reject reel", "The author sees your reason", "Reject", "Reel rejected"], remove: ["Take reel down", "It leaves the feed now. The author sees your reason", "Take down", "Reel taken down"] };
@@ -179,6 +185,67 @@ function opsRestaurantBody(f) {
   return { body };
 }
 const opsTabs = me => OPS_TABS.filter(t => opsCan(me, t[2]));
+const opsUploadId = v => /^[a-z2-7]{32}$/.test(String(v || "")) ? String(v) : "";
+const opsBannerPhoto = id => { const ok = opsUploadId(id); return ok ? "/v1/uploads/" + ok : ""; };
+const opsBannerUrlOk = u => {
+  const s = String(u ?? "").trim();
+  if (!s || s.length > 500 || /\s/.test(s)) return false;
+  try { const p = new URL(s); return p.protocol === "https:" && !!p.host && !p.username && !p.password; } catch { return false; }
+};
+const opsBannerCtr = (impressions, clicks) => {
+  const i = Number(impressions) || 0, c = Number(clicks) || 0;
+  return i <= 0 ? "0%" : (Math.round((c * 10000) / i) / 100) + "%";
+};
+// the Add / Edit banner form → the body for the server, or {error}
+function opsBannerBody(f) {
+  const title = String(f.title ?? "").trim(), subtitle = String(f.subtitle ?? "").trim();
+  const imageId = opsUploadId(f.imageId), badge = String(f.badge || "none"), actionType = String(f.actionType || "none");
+  const target = String(f.actionTarget ?? "").trim();
+  if (title.length < 2) return { error: "Give the banner a short title." };
+  if (!imageId) return { error: "Upload a banner photo first." };
+  if (actionType === "url") {
+    if (!opsBannerUrlOk(target)) return { error: "External links must start with https:// (no spaces)." };
+    if (badge === "none") return { error: "External links need an Ad, Sponsored, Affiliate, New or Featured badge." };
+  }
+  if ((actionType === "restaurant" || actionType === "dish") && !OPS_ORDER_ID.test(target)) {
+    return { error: actionType === "restaurant" ? "Enter a valid restaurant ID (like k_...)." : "Enter a valid dish ID (like i_...)." };
+  }
+  const priority = f.priority === "" || f.priority == null ? 0 : Number(f.priority);
+  if (!Number.isInteger(priority) || priority < -100 || priority > 1000) return { error: "Priority must be a whole number from -100 to 1000." };
+  const body = {
+    title, subtitle, imageId, badge, actionType,
+    actionTarget: actionType === "none" || actionType === "deals" ? "" : target,
+    sponsorName: String(f.sponsorName ?? "").trim(),
+    priority,
+    enabled: f.enabled !== false,
+  };
+  if (String(f.fee ?? "").trim()) {
+    const feePaise = opsPaise(f.fee);
+    if (!feePaise && !/^\s*₹?\s*0(?:\.0{1,2})?\s*$/.test(String(f.fee))) return { error: "Sponsor fee must be an amount in rupees, like 1500." };
+    body.feePaise = feePaise;
+  } else {
+    body.feePaise = 0;
+  }
+  const loc = String(f.location ?? "").trim();
+  if (loc) {
+    const at = opsLatLng(loc);
+    if (!at) return { error: "Paste the area centre from Google Maps, like 28.6280, 77.3649 (or leave empty for all areas)." };
+    const km = Number(String(f.radiusKm ?? "").trim() || "5");
+    if (!(km >= 0.5 && km <= 100)) return { error: "Radius must be between 0.5 and 100 km." };
+    body.lat = at.lat; body.lng = at.lng; body.radiusM = Math.round(km * 1000);
+  } else if (f.isEdit) {
+    body.clearArea = true;
+  }
+  const toIso = (val, end) => {
+    const s = String(val ?? "").trim();
+    if (!s) return "";
+    return s + (end ? "T23:59:59+05:30" : "T00:00:00+05:30");
+  };
+  const sIso = toIso(f.startsOn, false), eIso = toIso(f.endsOn, true);
+  if (sIso && eIso && Date.parse(eIso) <= Date.parse(sIso)) return { error: "The end date must be after the start date." };
+  body.startsAt = sIso; body.endsAt = eIso;
+  return { body };
+}
 const opsOrderFromHash = hash => { const m = /^#order=([a-z0-9_]+)$/.exec(String(hash || "")); return m && OPS_ORDER_ID.test(m[1]) ? m[1] : null; };
 // short "how long ago" from an ISO time: just now, 5 min, 3 h, 2 d
 function opsAgo(iso, now) {
@@ -211,11 +278,12 @@ function opsError(status, data) {
 
 const $ = s => document.querySelector(s), esc = opsEsc;
 const st = { me: null, screen: "", tab: "overview", seq: 0, timer: null, dlg: null,
-  orders: { view: "attention", q: "", items: [], next: "" }, approvals: { status: "pending" }, refunds: { view: "failed" }, kitchens: { days: 7 }, reels: { status: "review" }, pending: 0, reelsWaiting: 0 };
+  orders: { view: "attention", q: "", items: [], next: "" }, approvals: { status: "pending" }, refunds: { view: "failed" }, kitchens: { days: 7 }, reels: { status: "review" }, banners: [], bannerDraft: null, pending: 0, reelsWaiting: 0 };
 
-async function api(method, path, body) {
+async function api(method, path, body, raw) {
   const opt = { method, credentials: "same-origin", headers: { "X-Requested-With": "neighbor" } };
-  if (body !== undefined) { opt.body = JSON.stringify(body); opt.headers["Content-Type"] = "application/json"; }
+  if (raw) { opt.body = raw; opt.headers["Content-Type"] = raw.type || "image/jpeg"; }
+  else if (body !== undefined) { opt.body = JSON.stringify(body); opt.headers["Content-Type"] = "application/json"; }
   let res;
   try { res = await fetch("/v1" + path, opt); } catch { throw opsError(0, null); }
   let data = null;
@@ -305,7 +373,7 @@ function renderTabs() {
   $("#tabs").innerHTML = opsTabs(st.me).map(([id, name]) =>
     `<button class="tab" data-act="tab" data-tab="${id}" ${id === st.tab ? 'aria-current="page"' : ""}>${esc(name)}${id === "approvals" && st.pending ? `<span class="n">${st.pending}</span>` : ""}${id === "reels" && st.reelsWaiting ? `<span class="n">${st.reelsWaiting}</span>` : ""}</button>`).join("");
 }
-const LOADERS = { overview: loadOverview, orders: loadOrders, approvals: loadApprovals, refunds: loadRefunds, riders: loadRiders, kitchens: loadKitchens, restaurants: loadRestaurants, reels: loadReels, team: loadTeam };
+const LOADERS = { overview: loadOverview, orders: loadOrders, approvals: loadApprovals, refunds: loadRefunds, riders: loadRiders, kitchens: loadKitchens, restaurants: loadRestaurants, banners: loadBanners, reels: loadReels, team: loadTeam };
 async function load(quiet) {
   if (quiet && st.tab === "orders" && st.orders.paged) return; // a background refresh would drop the pages already opened
   const seq = ++st.seq, tab = st.tab;
@@ -396,6 +464,121 @@ async function loadKitchens() {
     ${d.items.length ? `<div class="card scroll"><table><thead><tr><th>Kitchen</th><th class="r">Orders</th><th class="r">Delivered</th><th class="r">Rejected</th><th class="r">Missed</th><th class="r">Cancelled</th><th class="r">Dish not available</th><th class="r">Answer time</th></tr></thead><tbody>
       ${d.items.map(k => `<tr><td>${esc(k.name)}${k.status !== "live" ? " " + pill(k.status, "warn") : ""}</td><td class="r num">${esc(k.orders)}</td><td class="r num">${esc(k.delivered)}</td><td class="r num">${esc(k.rejected)}</td><td class="r num">${esc(k.missed)}</td><td class="r num">${esc(k.cancelledByKitchen)}</td><td class="r num">${esc(k.unavailable)}</td><td class="r num">${k.acceptSeconds == null ? "" : esc(k.acceptSeconds) + " s"}</td></tr>`).join("")}
       </tbody></table></div>` : `<div class="empty">No kitchen had an order in this time.</div>`}`;
+}
+
+// Banners: auto-sliding promo, sponsor and affiliate cards shown at the top of the food app home screen.
+async function loadBanners() {
+  const d = await api("GET", "/admin/food/banners");
+  const t = d.totals || {};
+  st.banners = d.items || [];
+  const targetText = b => b.actionType === "url" ? "External link" : b.actionType === "restaurant" ? "Restaurant " + b.actionTarget : b.actionType === "dish" ? "Dish " + b.actionTarget : b.actionType === "deals" ? "Deals tab" : "Display only";
+  const badgeText = b => (OPS_BANNER_BADGES.find(x => x[0] === b.badge) || ["", ""])[1];
+  const istDate = iso => { const ms = Date.parse(iso || ""); return ms ? new Date(ms + 19800000).toISOString().slice(0, 10) : ""; };
+  return `<div class="tiles">
+      <div class="tile"><span class="muted">Live banners</span><b class="num">${esc(t.live || 0)}</b></div>
+      <div class="tile"><span class="muted">Total views</span><b class="num">${esc(t.impressions || 0)}</b></div>
+      <div class="tile"><span class="muted">Total clicks</span><b class="num">${esc(t.clicks || 0)}</b></div>
+      <div class="tile"><span class="muted">Click rate</span><b class="num">${esc(opsBannerCtr(t.impressions, t.clicks))}</b></div>
+      <div class="tile"><span class="muted">Sponsor fees</span><b class="num">${esc(opsInr(t.feePaise))}</b></div>
+    </div>
+    <div class="bar"><button class="btn sm" data-act="banner-add">Add banner</button><span class="muted">Up to 8 live banners slide automatically at the top of the customer app. Use wide photos (16:7 ratio, e.g. 1280 × 560).</span></div>
+    <div class="list">${st.banners.length ? st.banners.map(b => {
+      const s = OPS_BANNER_STATUS[b.status] || [b.status, ""];
+      const img = opsBannerPhoto(b.imageId);
+      const area = b.radiusM ? `Within ${Math.round(b.radiusM / 100) / 10} km` : "All areas";
+      const sched = b.startsAt || b.endsAt ? `${istDate(b.startsAt) || "Now"} → ${istDate(b.endsAt) || "No end"}` : "Always on";
+      return `<div class="row"><div class="ban-row">
+        ${img ? `<img class="ban-thumb" src="${img}" alt="">` : `<div class="ban-thumb" aria-hidden="true"></div>`}
+        <div class="grow stack" style="gap:4px">
+          <span class="l1"><b>${esc(b.title)}</b>${pill(s[0], s[1])}${b.badge !== "none" ? pill(badgeText(b), "info") : ""}${pill("Priority " + b.priority)}</span>
+          ${b.subtitle ? `<span class="l2">${esc(b.subtitle)}</span>` : ""}
+          <span class="l2">${esc(targetText(b))} · ${esc(area)} · ${esc(sched)}</span>
+          <span class="l2 num"><b>${esc(b.impressions)}</b> views · <b>${esc(b.clicks)}</b> clicks · <b>${esc(b.ctrPct)}%</b> CTR${b.sponsorName ? ` · Sponsor: ${esc(b.sponsorName)}` : ""}${b.feePaise ? ` · Fee: ${esc(opsInr(b.feePaise))}` : ""}</span>
+          <span class="acts">
+            <button class="btn sm ghost" data-act="banner-edit" data-id="${esc(b.id)}">Edit</button>
+            <button class="btn sm ghost" data-act="banner-toggle" data-id="${esc(b.id)}" data-on="${b.enabled ? "0" : "1"}" data-title="${esc(b.title)}">${b.enabled ? "Turn off" : "Turn on"}</button>
+            <button class="btn sm bad" data-act="banner-del" data-id="${esc(b.id)}" data-title="${esc(b.title)}">Remove</button>
+          </span>
+        </div></div></div>`;
+    }).join("") : `<div class="empty">No banners yet. Add a featured dish, restaurant promo or Flipkart/Amazon affiliate deal.</div>`}</div>`;
+}
+
+// Shrink wide photos in the browser before uploading so banners load fast on every phone.
+async function uploadOpsPhoto(file) {
+  let blob = file;
+  try {
+    const bmp = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    blob = await new Promise(r => c.toBlob(b => r(b || file), "image/jpeg", .86));
+  } catch {}
+  return (await api("POST", "/uploads?kind=photo", undefined, blob)).id;
+}
+
+function openBannerDialog(existing) {
+  const b = existing || { title: "", subtitle: "", badge: "featured", imageId: "", actionType: "deals", actionTarget: "", sponsorName: "", feePaise: 0, priority: 0, enabled: true };
+  const istDate = iso => { const ms = Date.parse(iso || ""); return ms ? new Date(ms + 19800000).toISOString().slice(0, 10) : ""; };
+  st.bannerDraft = { id: b.id || "", imageId: b.imageId || "" };
+  const loc = b.lat != null && b.lng != null ? `${b.lat}, ${b.lng}` : "";
+  const radKm = b.radiusM ? String(Math.round(b.radiusM / 100) / 10) : "5";
+  const img = opsBannerPhoto(b.imageId);
+  actionForm({
+    title: existing ? "Edit banner" : "Add banner",
+    sub: "Changes appear immediately in the app — no update needed. Affiliate/external links open outside the app.",
+    submit: existing ? "Save banner" : "Publish banner",
+    reasonLabel: "NOTE",
+    reasonHint: existing ? "What changed" : "For example: Weekly spotlight for Hello Pizza Cafe",
+    fields: `<div class="stack" style="gap:6px"><b class="muted" style="font-size:.78rem">BANNER PHOTO (16:7 WIDE RECOMMENDED)</b>
+      <div id="banPrev">${img ? `<img class="ban-preview" src="${img}" alt="Banner preview">` : ""}</div>
+      <input id="bFile" type="file" accept="image/*" aria-label="Upload banner photo"></div>
+      <label class="f">TITLE<input id="bTitle" maxlength="80" value="${esc(b.title)}" placeholder="Best Biryani at ₹175"></label>
+      <label class="f">SUBTITLE (OPTIONAL)<input id="bSub" maxlength="120" value="${esc(b.subtitle)}" placeholder="Freshly cooked near Sector 62"></label>
+      <label class="f">DISCLOSURE BADGE<select id="bBadge">${OPS_BANNER_BADGES.map(([v, n]) => `<option value="${v}" ${v === b.badge ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+      <label class="f">WHEN USER TAPS<select id="bAct">${OPS_BANNER_ACTIONS.map(([v, n]) => `<option value="${v}" ${v === b.actionType ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+      <label class="f" id="bTargetWrap"><span id="bTargetLbl">TARGET</span><input id="bTarget" maxlength="500" value="${esc(b.actionTarget)}" placeholder="https://www.flipkart.com/..."></label>
+      <label class="f">AREA CENTRE (OPTIONAL, FROM GOOGLE MAPS)<input id="bLoc" maxlength="60" value="${esc(loc)}" placeholder="Leave empty for all areas, or 28.6280, 77.3649"></label>
+      <label class="f">RADIUS IN KM (WHEN AREA IS SET)<input id="bRad" inputmode="decimal" maxlength="6" value="${esc(radKm)}" placeholder="5"></label>
+      <label class="f">PRIORITY (HIGHER SHOWS FIRST)<input id="bPrio" inputmode="numeric" maxlength="5" value="${esc(b.priority ?? 0)}" placeholder="0"></label>
+      <label class="f">START DATE (OPTIONAL)<input id="bStart" type="date" value="${esc(istDate(b.startsAt))}"></label>
+      <label class="f">END DATE (OPTIONAL)<input id="bEnd" type="date" value="${esc(istDate(b.endsAt))}"></label>
+      <label class="f">SPONSOR NAME (INTERNAL ONLY)<input id="bSponsor" maxlength="80" value="${esc(b.sponsorName)}" placeholder="Flipkart Affiliate or Restaurant Name"></label>
+      <label class="f">FEE RECEIVED IN ₹ (INTERNAL ONLY)<input id="bFee" inputmode="decimal" maxlength="10" value="${b.feePaise ? esc(b.feePaise / 100) : ""}" placeholder="1500"></label>`,
+    run: (reason, show) => {
+      const made = opsBannerBody({
+        isEdit: !!existing,
+        title: $("#bTitle").value, subtitle: $("#bSub").value, imageId: st.bannerDraft.imageId,
+        badge: $("#bBadge").value, actionType: $("#bAct").value, actionTarget: $("#bTarget").value,
+        location: $("#bLoc").value, radiusKm: $("#bRad").value, priority: $("#bPrio").value,
+        startsOn: $("#bStart").value, endsOn: $("#bEnd").value,
+        sponsorName: $("#bSponsor").value, fee: $("#bFee").value,
+        enabled: existing ? !!existing.enabled : true,
+      });
+      if (made.error) { show(made.error); return false; }
+      return existing
+        ? api("PATCH", "/admin/food/banners/" + encodeURIComponent(existing.id), { ...made.body, reason })
+        : api("POST", "/admin/food/banners", { ...made.body, reason });
+    },
+    done: () => { st.bannerDraft = null; toast(existing ? "Banner saved" : "Banner published"); load(); },
+  });
+  const syncTarget = () => {
+    const t = $("#bAct").value, wrap = $("#bTargetWrap"), lbl = $("#bTargetLbl"), inp = $("#bTarget");
+    if (t === "none" || t === "deals") { wrap.hidden = true; return; }
+    wrap.hidden = false;
+    if (t === "url") { lbl.textContent = "HTTPS LINK (FLIPKART / AMAZON / SPONSOR)"; inp.placeholder = "https://www.flipkart.com/..."; if ($("#bBadge").value === "none") $("#bBadge").value = "affiliate"; }
+    else if (t === "restaurant") { lbl.textContent = "RESTAURANT ID"; inp.placeholder = "k_..."; }
+    else { lbl.textContent = "DISH ID"; inp.placeholder = "i_..."; }
+  };
+  syncTarget();
+  $("#bAct").addEventListener("change", syncTarget);
+  $("#bFile").addEventListener("change", async ev => {
+    const f = ev.target.files[0], err = $("#actErr"); if (!f) return;
+    err.hidden = true;
+    try {
+      const id = await uploadOpsPhoto(f);
+      st.bannerDraft.imageId = id;
+      $("#banPrev").innerHTML = `<img class="ban-preview" src="${opsBannerPhoto(id)}" alt="Banner preview">`;
+    } catch (x) { err.textContent = x.message; err.hidden = false; }
+  });
 }
 
 // Restaurants: staff add one for its owner, visit the kitchen, then let it go live. The owner fills the menu at /partner.
@@ -610,6 +793,17 @@ document.addEventListener("click", e => {
     return actionForm({ title: text[0], sub: esc(`By ${a.dataset.who} · ${text[1]}`), submit: text[2], tone: what === "approve" ? "" : "bad", reasonOptional: what === "approve",
       reasonLabel: what === "approve" ? "NOTE (OPTIONAL)" : "REASON (THE AUTHOR SEES THIS)", reasonHint: what === "approve" ? "Anything the team should know" : "For example: the video is not about food",
       run: reason => api("POST", "/admin/food/reels/" + encodeURIComponent(a.dataset.id), reason ? { action: what, reason } : { action: what }), done: () => { toast(text[3]); load(); } });
+  }
+  if (act === "banner-add") return openBannerDialog(null);
+  if (act === "banner-edit") { const b = st.banners.find(x => x.id === a.dataset.id); if (b) return openBannerDialog(b); return; }
+  if (act === "banner-toggle") {
+    const on = a.dataset.on === "1";
+    return actionForm({ title: on ? "Turn banner on" : "Turn banner off", sub: esc(a.dataset.title), submit: on ? "Turn on" : "Turn off", tone: on ? "" : "bad",
+      run: reason => api("PATCH", "/admin/food/banners/" + encodeURIComponent(a.dataset.id), { enabled: on, reason }), done: () => { toast(on ? "Banner is live" : "Banner turned off"); load(); } });
+  }
+  if (act === "banner-del") {
+    return actionForm({ title: "Remove banner", sub: esc(a.dataset.title) + " · stats are kept in history", submit: "Remove", tone: "bad",
+      run: reason => api("DELETE", "/admin/food/banners/" + encodeURIComponent(a.dataset.id), { reason }), done: () => { toast("Banner removed"); load(); } });
   }
   if (act === "rest-add") {
     const f = (id, label, hint, more) => `<label class="f">${label}<input id="${id}" maxlength="200" autocomplete="off" placeholder="${esc(hint)}" ${more || ""}></label>`;

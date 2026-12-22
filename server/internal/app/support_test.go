@@ -353,7 +353,7 @@ func TestOpsPageIsServed(t *testing.T) {
 		t.Fatalf("/ops page: %d %v", code, h)
 	}
 	csp := h.Get("Content-Security-Policy")
-	for _, want := range []string{"default-src 'none'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"} {
+	for _, want := range []string{"default-src 'none'", "connect-src 'self'", "img-src 'self' blob:", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"} {
 		if !strings.Contains(csp, want) {
 			t.Fatalf("/ops policy misses %q: %s", want, csp)
 		}
