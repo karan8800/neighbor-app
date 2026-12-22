@@ -537,3 +537,27 @@ class FoodBanner {
     );
   }
 }
+
+/// One autocomplete suggestion returned by GET /v1/food/suggest.
+class FoodSuggestion {
+  const FoodSuggestion({
+    required this.kind,
+    required this.text,
+    this.sub = '',
+    this.id = '',
+  });
+  final String kind, text, sub, id;
+
+  static FoodSuggestion? parse(Object? v) {
+    final d = asMap(v);
+    final kind = asStr(d['kind'], 20).toLowerCase();
+    final text = asStr(d['text'], 80);
+    if (text.isEmpty || (kind != 'dish' && kind != 'restaurant' && kind != 'did_you_mean')) return null;
+    return FoodSuggestion(
+      kind: kind,
+      text: text,
+      sub: asStr(d['sub'], 120),
+      id: asId(d['id']) ?? '',
+    );
+  }
+}

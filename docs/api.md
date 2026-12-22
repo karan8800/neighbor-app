@@ -488,11 +488,17 @@ Staff (admin panel unlocked; every change needs a `reason` and is audited). Only
 
 - `GET /v1/feed` → `config.food` (bool): the server's `food` switch. The Android app shows the food app to
   customers only when it is true; when false the app is unchanged.
-- `GET /v1/food/gallery?lat=&lng=&q=&veg=1&after=&limit=` (signed in, `food` switch on) → `{served, area,
+- `GET /v1/food/gallery?lat=&lng=&q=&veg=1&open=1&maxPrice=&tag=&after=&limit=` (signed in, `food` switch on) → `{served, area,
   items: [{id, name, pricePaise, isVeg, portion, photo, available, orderable, restaurant: {id, name, isOpen}}],
-  next}`. Dishes of live restaurants that deliver to the point; dishes that can be ordered now come first.
-  `q` (up to 60 characters) searches dish and restaurant names. `next` is the cursor for `after`
-  (empty on the last page). `limit` 30 by default, 60 at most. Rate limited.
+  next, didYouMean}`. Dishes of live restaurants that deliver to the point; dishes that can be ordered now come first.
+  `q` (up to 60 characters) uses ranked Hinglish-normalised, synonym-expanded and `pg_trgm` typo-tolerant search across
+  dish name, tags, description and restaurant name (falling back to escaped literal `ILIKE` for symbol-only queries).
+  Optional `open=1` (orderable only) and `maxPrice` (paise, 100–5000000). Zero-result searches return `didYouMean` and
+  are logged without coordinates (`search_log`, `scope = 'food'`). Browse uses keyset cursor `<0|1>.<id>`; search uses
+  offset cursor `o.<offset>` (max 500). `limit` 30 by default, 60 at most. Rate limited.
+- `GET /v1/food/suggest?lat=&lng=&q=` (signed in, `food` switch on) → `{recent, popular, chips, items: [{kind, text, sub, id}]}`.
+  Empty `q`: caller's last 5 food searches, popular area searches (≥ 3 distinct users), and curated chips.
+  Typed `q`: up to 8 live dish/restaurant autocomplete matches (or `did_you_mean`). Rate limited.
 - `POST /v1/food/orders` and `GET /v1/food/orders/{id}` → `checkout.payUrl`: `/pay/food/<order id>?k=<key>`,
   this server's payment page for the order. The key is signed for that order and that customer and works for
   30 minutes. The app opens it in the browser and accepts only a `payUrl` that starts with `/pay/food/`.
