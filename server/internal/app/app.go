@@ -377,6 +377,8 @@ func (a *App) Routes() http.Handler {
 						r.Patch("/food/restaurants/{id}", h(a.adminUpdateRestaurant))
 						r.Post("/food/restaurants/{id}/inspection", h(a.adminInspectRestaurant))
 						r.Post("/food/restaurants/{id}/status", h(a.adminRestaurantStatus))
+						r.Get("/food/restaurants/{id}/team", h(a.adminRestaurantTeam))
+						r.Post("/food/restaurants/{id}/team", h(a.adminRestaurantTeamChange))
 						r.Patch("/food/restaurants/{id}/items/{itemId}/commission", h(a.adminItemCommission))
 						r.Post("/food/areas", h(a.adminCreateArea))
 						r.Get("/food/overview", h(a.adminFoodOverview))

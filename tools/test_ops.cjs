@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../web/ops.html'), 'utf8');
 const NAMES = ['OPS_TABS', 'OPS_STATUS', 'OPS_FLAGS', 'OPS_ACTIONS', 'opsEsc', 'opsInr', 'opsPaise', 'opsStatus', 'opsStatusTone', 'opsFlag', 'opsRole', 'opsCan', 'opsTabs',
   'opsOrderFromHash', 'opsAgo', 'opsTime', 'opsRefundPlan', 'opsError', 'opsVideoLink', 'opsSeconds', 'OPS_REEL_VIEWS', 'OPS_REEL_ACTIONS',
-  'OPS_REST_STATUS', 'opsRestMoves', 'opsLatLng', 'opsRestaurantBody'];
+  'OPS_REST_STATUS', 'opsRestMoves', 'opsLatLng', 'opsRestaurantBody', 'opsWho'];
 function helpers() {
   const from = '// ---------- ops helpers ----------', to = '// ---------- end ops helpers ----------';
   const start = html.indexOf(from), end = html.indexOf(to, start);
@@ -156,4 +156,11 @@ test('restaurants: the Add form becomes the body the server wants', () => {
   assert.equal(google.prepMinutes, 25);
   for (const bad of [{ name: '' }, { address: 'x' }, { location: 'Noida' }, { commission: '' }, { commission: '18' }, { commission: 'abc' }, { owner: '' }, { owner: 'chef@gmail.com', phone: '' }, { minOrder: 'abc' }, { prep: '2' }, { prep: '20.5' }])
     assert.ok(h.opsRestaurantBody({ ...form, ...bad }).error, JSON.stringify(bad));
+});
+test('restaurant team: a person is named by mobile number or Google email', () => {
+  const h = helpers();
+  assert.deepEqual({ ...h.opsWho(' +91 98765 43210 ') }, { phone: '+919876543210' });
+  assert.deepEqual({ ...h.opsWho('9876543210') }, { phone: '9876543210' });
+  assert.deepEqual({ ...h.opsWho('Chef.Sharma@gmail.com') }, { email: 'Chef.Sharma@gmail.com' });
+  for (const bad of ['', 'chef', '12345', '1234567890', 'a@b', 'a b@c.com', null]) assert.equal(h.opsWho(bad), null, String(bad));
 });

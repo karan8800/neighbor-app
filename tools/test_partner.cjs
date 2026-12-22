@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../web/partner.html'), 'utf8');
 const NAMES = ['P_TABS', 'P_STATUS', 'P_RIDER', 'P_REJECT_REASONS', 'pEsc', 'pInr', 'pPaise', 'pStatus', 'pStatusTone', 'pRider', 'pUploadId', 'pPhoto', 'pDay', 'pRange',
-  'pRangeError', 'pTime', 'pDate', 'pLeft', 'pActions', 'pDishError', 'pPhoneError', 'pPinError', 'pNewIds', 'pError'];
+  'pRangeError', 'pTime', 'pDate', 'pLeft', 'pActions', 'pDishError', 'pPhoneError', 'pPinError', 'pNewIds', 'pError', 'pAccount'];
 function helpers() {
   const from = '// ---------- partner helpers ----------', to = '// ---------- end partner helpers ----------';
   const start = html.indexOf(from), end = html.indexOf(to, start);
@@ -141,4 +141,11 @@ test('errors: the server\'s own words, or a friendly line', () => {
 test('login: a way in when no SMS code comes', () => {
   assert.match(html, /<a href="\/">Log in on the NeighborDoor website<\/a>/);
   assert.match(html, /r\.devAdmin/, 'a team number is told its code is not sent by SMS');
+});
+test('the page says who is logged in without showing the whole number', () => {
+  const h = helpers();
+  assert.equal(h.pAccount({ nick: 'Karan', phone: '+919818682211', email: 'k@gmail.com' }), 'Karan · +91 98••••2211');
+  assert.equal(h.pAccount({ nick: '', email: 'chef.sharma@gmail.com' }), 'c•••@gmail.com');
+  assert.equal(h.pAccount(null), 'an account without a name');
+  assert.match(html, /You are logged in as/);
 });
