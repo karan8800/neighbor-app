@@ -288,6 +288,7 @@ func (a *App) Routes() http.Handler {
 						r.Get("/orders", h(a.foodMyOrders))
 						r.Get("/home", h(a.foodHome))
 						r.Get("/gallery", h(a.foodGallery))
+						r.Get("/suggest", h(a.foodSuggest))
 						r.Get("/banners", h(a.foodBanners))
 						r.Post("/banners/seen", h(a.foodBannerSeen))
 						r.Post("/banners/{id}/click", h(a.foodBannerClick))

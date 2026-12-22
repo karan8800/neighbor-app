@@ -13,11 +13,22 @@ class FoodApi {
 
   Future<FoodHome> home(double lat, double lng) async => FoodHome.parse(await _api.get('/food/home', _at(lat, lng)));
 
-  Future<FoodGalleryPage> gallery(double lat, double lng, {String q = '', bool veg = false, String after = '', int limit = 30}) async {
+  Future<FoodGalleryPage> gallery(
+    double lat,
+    double lng, {
+    String q = '',
+    bool veg = false,
+    bool openNow = false,
+    int maxPricePaise = 0,
+    String after = '',
+    int limit = 30,
+  }) async {
     final r = await _api.get('/food/gallery', {
       ..._at(lat, lng),
       if (q.isNotEmpty) 'q': q,
       if (veg) 'veg': '1',
+      if (openNow) 'open': '1',
+      if (maxPricePaise > 0) 'maxPrice': '$maxPricePaise',
       if (after.isNotEmpty) 'after': after,
       'limit': '$limit',
     });
@@ -25,6 +36,21 @@ class FoodApi {
       served: asBool(r['served']),
       dishes: asList(r['items']).map(FoodDish.parse).whereType<FoodDish>().toList(),
       next: asStr(r['next'], 40),
+      didYouMean: asStr(r['didYouMean'], 80),
+    );
+  }
+
+  /// Instant autocomplete suggestions, recent searches, popular area searches and quick chips.
+  Future<FoodSuggestions> suggest(double lat, double lng, {String q = ''}) async {
+    final r = await _api.get('/food/suggest', {
+      ..._at(lat, lng),
+      if (q.isNotEmpty) 'q': q,
+    });
+    return FoodSuggestions(
+      recent: asList(r['recent']).map((e) => asStr(e, 60)).where((s) => s.isNotEmpty).toList(),
+      popular: asList(r['popular']).map((e) => asStr(e, 60)).where((s) => s.isNotEmpty).toList(),
+      chips: asList(r['chips']).map((e) => asStr(e, 40)).where((s) => s.isNotEmpty).toList(),
+      items: asList(r['items']).map(FoodSuggestion.parse).whereType<FoodSuggestion>().toList(),
     );
   }
 
@@ -157,10 +183,21 @@ class FoodHome {
 }
 
 class FoodGalleryPage {
-  const FoodGalleryPage({required this.served, required this.dishes, required this.next});
+  const FoodGalleryPage({required this.served, required this.dishes, required this.next, this.didYouMean = ''});
   final bool served;
   final List<FoodDish> dishes;
-  final String next;
+  final String next, didYouMean;
+}
+
+class FoodSuggestions {
+  const FoodSuggestions({
+    this.recent = const [],
+    this.popular = const [],
+    this.chips = const [],
+    this.items = const [],
+  });
+  final List<String> recent, popular, chips;
+  final List<FoodSuggestion> items;
 }
 
 class FoodMenu {

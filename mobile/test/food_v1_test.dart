@@ -106,9 +106,34 @@ class _FakeFood extends FoodApi {
 
   @override
   Future<FoodHome> home(double lat, double lng) async => const FoodHome(served: true, area: 'Sector 62', restaurants: [kitchen]);
+  FoodSuggestions suggestResult = const FoodSuggestions(chips: ['Pizza', 'Burger', 'Biryani']);
+  String galleryDidYouMean = '';
   @override
-  Future<FoodGalleryPage> gallery(double lat, double lng, {String q = '', bool veg = false, String after = '', int limit = 30}) async =>
-      FoodGalleryPage(served: true, dishes: menu, next: '');
+  Future<FoodGalleryPage> gallery(
+    double lat,
+    double lng, {
+    String q = '',
+    bool veg = false,
+    bool openNow = false,
+    int maxPricePaise = 0,
+    String after = '',
+    int limit = 30,
+  }) async {
+    calls.add('gallery q=$q veg=$veg open=$openNow max=$maxPricePaise');
+    final filtered = galleryDidYouMean.isNotEmpty && q.isNotEmpty ? const <FoodDish>[] : menu;
+    return FoodGalleryPage(served: true, dishes: filtered, next: '', didYouMean: galleryDidYouMean);
+  }
+
+  @override
+  Future<FoodSuggestions> suggest(double lat, double lng, {String q = ''}) async {
+    calls.add('suggest q=$q');
+    if (q.isEmpty) return suggestResult;
+    return const FoodSuggestions(
+      items: [
+        FoodSuggestion(kind: 'dish', text: 'creamy panner roll', sub: 'Hello Pizza cafe · ₹199', id: 'd_1'),
+      ],
+    );
+  }
   @override
   Future<FoodMenu> restaurant(String id) async => FoodMenu(kitchen, [FoodCategory('Main course', menu)]);
   @override
@@ -1042,6 +1067,61 @@ void main() {
       expect(find.text('Where should we deliver?'), findsOneWidget);
       session.stop();
       await tester.pumpWidget(const SizedBox());
+    });
+
+    test('search suggestions parse safely', () {
+      final d = FoodSuggestion.parse({'kind': 'dish', 'text': 'Paneer Roll', 'sub': 'Cafe · ₹199', 'id': 'i_abc123'});
+      expect(d, isNotNull);
+      expect(d!.kind, 'dish');
+      expect(d.id, 'i_abc123');
+      expect(FoodSuggestion.parse({'kind': 'weird', 'text': 'X'}), isNull);
+      expect(FoodSuggestion.parse({'kind': 'dish', 'text': ''}), isNull);
+    });
+
+    testWidgets('smart search shows chips, live suggestions, filters and did-you-mean', (tester) async {
+      await phone(tester);
+      for (final b in Brightness.values) {
+        final api = _FakeFood()
+          ..suggestResult = const FoodSuggestions(
+            recent: ['paneer roll'],
+            chips: ['Pizza', 'Burger'],
+          );
+        final session = FoodSession(api: api)..usePoint(28.62, 77.36, 'Sector 62');
+        await tester.pumpWidget(_app(FoodGalleryScreen(key: UniqueKey(), api: api, session: session), b));
+        await tester.pumpAndSettle();
+
+        expect(find.text('RECENT SEARCHES'), findsOneWidget);
+        expect(find.text('paneer roll'), findsOneWidget);
+        expect(find.text('Pizza'), findsOneWidget);
+        expect(find.text('Veg only'), findsOneWidget);
+        expect(find.text('Open now'), findsOneWidget);
+        expect(find.text('Under ₹199'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Quick filters call the gallery API with the right flags.
+        await tester.tap(find.text('Open now'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Under ₹199'));
+        await tester.pumpAndSettle();
+        expect(api.calls.any((c) => c.contains('open=true') && c.contains('max=19900')), isTrue);
+
+        // Typing shows live suggestions card.
+        await tester.tap(find.byType(TextField));
+        await tester.enterText(find.byType(TextField), 'paner');
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pumpAndSettle();
+        expect(find.text('creamy panner roll'), findsOneWidget);
+        expect(find.text('Hello Pizza cafe · ₹199'), findsOneWidget);
+
+        // Zero results with didYouMean offers a tappable correction chip.
+        api.galleryDidYouMean = 'paneer';
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pumpAndSettle();
+        expect(find.text('Did you mean “paneer”?'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await finish(tester, session);
+      }
     });
   });
 }

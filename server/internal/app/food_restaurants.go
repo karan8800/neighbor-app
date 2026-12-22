@@ -264,9 +264,9 @@ func (a *App) adminCreateRestaurant(w http.ResponseWriter, r *http.Request) erro
 		}
 		return err
 	}
-	if err := tx.QueryRowContext(ctx, `INSERT INTO restaurants (public_id, name, address, loc, fssai_no, gstin, commission_bps, min_order_paise, prep_minutes, phone)
-		VALUES ($1, $2, $3, ST_SetSRID(ST_MakePoint($4, $5), 4326)::geography, $6, $7, $8, $9, $10, $11) RETURNING id`,
-		x.PublicID, x.Name, x.Address, x.Lng, x.Lat, x.FSSAI, x.GSTIN, x.CommissionBps, x.MinOrderPaise, x.PrepMinutes, x.Phone).Scan(&x.ID); err != nil {
+	if err := tx.QueryRowContext(ctx, `INSERT INTO restaurants (public_id, name, address, loc, fssai_no, gstin, commission_bps, min_order_paise, prep_minutes, phone, search_key)
+		VALUES ($1, $2, $3, ST_SetSRID(ST_MakePoint($4, $5), 4326)::geography, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+		x.PublicID, x.Name, x.Address, x.Lng, x.Lat, x.FSSAI, x.GSTIN, x.CommissionBps, x.MinOrderPaise, x.PrepMinutes, x.Phone, restaurantSearchKey(x.Name)).Scan(&x.ID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO restaurant_staff (restaurant_id, user_id, role) VALUES ($1, $2, 'owner')`, x.ID, ownerID); err != nil {
@@ -313,8 +313,8 @@ func (a *App) adminUpdateRestaurant(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE restaurants SET name = $2, address = $3, loc = ST_SetSRID(ST_MakePoint($4, $5), 4326)::geography,
-		fssai_no = $6, gstin = $7, commission_bps = $8, min_order_paise = $9, prep_minutes = $10, phone = $11, updated_at = now() WHERE id = $1`,
-		x.ID, x.Name, x.Address, x.Lng, x.Lat, x.FSSAI, x.GSTIN, x.CommissionBps, x.MinOrderPaise, x.PrepMinutes, x.Phone); err != nil {
+		fssai_no = $6, gstin = $7, commission_bps = $8, min_order_paise = $9, prep_minutes = $10, phone = $11, search_key = $12, updated_at = now() WHERE id = $1`,
+		x.ID, x.Name, x.Address, x.Lng, x.Lat, x.FSSAI, x.GSTIN, x.CommissionBps, x.MinOrderPaise, x.PrepMinutes, x.Phone, restaurantSearchKey(x.Name)); err != nil {
 		return err
 	}
 	if err := a.auditTx(r, tx, "food.restaurant.update", x.PublicID, map[string]any{"before": before, "after": x.adminJSON(), "reason": reason}); err != nil {

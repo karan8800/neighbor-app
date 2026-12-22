@@ -340,10 +340,10 @@ func (a *App) partnerCreateItem(w http.ResponseWriter, r *http.Request) error {
 	if count >= maxMenuItems {
 		return conflict("too_many", "A menu can have up to 500 dishes.")
 	}
-	if err := tx.QueryRowContext(ctx, `INSERT INTO menu_items (public_id, restaurant_id, category_id, name, description, price_paise, is_veg, portion, photos, gst_bps, tags)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+	if err := tx.QueryRowContext(ctx, `INSERT INTO menu_items (public_id, restaurant_id, category_id, name, description, price_paise, is_veg, portion, photos, gst_bps, tags, search_key)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
 		x.PublicID, x.RestaurantID, x.CategoryID, x.Name, x.Description, x.PricePaise, x.IsVeg, x.Portion,
-		pq.Array(strs(x.Photos)), x.GSTBps, pq.Array(strs(x.Tags))).Scan(&x.ID); err != nil {
+		pq.Array(strs(x.Photos)), x.GSTBps, pq.Array(strs(x.Tags)), foodItemSearchKey(x.Name, x.Description, x.Tags)).Scan(&x.ID); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -395,8 +395,9 @@ func (a *App) partnerUpdateItem(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE menu_items SET category_id = $2, name = $3, description = $4, price_paise = $5, is_veg = $6,
-		portion = $7, photos = $8, gst_bps = $9, tags = $10, updated_at = now() WHERE id = $1`,
-		x.ID, x.CategoryID, x.Name, x.Description, x.PricePaise, x.IsVeg, x.Portion, pq.Array(strs(x.Photos)), x.GSTBps, pq.Array(strs(x.Tags))); err != nil {
+		portion = $7, photos = $8, gst_bps = $9, tags = $10, search_key = $11, updated_at = now() WHERE id = $1`,
+		x.ID, x.CategoryID, x.Name, x.Description, x.PricePaise, x.IsVeg, x.Portion, pq.Array(strs(x.Photos)), x.GSTBps, pq.Array(strs(x.Tags)),
+		foodItemSearchKey(x.Name, x.Description, x.Tags)); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
