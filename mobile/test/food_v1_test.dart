@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neighbor/core/api.dart';
 import 'package:neighbor/core/appearance.dart';
+import 'package:neighbor/core/geo.dart';
+import 'package:neighbor/core/models.dart' show Me, NearbyArea, Place, SiteConfig;
+import 'package:neighbor/core/store.dart';
 import 'package:neighbor/food/api.dart';
 import 'package:neighbor/food/banner_carousel.dart';
 import 'package:neighbor/food/cart.dart';
@@ -925,5 +928,127 @@ void main() {
       expect(find.byType(FoodBannerCarousel), findsNothing);
       await finish(tester, session2);
     });
+
+    test('startup GPS overrides an old saved Bangalore city and address', () async {
+      final oldMe = AppStore.instance.me;
+      addTearDown(() => AppStore.instance.me = oldMe);
+      AppStore.instance.me = Me(lat: 12.9716, lng: 77.5946, area: 'Indiranagar, Bengaluru');
+
+      const blrAddr = FoodAddress(id: 'a_blr', label: 'home', flat: '12', area: 'Bengaluru', lat: 12.9716, lng: 77.5946);
+      final api = _AddressFood([blrAddr]);
+      final gps = Completer<GpsFix>();
+      final rev = Completer<Place?>();
+      final session = FoodSession(api: api, store: AppStore.instance, locate: () => gps.future, reverse: (lat, lng) => rev.future);
+      addTearDown(session.stop);
+
+      session.start();
+      expect(session.locating, isTrue);
+      expect(session.point, isNull, reason: 'must not flash old Bengaluru location while GPS runs');
+      await Future<void>.delayed(Duration.zero); // let loadAddresses finish first
+      expect(session.addressesLoaded, isTrue);
+      expect(session.point, isNull, reason: 'saved Bengaluru address must not override in-flight GPS');
+
+      gps.complete(const GpsFix(28.628, 77.3649, 15));
+      await Future<void>.delayed(Duration.zero);
+      expect(session.locating, isFalse);
+      expect(session.point?.lat, 28.628);
+      expect(session.point?.title, 'Current location');
+      expect(session.point?.addressId, isNull);
+
+      rev.complete(const Place(name: 'Sector 62 A', sub: 'Noida', label: 'Sector 62 A, Noida', lat: 28.628, lng: 77.3649));
+      await Future<void>.delayed(Duration.zero);
+      expect(session.point?.title, 'Sector 62 A');
+    });
+
+    test('startup GPS failure falls back to saved address, and manual choice wins over late GPS', () async {
+      const saved = FoodAddress(id: 'a_1', label: 'home', flat: 'B-12', area: 'Sector 62', lat: 28.62, lng: 77.36);
+      final api = _AddressFood([saved]);
+
+      // Failure fallback marks usingFallback so refresh/resume retries GPS
+      var failNow = true;
+      final failing = FoodSession(
+        api: api,
+        locate: () async => failNow ? throw GpsException('Denied') : const GpsFix(28.628, 77.3649, 12),
+      );
+      addTearDown(failing.stop);
+      failing.start();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(failing.locating, isFalse);
+      expect(failing.usingFallback, isTrue);
+      expect(failing.point?.addressId, 'a_1');
+      failNow = false;
+      await failing.locateCurrent();
+      expect(failing.usingFallback, isFalse);
+      expect(failing.point?.lat, 28.628);
+      expect(failing.point?.addressId, isNull);
+
+      // Fresh server nearby GPS beats an old saved Bengaluru address/profile on fallback
+      final oldMe = AppStore.instance.me;
+      final oldCfg = AppStore.instance.config;
+      final oldPhase = AppStore.instance.phase;
+      addTearDown(() {
+        AppStore.instance.me = oldMe;
+        AppStore.instance.config = oldCfg;
+        AppStore.instance.phase = oldPhase;
+      });
+      AppStore.instance.me = Me(
+        lat: 12.9716,
+        lng: 77.5946,
+        area: 'RBI Layout, Bangalore South',
+        nearby: NearbyArea(
+          mode: 'auto',
+          source: 'gps',
+          area: 'Sector 62 A',
+          lat: 28.628,
+          lng: 77.3649,
+          updatedAt: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+      AppStore.instance.config = const SiteConfig(food: true);
+      AppStore.instance.phase = AppPhase.live;
+      expect(AppStore.instance.nearbyEnabled, isFalse, reason: 'food app owns GPS without NearbyService racing it');
+      final nearbyFallback = FoodSession(api: _AddressFood(const [FoodAddress(id: 'a_blr', label: 'home', flat: '12', area: 'Bengaluru', lat: 12.9716, lng: 77.5946)]), store: AppStore.instance, locate: () async => throw GpsException('Timeout'));
+      addTearDown(nearbyFallback.stop);
+      nearbyFallback.start();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(nearbyFallback.point?.lat, 28.628);
+      expect(nearbyFallback.point?.title, 'Sector 62 A');
+
+      // Manual choice while GPS is running ignores late GPS response
+      final lateGps = Completer<GpsFix>();
+      final race = FoodSession(api: api, locate: () => lateGps.future, reverse: (lat, lng) async => const Place(name: 'Late', sub: '', label: 'Late', lat: 19, lng: 72));
+      addTearDown(race.stop);
+      race.start();
+      race.useAddress(saved);
+      lateGps.complete(const GpsFix(19.076, 72.8777, 10));
+      await Future<void>.delayed(Duration.zero);
+      expect(race.point?.addressId, 'a_1');
+      expect(race.point?.lat, 28.62);
+    });
+
+    testWidgets('home shows a spinner instead of empty location prompt while GPS runs', (tester) async {
+      await phone(tester);
+      final api = _FakeFood();
+      final gps = Completer<GpsFix>();
+      final session = FoodSession(api: api, locate: () => gps.future);
+      session.start();
+      await tester.pumpWidget(_app(Scaffold(body: FoodHomeScreen(onProfile: _noop, api: api, session: session))));
+      expect(find.text('Where should we deliver?'), findsNothing);
+      gps.completeError(GpsException('Off'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Where should we deliver?'), findsOneWidget);
+      session.stop();
+      await tester.pumpWidget(const SizedBox());
+    });
   });
+}
+
+class _AddressFood extends _FakeFood {
+  _AddressFood(this._list);
+  final List<FoodAddress> _list;
+  @override
+  Future<List<FoodAddress>> addresses() async => _list;
 }

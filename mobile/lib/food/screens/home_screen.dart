@@ -44,12 +44,15 @@ class _FoodHomeScreenState extends State<FoodHomeScreen> {
   final Set<String> _seenBanners = {};
   bool _more = false;
   String? _error;
-  String _loadedFor = '';
+  String _loadedFor = '', _loadedTitle = '';
+  bool _wasLocating = false;
   int _load = 0;
 
   @override
   void initState() {
     super.initState();
+    _wasLocating = _session.locating;
+    _loadedTitle = _session.point?.title ?? '';
     _session.addListener(_onSession);
     unawaited(_fetch());
   }
@@ -63,7 +66,16 @@ class _FoodHomeScreenState extends State<FoodHomeScreen> {
   String _keyOf(DeliveryPoint? p) => p == null ? '' : '${p.lat.toStringAsFixed(5)},${p.lng.toStringAsFixed(5)}';
 
   void _onSession() {
-    if (_keyOf(_session.point) != _loadedFor) unawaited(_fetch()); // the delivery point changed
+    final title = _session.point?.title ?? '';
+    if (_keyOf(_session.point) != _loadedFor) {
+      _wasLocating = _session.locating;
+      _loadedTitle = title;
+      unawaited(_fetch()); // the delivery point changed
+    } else if (_session.locating != _wasLocating || title != _loadedTitle) {
+      _wasLocating = _session.locating;
+      _loadedTitle = title;
+      if (mounted) setState(() {}); // spinner <-> empty state, or area name resolved
+    }
   }
 
   Future<void> _fetch() async {
@@ -118,6 +130,17 @@ class _FoodHomeScreenState extends State<FoodHomeScreen> {
     unawaited(_api.bannerSeen(fresh).catchError((Object _) {}));
   }
 
+  Future<void> _refresh() async {
+    if (_session.point == null || _session.usingFallback) {
+      final before = _loadedFor;
+      await _session.locateCurrent();
+      if (_keyOf(_session.point) == before && _session.point != null) {
+        await _fetch();
+      }
+    } else {
+      await _fetch();
+    }
+  }
   void _openGallery({bool search = false}) =>
       unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FoodGalleryScreen(focusSearch: search))));
 
@@ -129,7 +152,7 @@ class _FoodHomeScreenState extends State<FoodHomeScreen> {
     return SafeArea(
       bottom: false,
       child: RefreshIndicator(
-        onRefresh: _fetch,
+        onRefresh: _refresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
@@ -194,7 +217,9 @@ class _FoodHomeScreenState extends State<FoodHomeScreen> {
                 ],
               ),
             ),
-            if (p == null)
+            if (p == null && _session.locating)
+              const SliverToBoxAdapter(child: LoadState())
+            else if (p == null)
               SliverToBoxAdapter(
                 child: FoodEmpty(
                   icon: Icons.location_on_outlined,
