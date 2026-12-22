@@ -3,11 +3,16 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../core/api.dart';
+import '../core/geo.dart';
 import '../core/json.dart';
+import '../core/models.dart' show Place;
 import '../core/prefs.dart';
 import '../core/store.dart';
 import 'api.dart';
 import 'models.dart';
+
+typedef FoodLocator = Future<GpsFix> Function();
+typedef FoodReverser = Future<Place?> Function(double lat, double lng);
 
 /// Where the customer wants food delivered: a saved address, or just a point while browsing.
 class DeliveryPoint {
@@ -26,8 +31,18 @@ class DeliveryPoint {
 /// The order is fetched again when the server says it changed (realtime) and every [_pollEvery] as a
 /// fallback, only while an order is running.
 class FoodSession extends ChangeNotifier {
-  FoodSession({FoodApi? api, AppStore? store, Prefs? prefs}) : _api = api ?? FoodApi.instance, _store = store, _prefs = prefs;
-  static final FoodSession instance = FoodSession(store: AppStore.instance, prefs: Prefs.instance);
+  FoodSession({FoodApi? api, AppStore? store, Prefs? prefs, FoodLocator? locate, FoodReverser? reverse})
+    : _api = api ?? FoodApi.instance,
+      _store = store,
+      _prefs = prefs,
+      _locate = locate,
+      _reverse = reverse;
+  static final FoodSession instance = FoodSession(
+    store: AppStore.instance,
+    prefs: Prefs.instance,
+    locate: currentLocation,
+    reverse: Geo.reverse,
+  );
 
   static const _pollEvery = Duration(seconds: 12);
   static const _addressKey = 'food:address';
@@ -35,8 +50,11 @@ class FoodSession extends ChangeNotifier {
   final FoodApi _api;
   final AppStore? _store;
   final Prefs? _prefs;
+  final FoodLocator? _locate;
+  final FoodReverser? _reverse;
 
   DeliveryPoint? point;
+  bool locating = false;
   List<FoodAddress> addresses = const [];
   bool addressesLoaded = false;
 
@@ -52,23 +70,86 @@ class FoodSession extends ChangeNotifier {
 
   StreamSubscription<Map<String, dynamic>>? _events;
   Timer? _poll;
-  bool _fetching = false, _again = false;
-  int _generation = 0;
+  bool _fetching = false, _again = false, _manualChoice = false, _usingFallback = false;
+  int _generation = 0, _locationEpoch = 0;
 
   /// Starts with the food screens and stops with them (logout, or the switch going off).
+  /// Always tries the phone's current GPS first so an old saved city/address never shows on login/open.
   void start() {
     _generation++;
+    _locationEpoch++;
+    _manualChoice = false;
+    _usingFallback = false;
     _events ??= _store?.foodEvents.listen(_onEvent);
-    final me = _store?.me;
-    if (point == null && me != null && me.lat != null && me.lng != null) {
-      point = DeliveryPoint(lat: me.lat!, lng: me.lng!, title: me.area.isEmpty ? 'Your location' : me.area);
+    if (_locate != null && point == null) {
+      unawaited(locateCurrent());
+    } else if (point == null) {
+      _applyFallback(notify: false);
     }
     unawaited(loadAddresses());
     unawaited(refreshOrders());
   }
 
+  /// Reads the phone's current GPS position and updates [point] unless the user chose a location meanwhile.
+  /// If GPS fails (denied, off, timed out), falls back to a saved address or profile location.
+  Future<void> locateCurrent() async {
+    final locator = _locate;
+    if (locator == null) return;
+    final gen = _generation, epoch = ++_locationEpoch;
+    _manualChoice = false;
+    locating = true;
+    notifyListeners();
+    try {
+      final fix = await locator();
+      if (gen != _generation || epoch != _locationEpoch || _manualChoice) return;
+      if (!validGeoPoint(fix.lat, fix.lng)) throw GpsException('Could not read your location.');
+      point = DeliveryPoint(lat: fix.lat, lng: fix.lng, title: 'Current location');
+      locating = false;
+      _usingFallback = false;
+      notifyListeners();
+      final reverser = _reverse;
+      if (reverser == null) return;
+      try {
+        final place = await reverser(fix.lat, fix.lng);
+        if (gen != _generation || epoch != _locationEpoch || _manualChoice) return;
+        if (place != null && place.name.isNotEmpty) {
+          point = DeliveryPoint(lat: fix.lat, lng: fix.lng, title: place.name);
+          notifyListeners();
+        }
+      } on Object {
+        // Keep the GPS coordinates with the neutral title when reverse geocoding is unavailable.
+      }
+    } on Object {
+      if (gen != _generation || epoch != _locationEpoch || _manualChoice) return;
+      locating = false;
+      if (point == null || _usingFallback) _applyFallback(notify: false);
+      notifyListeners();
+    }
+  }
+
+  void _applyFallback({bool notify = true}) {
+    if (addresses.isNotEmpty) {
+      final saved = _prefs?.get(_addressKey);
+      final current = point?.addressId ?? (saved is String ? saved : null);
+      final keep = addresses.where((a) => a.id == current).firstOrNull ?? addresses.first;
+      point = DeliveryPoint.of(keep);
+      _usingFallback = true;
+    } else {
+      final me = _store?.me;
+      if (me != null && me.lat != null && me.lng != null) {
+        point = DeliveryPoint(lat: me.lat!, lng: me.lng!, title: me.area.isEmpty ? 'Your location' : me.area);
+        _usingFallback = true;
+      }
+    }
+    if (notify) notifyListeners();
+  }
+
   void stop() {
     _generation++;
+    _locationEpoch++;
+    locating = false;
+    _manualChoice = false;
+    _usingFallback = false;
     unawaited(_events?.cancel());
     _events = null;
     _poll?.cancel();
@@ -89,15 +170,13 @@ class FoodSession extends ChangeNotifier {
       if (gen != _generation) return;
       addresses = list;
       addressesLoaded = true;
-      final saved = _prefs?.get(_addressKey);
-      final current = point?.addressId ?? (saved is String ? saved : null);
-      final keep = list.where((a) => a.id == current).firstOrNull;
-      if (keep != null) {
-        point = DeliveryPoint.of(keep);
-      } else if (point?.addressId != null) {
-        point = list.isEmpty ? null : DeliveryPoint.of(list.first); // the chosen address was removed
-      } else if (point == null && list.isNotEmpty) {
-        point = DeliveryPoint.of(list.first);
+      if (!locating) {
+        if (point?.addressId != null) {
+          final keep = list.where((a) => a.id == point!.addressId).firstOrNull;
+          point = keep != null ? DeliveryPoint.of(keep) : (list.isEmpty ? null : DeliveryPoint.of(list.first));
+        } else if (!_manualChoice && (point == null || _usingFallback)) {
+          _applyFallback(notify: false);
+        }
       }
       notifyListeners();
     } on ApiException {
@@ -106,6 +185,10 @@ class FoodSession extends ChangeNotifier {
   }
 
   void useAddress(FoodAddress a) {
+    _locationEpoch++;
+    _manualChoice = true;
+    _usingFallback = false;
+    locating = false;
     point = DeliveryPoint.of(a);
     _prefs?.set(_addressKey, a.id);
     notifyListeners();
@@ -113,6 +196,10 @@ class FoodSession extends ChangeNotifier {
 
   /// Browse around a point that is not a saved address (current location).
   void usePoint(double lat, double lng, String title) {
+    _locationEpoch++;
+    _manualChoice = true;
+    _usingFallback = false;
+    locating = false;
     point = DeliveryPoint(lat: lat, lng: lng, title: title);
     _prefs?.set(_addressKey, null);
     notifyListeners();
