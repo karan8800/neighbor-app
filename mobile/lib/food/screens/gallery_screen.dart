@@ -235,7 +235,7 @@ class _FoodGalleryScreenState extends State<FoodGalleryScreen> {
           ),
           const SizedBox(height: 6),
           SizedBox(
-            height: 36,
+            height: 44,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: Sp.side),
@@ -330,46 +330,50 @@ class _FoodGalleryScreenState extends State<FoodGalleryScreen> {
             ),
           ),
           if (_showSuggestions && _suggestions.isNotEmpty) _suggestionCard(),
-          SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: Sp.side),
-              children: [
-                FilterChip(
-                  label: const Text('Veg only'),
-                  avatar: const VegMark(true, size: 14),
-                  visualDensity: VisualDensity.compact,
-                  labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                  selected: _veg,
-                  onSelected: (v) {
-                    setState(() => _veg = v);
-                    unawaited(_load(reset: true));
-                  },
-                ),
-                const SizedBox(width: Sp.x2),
-                FilterChip(
-                  label: const Text('Open now'),
-                  visualDensity: VisualDensity.compact,
-                  labelPadding: const EdgeInsets.symmetric(horizontal: 6),
-                  selected: _openNow,
-                  onSelected: (v) {
-                    setState(() => _openNow = v);
-                    unawaited(_load(reset: true));
-                  },
-                ),
-                const SizedBox(width: Sp.x2),
-                FilterChip(
-                  label: const Text('Under ₹199'),
-                  visualDensity: VisualDensity.compact,
-                  labelPadding: const EdgeInsets.symmetric(horizontal: 6),
-                  selected: _underPrice,
-                  onSelected: (v) {
-                    setState(() => _underPrice = v);
-                    unawaited(_load(reset: true));
-                  },
-                ),
-              ],
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Sp.side),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Wrap(
+                spacing: Sp.x2,
+                runSpacing: Sp.x1,
+                children: [
+                  FilterChip(
+                    label: const Text('Veg only'),
+                    avatar: const VegMark(true, size: 14),
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                    selected: _veg,
+                    onSelected: (v) {
+                      setState(() => _veg = v);
+                      unawaited(_load(reset: true));
+                    },
+                  ),
+                  FilterChip(
+                    label: const Text('Open now'),
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+                    selected: _openNow,
+                    onSelected: (v) {
+                      setState(() => _openNow = v);
+                      unawaited(_load(reset: true));
+                    },
+                  ),
+                  FilterChip(
+                    label: const Text('Under ₹199'),
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+                    selected: _underPrice,
+                    onSelected: (v) {
+                      setState(() => _underPrice = v);
+                      unawaited(_load(reset: true));
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: Sp.x2),

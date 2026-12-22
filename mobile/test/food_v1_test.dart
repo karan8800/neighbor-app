@@ -1101,7 +1101,6 @@ void main() {
         // Quick filters call the gallery API with the right flags.
         await tester.tap(find.text('Open now'));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('Under ₹199'));
         await tester.tap(find.text('Under ₹199'));
         await tester.pumpAndSettle();
         expect(api.calls.any((c) => c.contains('open=true') && c.contains('max=19900')), isTrue);
