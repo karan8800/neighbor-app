@@ -154,6 +154,13 @@ function opsLatLng(text) {
   const lat = Number(m[1]), lng = Number(m[2]);
   return lat >= 6 && lat <= 38 && lng >= 68 && lng <= 98 ? { lat, lng } : null;
 }
+// "+91 98765 43210" or "name@gmail.com" → {phone} or {email} for the server; null when it is neither
+function opsWho(text) {
+  const v = String(text ?? "").trim();
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return { email: v };
+  const digits = v.replace(/[\s-]/g, "");
+  return /^(\+?91)?[6-9]\d{9}$/.test(digits) ? { phone: digits } : null;
+}
 // the Add restaurant form → the body for the server, or {error}
 function opsRestaurantBody(f) {
   const at = opsLatLng(f.location), pct = Number(String(f.commission ?? "").trim()), owner = String(f.owner ?? "").trim(), phone = String(f.phone ?? "").replace(/[\s-]/g, "");
@@ -398,8 +405,19 @@ async function loadRestaurants() {
     <div class="list">${d.items.length ? d.items.map(k => `<div class="row">
       <span class="l1"><b>${esc(k.name)}</b>${pill((OPS_REST_STATUS[k.status] || [k.status, ""])[0], (OPS_REST_STATUS[k.status] || ["", ""])[1])}${k.status === "live" ? pill(k.isOpen ? "Open" : "Closed now", k.isOpen ? "good" : "") : ""}</span>
       <span class="l2">${esc(k.address)} · Commission ${esc(Number(k.commissionBps || 0) / 100)}% · Kitchen phone ${esc(k.phone || "none")}</span>
-      <span class="acts">${opsRestMoves(k.status).map(([to, label]) => `<button class="btn sm ${to === "live" || to === "inspect" ? "" : "ghost"}" data-act="rest-move" data-to="${to}" data-label="${esc(label)}" data-id="${esc(k.id)}" data-name="${esc(k.name)}">${esc(label)}</button>`).join("")}</span></div>`).join("")
+      <span class="acts">${opsRestMoves(k.status).map(([to, label]) => `<button class="btn sm ${to === "live" || to === "inspect" ? "" : "ghost"}" data-act="rest-move" data-to="${to}" data-label="${esc(label)}" data-id="${esc(k.id)}" data-name="${esc(k.name)}">${esc(label)}</button>`).join("")}<button class="btn sm ghost" data-act="rest-team" data-id="${esc(k.id)}" data-name="${esc(k.name)}">Team</button></span></div>`).join("")
       : `<div class="empty">No restaurants yet. Add the first one.</div>`}</div>`;
+}
+
+// The people who may open a restaurant at /partner. Staff add someone (for example themselves, to list the menu) and take them off again.
+async function openTeam(id, name) {
+  let d;
+  try { d = await api("GET", `/admin/food/restaurants/${encodeURIComponent(id)}/team`); } catch (e) { return onErr(e); }
+  openDlg("Team", esc(name) + " · these people can open it at /partner", `<div class="stack"><div class="list">${d.items.map(m => `<div class="row">
+      <span class="l1"><b>${esc(m.name || "No name")}</b>${pill(m.role === "owner" ? "Owner" : "Team member", m.role === "owner" ? "good" : "")}</span><span class="l2">${esc(m.contact)}</span>
+      ${m.role === "owner" ? "" : `<span class="acts"><button class="btn sm ghost" data-act="rest-team-remove" data-id="${esc(id)}" data-name="${esc(name)}" data-user="${esc(m.id)}" data-who="${esc(m.name || m.contact)}">Remove</button></span>`}</div>`).join("")}</div>
+    <div class="acts"><button class="btn" data-act="rest-team-add" data-id="${esc(id)}" data-name="${esc(name)}">Add team member</button></div>
+    <p class="muted">A team member is part of this restaurant's orders, so the same person cannot refund or decide those orders on this desk. If you add yourself to list the menu, remove yourself when you are done.</p></div>`, true);
 }
 
 // Every reel is watched by a person before it is public. The video opens in a new tab, straight from the bucket.
@@ -612,6 +630,19 @@ document.addEventListener("click", e => {
       tone: to === "suspended" || to === "closed" ? "bad" : "", reasonHint: inspect ? "Who visited and when" : "Why",
       run: reason => inspect ? api("POST", `/admin/food/restaurants/${id}/inspection`, { passed: true, note: reason }) : api("POST", `/admin/food/restaurants/${id}/status`, { to, reason }),
       done: () => { toast("Saved"); load(); } });
+  }
+  if (act === "rest-team") return openTeam(a.dataset.id, a.dataset.name);
+  if (act === "rest-team-add" || act === "rest-team-remove") {
+    const id = a.dataset.id, name = a.dataset.name, add = act === "rest-team-add", path = `/admin/food/restaurants/${encodeURIComponent(id)}/team`, again = () => openTeam(id, name);
+    return actionForm({ title: add ? "Add team member" : "Remove from team", sub: esc(add ? name : `${a.dataset.who} · ${name}`), submit: add ? "Add" : "Remove", tone: add ? "" : "bad", back: again,
+      fields: add ? `<label class="f">MOBILE NUMBER OR GOOGLE EMAIL THEY LOG IN WITH<input id="tWho" maxlength="120" autocomplete="off" placeholder="+919876543210 or name@gmail.com"></label>` : "",
+      reasonHint: add ? "For example: listing the menu for the owner" : "For example: the menu is listed",
+      run: (reason, show) => {
+        if (!add) return api("POST", path, { action: "remove", userId: a.dataset.user, reason });
+        const who = opsWho($("#tWho").value);
+        if (!who) { show("Enter a 10-digit mobile number or a Google email."); return false; }
+        return api("POST", path, { action: "add", ...who, reason });
+      }, done: () => { toast(add ? "Added to the team" : "Removed from the team"); again(); } });
   }
   if (act === "kitchen-days") { st.kitchens.days = Number(a.dataset.days); return load(); }
   if (act === "order") return openOrder(a.dataset.id);

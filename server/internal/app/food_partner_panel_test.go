@@ -201,3 +201,76 @@ func TestRestaurantOwnerByGoogleEmail(t *testing.T) {
 		t.Fatalf("the Google owner runs the restaurant: %v", mine)
 	}
 }
+
+// NeighborDoor staff add people to a restaurant's team and take them off again.
+func TestRestaurantTeam(t *testing.T) {
+	w, client := newFoodWorld(t)
+	team := "/v1/admin/food/restaurants/" + w.rest + "/team"
+	helper := client("helper")
+	helperID := helper.login("+919876500091", foodLat, foodLng, "Helper")
+	mine := func(c *tc) int { return len(c.must("GET", "/v1/food/partner/restaurants", nil)["items"].([]any)) }
+
+	// only staff with the permission
+	for name, c := range map[string]*tc{"customer": w.customer, "chef": w.chef} {
+		if code, _ := c.do("GET", team, nil); code != 403 {
+			t.Fatalf("%s read the team: %d", name, code)
+		}
+		if code, _ := c.do("POST", team, map[string]any{"action": "add", "phone": "+919876500091", "reason": "let me in"}); code != 403 {
+			t.Fatalf("%s changed the team: %d", name, code)
+		}
+	}
+	list := w.owner.must("GET", team, nil)["items"].([]any)
+	if len(list) != 1 || list[0].(map[string]any)["role"] != "owner" || strings.Contains(list[0].(map[string]any)["contact"].(string), "9876500061") {
+		t.Fatalf("team: %v", list)
+	}
+	chefID := list[0].(map[string]any)["id"].(string)
+
+	for name, b := range map[string]map[string]any{
+		"no reason":      {"action": "add", "phone": "+919876500091"},
+		"nobody":         {"action": "add", "reason": "listing the menu"},
+		"bad phone":      {"action": "add", "phone": "123", "reason": "listing the menu"},
+		"unknown person": {"action": "add", "email": "nobody@gmail.com", "reason": "listing the menu"},
+		"odd action":     {"action": "promote", "phone": "+919876500091", "reason": "listing the menu"},
+	} {
+		if code, out := w.owner.do("POST", team, b); code != 400 {
+			t.Fatalf("%s: %d %v", name, code, out)
+		}
+	}
+	if mine(helper) != 0 {
+		t.Fatal("nothing may have changed yet")
+	}
+	before := auditCount(t, "food.restaurant.team.add")
+	out := w.owner.must("POST", team, map[string]any{"action": "add", "phone": "+919876500091", "reason": "listing the menu"})["items"].([]any)
+	if len(out) != 2 || out[1].(map[string]any)["id"] != helperID || out[1].(map[string]any)["role"] != "staff" {
+		t.Fatalf("after add: %v", out)
+	}
+	if auditCount(t, "food.restaurant.team.add") != before+1 {
+		t.Fatal("adding to a team is audited")
+	}
+	if code, out := w.owner.do("POST", team, map[string]any{"action": "add", "phone": "+919876500091", "reason": "again"}); code != 409 || errCode(out) != "on_team" {
+		t.Fatalf("twice: %d %v", code, out)
+	}
+	// the new member can open the restaurant and change its menu
+	if mine(helper) != 1 {
+		t.Fatal("the new member must see the restaurant")
+	}
+	helper.must("POST", "/v1/food/partner/restaurants/"+w.rest+"/categories", map[string]any{"name": "Starters"})
+
+	// the owner stays; a member who is taken off loses access at once
+	if code, out := w.owner.do("POST", team, map[string]any{"action": "remove", "userId": chefID, "reason": "testing"}); code != 409 || errCode(out) != "is_owner" {
+		t.Fatalf("remove the owner: %d %v", code, out)
+	}
+	if code, _ := w.owner.do("POST", team, map[string]any{"action": "remove", "userId": "u_nobody", "reason": "testing"}); code != 404 {
+		t.Fatalf("remove a stranger: %d", code)
+	}
+	out = w.owner.must("POST", team, map[string]any{"action": "remove", "userId": helperID, "reason": "menu is listed"})["items"].([]any)
+	if len(out) != 1 || auditCount(t, "food.restaurant.team.remove") != 1 {
+		t.Fatalf("after remove: %v", out)
+	}
+	if mine(helper) != 0 {
+		t.Fatal("a removed member must not see the restaurant")
+	}
+	if code, _ := helper.do("GET", "/v1/food/partner/restaurants/"+w.rest+"/menu", nil); code != 404 {
+		t.Fatalf("removed member read the menu: %d", code)
+	}
+}
