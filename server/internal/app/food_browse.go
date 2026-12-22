@@ -46,8 +46,8 @@ func servedArea(ctx context.Context, q rowQueryer, lat, lng float64) (string, er
 	err = q.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM restaurants r JOIN food_settings s ON s.id = 1
 		WHERE r.status = 'live' AND r.archived_at IS NULL
-		  AND ST_DWithin(r.loc, `+pointSQL+`, s.max_distance_m / $3)
-		  AND ceil(ST_Distance(r.loc, `+pointSQL+`) * $3) <= s.max_distance_m
+		  AND ST_DWithin(r.loc, `+pointSQL+`, s.max_distance_m::float8 / $3::float8)
+		  AND ceil(ST_Distance(r.loc, `+pointSQL+`) * $3::float8) <= s.max_distance_m
 	)`, lng, lat, roadFactor).Scan(&near)
 	if err != nil {
 		return "", err
