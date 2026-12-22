@@ -904,7 +904,7 @@ void main() {
           FoodBanner(id: 'b_home1', title: 'Weekend Pizza Offer', badge: 'ad', imageId: img, actionType: 'deals'),
         ];
       final session = FoodSession(api: api)..usePoint(28.62, 77.36, 'Sector 62');
-      await tester.pumpWidget(_app(FoodHomeScreen(onProfile: _noop, api: api, session: session)));
+      await tester.pumpWidget(_app(Scaffold(key: UniqueKey(), body: FoodHomeScreen(onProfile: _noop, api: api, session: session))));
       await tester.pumpAndSettle();
       expect(find.text('Weekend Pizza Offer'), findsOneWidget);
       expect(find.text('AD'), findsOneWidget);
@@ -919,7 +919,7 @@ void main() {
       // Banner failure never breaks Food Home.
       final broken = _FakeFood()..bannerFail = ApiException('boom', 'Failed');
       final session2 = FoodSession(api: broken)..usePoint(28.62, 77.36, 'Sector 62');
-      await tester.pumpWidget(_app(FoodHomeScreen(onProfile: _noop, api: broken, session: session2)));
+      await tester.pumpWidget(_app(Scaffold(key: UniqueKey(), body: FoodHomeScreen(onProfile: _noop, api: broken, session: session2))));
       await tester.pumpAndSettle();
       expect(find.text('Restaurants near you'), findsOneWidget);
       expect(find.byType(FoodBannerCarousel), findsNothing);
