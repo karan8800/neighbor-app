@@ -490,7 +490,7 @@ class FoodBanner {
     this.actionType = 'none',
     this.actionTarget = '',
   });
-  final String id, title, subtitle, badge, actionType, actionTarget;
+  final String id, title, subtitle, badge, imageId, actionType, actionTarget;
 
   bool get isExternal => actionType == 'url';
   bool get isClickable => actionType != 'none';
