@@ -96,16 +96,19 @@ Future<GpsFix> currentLocation() async {
       );
     }
     // Try accurate GPS first, then fall back quickly to network/Wi-Fi accuracy (much faster indoors).
-    for (final attempt in const [
-      (accuracy: LocationAccuracy.high, limit: Duration(seconds: 10)),
-      (accuracy: LocationAccuracy.medium, limit: Duration(seconds: 10)),
+    for (final settings in const [
+      LocationSettings(
+        accuracy: LocationAccuracy.high,
+        timeLimit: Duration(seconds: 10),
+      ),
+      LocationSettings(
+        accuracy: LocationAccuracy.medium,
+        timeLimit: Duration(seconds: 10),
+      ),
     ]) {
       try {
         final p = await Geolocator.getCurrentPosition(
-          locationSettings: LocationSettings(
-            accuracy: attempt.accuracy,
-            timeLimit: attempt.limit,
-          ),
+          locationSettings: settings,
         );
         final fix = recentGpsFix(p, DateTime.now());
         if (fix != null) return fix;

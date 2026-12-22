@@ -30,10 +30,12 @@ class Prefs {
 
   void set(String key, Object? value) {
     if (value == null) {
+      if (!_data.containsKey(key)) return;
       _data.remove(key);
     } else {
       _data[key] = value;
     }
+    if (_file == null) return;
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 400), _save);
   }
