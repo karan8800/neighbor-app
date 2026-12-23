@@ -224,8 +224,16 @@ class FoodSession extends ChangeNotifier {
     await _api.removeAddress(id);
     addresses = addresses.where((a) => a.id != id).toList();
     if (point?.addressId == id) {
-      point = addresses.isEmpty ? null : DeliveryPoint.of(addresses.first);
-      _prefs?.set(_addressKey, point?.addressId);
+      if (addresses.isNotEmpty) {
+        point = DeliveryPoint.of(addresses.first);
+        _prefs?.set(_addressKey, point?.addressId);
+      } else {
+        point = null;
+        _manualChoice = false;
+        _usingFallback = false;
+        _prefs?.set(_addressKey, null);
+        if (_locate != null) unawaited(locateCurrent());
+      }
     }
     notifyListeners();
   }
