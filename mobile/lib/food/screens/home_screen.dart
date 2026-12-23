@@ -200,7 +200,6 @@ class _FoodHomeScreenState extends State<FoodHomeScreen> {
                 delegate: _SearchHeaderDelegate(
                   height: searchExtent,
                   pillHeight: searchPillHeight,
-                  enabled: p != null,
                   showBorder: _scrolledUnder,
                   bg: c.bg,
                   sunk: c.sunk,
@@ -436,7 +435,6 @@ class _SearchHeaderDelegate extends SliverPersistentHeaderDelegate {
   const _SearchHeaderDelegate({
     required this.height,
     required this.pillHeight,
-    required this.enabled,
     required this.showBorder,
     required this.bg,
     required this.sunk,
@@ -447,7 +445,6 @@ class _SearchHeaderDelegate extends SliverPersistentHeaderDelegate {
 
   final double height;
   final double pillHeight;
-  final bool enabled;
   final bool showBorder;
   final Color bg;
   final Color sunk;
@@ -514,7 +511,6 @@ class _SearchHeaderDelegate extends SliverPersistentHeaderDelegate {
   bool shouldRebuild(_SearchHeaderDelegate old) =>
       height != old.height ||
       pillHeight != old.pillHeight ||
-      enabled != old.enabled ||
       showBorder != old.showBorder ||
       bg != old.bg ||
       sunk != old.sunk ||
@@ -554,7 +550,7 @@ class _RestaurantChip extends StatelessWidget {
                   style: tt.bodySmall?.copyWith(color: c.muted),
                 ),
                 if (r.ratingCount > 0)
-                  Text('★ ${r.rating.toStringAsFixed(1)} (${r.ratingCount})', style: tt.bodySmall?.copyWith(color: c.muted)),
+                  Text('★ ${r.rating.toStringAsFixed(1)} (${r.ratingCount})', maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.bodySmall?.copyWith(color: c.muted)),
               ],
             ),
           ),
