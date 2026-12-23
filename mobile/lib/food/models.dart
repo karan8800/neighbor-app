@@ -32,6 +32,7 @@ class FoodRestaurant {
   const FoodRestaurant({
     required this.id,
     required this.name,
+    this.logo = '',
     this.address = '',
     this.isOpen = false,
     this.prepMinutes = 0,
@@ -40,7 +41,7 @@ class FoodRestaurant {
     this.ratingCount = 0,
     this.distanceM = 0,
   });
-  final String id, name, address;
+  final String id, name, logo, address;
   final bool isOpen;
   final int prepMinutes, minOrderPaise, ratingCount, distanceM;
   final double rating;
@@ -50,9 +51,11 @@ class FoodRestaurant {
     final id = asId(d['id']);
     final name = asStr(d['name'], 80);
     if (id == null || name.isEmpty) return null;
+    final logos = fileIds([d['logo']], 1);
     return FoodRestaurant(
       id: id,
       name: name,
+      logo: logos.isEmpty ? '' : logos.first,
       address: asStr(d['address'], 200),
       isOpen: asBool(d['isOpen']),
       prepMinutes: asInt(d['prepMinutes'], 0, 0, 600),

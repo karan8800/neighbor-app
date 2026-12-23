@@ -50,7 +50,27 @@ class _FoodRestaurantScreenState extends State<FoodRestaurantScreen> {
     final c = context.c, tt = context.tt;
     final menu = _menu;
     return Scaffold(
-      appBar: AppBar(title: Text(menu?.restaurant.name ?? 'Restaurant')),
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: Padding(
+          padding: const EdgeInsets.only(right: Sp.side),
+          child: Row(
+            children: [
+              if (menu != null) ...[
+                RestaurantLogo(logo: menu.restaurant.logo, name: menu.restaurant.name, size: 32),
+                const SizedBox(width: Sp.x3),
+              ],
+              Expanded(
+                child: Text(
+                  menu?.restaurant.name ?? 'Restaurant',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
       bottomNavigationBar: SafeArea(top: false, child: CartBar(onOpen: () => openCart(context))),
       body: menu == null
           ? LoadState(error: _error, onRetry: _load)

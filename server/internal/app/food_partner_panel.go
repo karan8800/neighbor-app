@@ -41,7 +41,7 @@ func (a *App) partnerRestaurants(w http.ResponseWriter, r *http.Request) error {
 	if !a.rl.allow("partner:"+me.PublicID, 60, 120) {
 		return errRate
 	}
-	rows, err := a.db.QueryContext(r.Context(), `SELECT `+restaurantCols+`, r.logo_file, s.role FROM restaurants r
+	rows, err := a.db.QueryContext(r.Context(), `SELECT `+restaurantCols+`, s.role FROM restaurants r
 		JOIN restaurant_staff s ON s.restaurant_id = r.id WHERE s.user_id = $1 AND r.archived_at IS NULL ORDER BY r.id LIMIT 20`, me.ID)
 	if err != nil {
 		return err
@@ -49,12 +49,12 @@ func (a *App) partnerRestaurants(w http.ResponseWriter, r *http.Request) error {
 	defer rows.Close()
 	items := []map[string]any{}
 	for rows.Next() {
-		var logo, role string
-		x, err := scanRestaurant(rows, &logo, &role)
+		var role string
+		x, err := scanRestaurant(rows, &role)
 		if err != nil {
 			return err
 		}
-		items = append(items, x.partnerJSON(logo, role))
+		items = append(items, x.partnerJSON(x.LogoFile, role))
 	}
 	if err := rows.Err(); err != nil {
 		return err
