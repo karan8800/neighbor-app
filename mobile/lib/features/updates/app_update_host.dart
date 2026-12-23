@@ -14,9 +14,12 @@ class AppUpdateHost extends StatefulWidget {
   final Widget child;
   final AppUpdateController? controller;
 
+  static bool isAvailable(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_UpdateScope>() != null;
+
   static Future<void> checkNow(BuildContext context) async {
     final controller = context
-        .dependOnInheritedWidgetOfExactType<_UpdateScope>()
+        .getInheritedWidgetOfExactType<_UpdateScope>()
         ?.controller;
     if (controller == null) return;
     await controller.start();

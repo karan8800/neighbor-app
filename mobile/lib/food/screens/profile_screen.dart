@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../features/account/account_sheet.dart';
 import '../../features/support/support_screen.dart';
+import '../../features/updates/app_update_host.dart';
 import '../../ui/theme.dart';
 import '../session.dart';
 import '../theme.dart';
@@ -69,30 +70,103 @@ class FoodProfileScreen extends StatelessWidget {
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(Sp.side, Sp.x6, Sp.side, Sp.x6),
                 sliver: SliverToBoxAdapter(
-                  child: Material(
-                    color: c.surface,
-                    borderRadius: BorderRadius.circular(Rd.l),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(Rd.l),
-                      onTap: () => unawaited(confirmLogout(context)),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: Sp.x4),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.logout_rounded, color: c.danger, size: 20),
-                            const SizedBox(width: Sp.x2),
-                            Text('Log out', style: tt.titleSmall?.copyWith(color: c.danger)),
-                          ],
+                  child: Column(
+                    children: [
+                      const _UpdateAppRow(),
+                      Material(
+                        color: c.surface,
+                        borderRadius: BorderRadius.circular(Rd.l),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(Rd.l),
+                          onTap: () => unawaited(confirmLogout(context)),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: Sp.x4),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.logout_rounded, color: c.danger, size: 20),
+                                const SizedBox(width: Sp.x2),
+                                Text('Log out', style: tt.titleSmall?.copyWith(color: c.danger)),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ),
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _UpdateAppRow extends StatefulWidget {
+  const _UpdateAppRow();
+
+  @override
+  State<_UpdateAppRow> createState() => _UpdateAppRowState();
+}
+
+class _UpdateAppRowState extends State<_UpdateAppRow> {
+  bool _checking = false;
+
+  Future<void> _check() async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    try {
+      await AppUpdateHost.checkNow(context);
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!AppUpdateHost.isAvailable(context)) return const SizedBox.shrink();
+    final c = context.c, tt = context.tt;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Sp.x3),
+      child: Material(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(Rd.l),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Rd.l),
+          onTap: _checking ? null : () => unawaited(_check()),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Sp.x4, vertical: Sp.x3),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: Center(
+                    child: _checking
+                        ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent))
+                        : Icon(Icons.system_update_outlined, color: c.ink, size: 22),
+                  ),
+                ),
+                const SizedBox(width: Sp.x3),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Update app', style: tt.titleSmall),
+                      Text(
+                        _checking ? 'Checking for updates…' : 'Check for the latest version',
+                        style: tt.bodySmall?.copyWith(color: c.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!_checking) Icon(Icons.chevron_right_rounded, color: c.muted),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
