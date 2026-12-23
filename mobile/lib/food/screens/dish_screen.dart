@@ -62,7 +62,7 @@ class _FoodDishScreenState extends State<FoodDishScreen> {
     final photos = d.photos.isEmpty ? const [''] : d.photos;
     return Scaffold(
       appBar: AppBar(),
-      bottomNavigationBar: SafeArea(child: CartBar(onOpen: () => openCart(context))),
+      bottomNavigationBar: SafeArea(top: false, child: CartBar(onOpen: () => openCart(context))),
       body: _gone
           ? const FoodEmpty(icon: Icons.no_food_outlined, title: 'This dish is no longer on the menu')
           : ListView(

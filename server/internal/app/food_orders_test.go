@@ -763,11 +763,20 @@ func TestFoodOrderLostAnswers(t *testing.T) {
 	if _, err := db.Exec(`UPDATE food_refunds SET tries = $1, next_try_at = now() - interval '1 second' WHERE status = 'pending'`, foodRefundMaxTries-1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := testApp.sendFoodRefunds(ctx); err != nil {
-		t.Fatal(err)
+	// kickFoodRefunds from the reject above may claim the row while this test calls sendFoodRefunds, so
+	// poll briefly until either sender finishes writing the final "failed" status.
+	var lastErr error
+	for i := 0; i < 100; i++ {
+		if _, err := testApp.sendFoodRefunds(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if lastErr = db.QueryRow(`SELECT f.status FROM food_refunds f JOIN food_orders o ON o.id = f.order_id WHERE o.public_id = $1`, id).Scan(&st); lastErr == nil && st == "failed" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
-	if err := db.QueryRow(`SELECT f.status FROM food_refunds f JOIN food_orders o ON o.id = f.order_id WHERE o.public_id = $1`, id).Scan(&st); err != nil || st != "failed" {
-		t.Fatalf("a refund that failed %d times: %s (%v)", foodRefundMaxTries, st, err)
+	if lastErr != nil || st != "failed" {
+		t.Fatalf("a refund that failed %d times: %s (%v)", foodRefundMaxTries, st, lastErr)
 	}
 	setDown(&w.rz.failRefunds, false)
 
