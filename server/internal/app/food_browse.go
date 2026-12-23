@@ -23,7 +23,7 @@ func foodDistanceM(straightM float64) int { return int(math.Ceil(straightM * roa
 // json is the customer's view of a restaurant: nothing about commission, tax ids or staff.
 func (x *restaurantRow) json(distanceM int) map[string]any {
 	return map[string]any{
-		"id": x.PublicID, "name": x.Name, "kind": x.Kind, "logo": x.LogoFile, "address": x.Address, "isOpen": x.IsOpen, "prepMinutes": x.PrepMinutes + x.busyExtra(),
+		"id": x.PublicID, "name": x.Name, "kind": x.Kind, "logo": x.LogoFile, "bestFor": x.BestFor, "address": x.Address, "isOpen": x.IsOpen, "prepMinutes": x.PrepMinutes + x.busyExtra(),
 		"minOrderPaise": x.MinOrderPaise, "rating": x.rating(), "ratingCount": x.RatingCount, "distanceM": distanceM,
 	}
 }

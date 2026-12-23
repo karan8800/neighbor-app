@@ -265,7 +265,7 @@ class _FoodHomeScreenState extends State<FoodHomeScreen> {
                   ),
                   SliverToBoxAdapter(
                     child: SizedBox(
-                      height: 118 * MediaQuery.textScalerOf(context).scale(1).clamp(1, 1.6),
+                      height: 52 + 78 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.fromLTRB(Sp.side, Sp.x3, Sp.side, Sp.x4),
@@ -519,13 +519,28 @@ class _SearchHeaderDelegate extends SliverPersistentHeaderDelegate {
       onTap != old.onTap;
 }
 
+/// Formats the optional staff-curated specialty line without duplicating "Best for".
+String bestForLabel(String raw) {
+  final s = raw.trim();
+  if (s.isEmpty) return '';
+  return s.toLowerCase().startsWith('best for ') ? s : 'Best for $s';
+}
+
 class _RestaurantChip extends StatelessWidget {
   const _RestaurantChip(this.r);
   final FoodRestaurant r;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.c, tt = context.tt;
+    final c = context.c, fc = context.fc, tt = context.tt;
+    final bestFor = bestForLabel(r.bestFor);
+    final distanceLine = r.isOpen
+        ? [
+            metres(r.distanceM),
+            if (r.ratingCount > 0) '★ ${r.rating.toStringAsFixed(1)}',
+            if (r.ratingCount == 0 && r.prepMinutes > 0) '${r.prepMinutes} min',
+          ].join(' · ')
+        : 'Closed now · ${metres(r.distanceM)}';
     return Opacity(
       opacity: r.isOpen ? 1 : .6,
       child: Material(
@@ -535,22 +550,37 @@ class _RestaurantChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(Rd.l),
           onTap: () => openRestaurant(context, r.id),
           child: Container(
-            width: 220,
+            width: 248,
             padding: const EdgeInsets.all(Sp.x3),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
+            child: Row(
               children: [
-                Text(r.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.titleSmall),
-                const SizedBox(height: 4),
-                Text(
-                  r.isOpen ? '${metres(r.distanceM)} · about ${r.prepMinutes} min to cook' : 'Closed now · ${metres(r.distanceM)}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: tt.bodySmall?.copyWith(color: c.muted),
+                RestaurantLogo(logo: r.logo, name: r.name, size: 48),
+                const SizedBox(width: Sp.x3),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(r.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.titleSmall),
+                      const SizedBox(height: 2),
+                      Text(distanceLine, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.bodySmall?.copyWith(color: c.muted)),
+                      if (bestFor.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: Sp.x2, vertical: 3),
+                          decoration: BoxDecoration(color: fc.tint, borderRadius: BorderRadius.circular(Rd.pill)),
+                          child: Text(
+                            bestFor,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tt.labelSmall?.copyWith(color: fc.onTint, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-                if (r.ratingCount > 0)
-                  Text('★ ${r.rating.toStringAsFixed(1)} (${r.ratingCount})', maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.bodySmall?.copyWith(color: c.muted)),
               ],
             ),
           ),

@@ -159,8 +159,10 @@ test('restaurants: the Add form becomes the body the server wants', () => {
   assert.equal(google.phone, '9876543210');
   assert.equal(google.commissionBps, 1250);
   assert.equal(google.prepMinutes, 25);
-  for (const bad of [{ name: '' }, { address: 'x' }, { location: 'Noida' }, { commission: '' }, { commission: '18' }, { commission: 'abc' }, { owner: '' }, { owner: 'chef@gmail.com', phone: '' }, { minOrder: 'abc' }, { prep: '2' }, { prep: '20.5' }])
+  for (const bad of [{ name: '' }, { address: 'x' }, { location: 'Noida' }, { commission: '' }, { commission: '18' }, { commission: 'abc' }, { owner: '' }, { owner: 'chef@gmail.com', phone: '' }, { minOrder: 'abc' }, { prep: '2' }, { prep: '20.5' }, { bestFor: 'x'.repeat(51) }])
     assert.ok(h.opsRestaurantBody({ ...form, ...bad }).error, JSON.stringify(bad));
+  assert.equal(h.opsRestaurantBody({ ...form, bestFor: '  Pizza & Rolls  ' }).body.bestFor, 'Pizza & Rolls');
+  assert.equal(h.opsRestaurantBody({ ...form, bestFor: '   ' }).body.bestFor, undefined);
 });
 test('restaurant team: a person is named by mobile number or Google email', () => {
   const h = helpers();
