@@ -158,7 +158,9 @@ class _FoodCartScreenState extends State<FoodCartScreen> {
     final p = _session.point;
     final quote = _quote;
     final below = quote?.belowMinimumBy ?? 0;
-    final canPay = quote != null && below == 0 && p?.addressId != null && !_quoting;
+    final needsAddress = p?.addressId == null;
+    final canPay = quote != null && below == 0 && !needsAddress && !_quoting;
+    final addressCta = _session.addresses.isEmpty ? 'Add delivery address' : 'Select delivery address';
     return Scaffold(
       appBar: AppBar(
         title: const Text('Your cart'),
@@ -207,7 +209,10 @@ class _FoodCartScreenState extends State<FoodCartScreen> {
                   padding: const EdgeInsets.only(bottom: Sp.x2),
                   child: Text('Add ${rupees(below)} more to order from ${_cart.restaurantName}.', style: tt.bodySmall?.copyWith(color: c.warn)),
                 ),
-              CtaButton(label: quote == null ? 'Proceed to pay' : 'Proceed to pay ${rupees(quote.bill.toPay)}', onPressed: canPay ? _pay : null),
+              if (needsAddress && (p == null || (quote != null && below == 0 && !_quoting)))
+                CtaButton(label: addressCta, onPressed: () => showAddressSheet(context, session: _session))
+              else
+                CtaButton(label: quote == null ? 'Proceed to pay' : 'Proceed to pay ${rupees(quote.bill.toPay)}', onPressed: canPay ? _pay : null),
             ],
           ),
         ),

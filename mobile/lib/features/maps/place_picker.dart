@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -124,7 +125,9 @@ class _PlacePickerState extends State<_PlacePicker> {
         widget.startLat!.abs() <= 85.05112878) {
       start = LatLng(widget.startLat!, widget.startLng!);
       _zoom0 = widget.zoomIn ? 17 : 15;
-    } else if (me.hasLocation && me.lat!.abs() <= 85.05112878) {
+    } else if (widget.maxKm != null &&
+        me.hasLocation &&
+        me.lat!.abs() <= 85.05112878) {
       start = LatLng(me.lat!, me.lng!);
       _zoom0 = 16;
     } else {
@@ -138,7 +141,13 @@ class _PlacePickerState extends State<_PlacePicker> {
       hasSelection: _zoom0 != 5,
     );
     _selection.addListener(_selectionChanged);
-    if (_selection.hasSelection) _selection.lookup();
+    if (_selection.hasSelection) {
+      _selection.lookup();
+    } else if (widget.maxKm == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_selection.hasSelection) unawaited(_gps(silent: true));
+      });
+    }
   }
 
   @override
@@ -174,14 +183,14 @@ class _PlacePickerState extends State<_PlacePicker> {
     _map.move(_pin, zoom ?? (_map.camera.zoom < 17 ? 17 : _map.camera.zoom));
   }
 
-  Future<void> _gps() async {
+  Future<void> _gps({bool silent = false}) async {
     setState(() => _gpsBusy = true);
     try {
       final moved = await _selection.locate(currentLocation);
       if (!mounted || !moved) return;
       _map.move(_pin, 18);
     } on GpsException catch (e) {
-      if (mounted) showToast(context, e.message);
+      if (mounted && !silent) showToast(context, e.message);
     } finally {
       if (mounted) setState(() => _gpsBusy = false);
     }
@@ -364,7 +373,7 @@ class _PlacePickerState extends State<_PlacePicker> {
                         child: FloatingActionButton.small(
                           heroTag: 'pp-gps',
                           tooltip: 'Go to my current location',
-                          onPressed: _gpsBusy ? null : _gps,
+                          onPressed: _gpsBusy ? null : () => unawaited(_gps()),
                           child: _gpsBusy
                               ? const SizedBox(
                                   width: 18,

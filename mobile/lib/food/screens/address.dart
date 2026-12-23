@@ -39,14 +39,18 @@ class _AddressSheetState extends State<_AddressSheet> {
     setState(() => _locating = true);
     try {
       final fix = await currentLocation();
-      final place = await Geo.reverse(fix.lat, fix.lng);
+      String title = 'Current location';
+      try {
+        final place = await Geo.reverse(fix.lat, fix.lng);
+        if (place != null && place.name.isNotEmpty) title = place.name;
+      } on Object {
+        // Keep the fresh GPS coordinates even when reverse geocoding is slow or unavailable.
+      }
       if (!mounted) return;
-      widget.session.usePoint(fix.lat, fix.lng, place == null || place.name.isEmpty ? 'Current location' : place.name);
+      widget.session.usePoint(fix.lat, fix.lng, title);
       Navigator.pop(context);
     } on GpsException catch (e) {
       if (mounted) showToast(context, e.message);
-    } on ApiException {
-      if (mounted) showToast(context, "We couldn't find your location. Check your connection and try again.");
     } finally {
       if (mounted) setState(() => _locating = false);
     }
