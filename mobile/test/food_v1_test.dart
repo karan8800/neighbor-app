@@ -1175,8 +1175,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final locationSliver = find.byType(SliverPersistentHeader).at(0);
-        final searchSliver = find.byType(SliverPersistentHeader).at(1);
+        final locationSliver = find.byType(SliverPersistentHeader, skipOffstage: false).at(0);
+        final searchSliver = find.byType(SliverPersistentHeader, skipOffstage: false).at(1);
         final searchBoxFinder = find.descendant(of: searchSliver, matching: find.byType(DecoratedBox)).first;
         RenderSliverPersistentHeader locRender() => tester.renderObject<RenderSliverPersistentHeader>(locationSliver);
         RenderSliverPersistentHeader searchRender() => tester.renderObject<RenderSliverPersistentHeader>(searchSliver);
@@ -1281,8 +1281,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
-        final locationSliver = find.byType(SliverPersistentHeader).at(0);
-        final searchSliver = find.byType(SliverPersistentHeader).at(1);
+        final locationSliver = find.byType(SliverPersistentHeader, skipOffstage: false).at(0);
+        final searchSliver = find.byType(SliverPersistentHeader, skipOffstage: false).at(1);
         final searchBoxFinder = find.descendant(of: searchSliver, matching: find.byType(DecoratedBox)).first;
         RenderSliverPersistentHeader locRender() => tester.renderObject<RenderSliverPersistentHeader>(locationSliver);
 
