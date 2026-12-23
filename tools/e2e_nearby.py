@@ -10,7 +10,7 @@ import secrets
 import sys
 from urllib.parse import parse_qs, urlparse
 
-from playwright.sync_api import sync_playwright, expect
+from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError, sync_playwright, expect
 
 BASE = os.environ.get('NEIGHBOR_TEST_URL', 'http://localhost:8089')
 assert urlparse(BASE).hostname in ('localhost', '127.0.0.1'), 'Disposable local API only'
@@ -41,6 +41,24 @@ def login(context, name, point, area):
 def post(context, title):
     return api(context, 'POST', '/posts', {'kind': 'food', 'title': title,
                'plates': 1, 'until': 'Within 2 hours', 'price': 80})['id']
+
+
+def trigger_feed_and_wait_reload(page, navigations, previous_navigations):
+    # The 45s feed timer or the triggered loadFeed() may already call location.reload()
+    # right after the other tab changes the cookie; wait for that exact single navigation
+    # instead of failing when Runtime.evaluate is torn down by the reload it expects.
+    if len(navigations) == previous_navigations:
+        try:
+            with page.expect_navigation(wait_until='domcontentloaded', timeout=15000):
+                try:
+                    page.evaluate('() => { setTimeout(() => { void loadFeed(); }, 0); }')
+                except PlaywrightError as err:
+                    if 'Execution context was destroyed' not in str(err):
+                        raise
+        except PlaywrightTimeoutError:
+            if len(navigations) <= previous_navigations:
+                raise
+    assert len(navigations) == previous_navigations + 1, navigations[previous_navigations:]
 
 
 with sync_playwright() as pw:
@@ -224,23 +242,21 @@ with sync_playwright() as pw:
     # the replacement account. Repeat for a new login of the same account.
     other_tab = context.new_page()
     page.evaluate('disconnectForSessionTest()')
-    replacement = login(other_tab, 'Other tab account', HOME, 'Other saved area')
     previous_navigations = len(navigations)
-    with page.expect_navigation(wait_until='domcontentloaded'):
-        page.evaluate('() => { void loadFeed(); }')
+    replacement = login(other_tab, 'Other tab account', HOME, 'Other saved area')
+    trigger_feed_and_wait_reload(page, navigations, previous_navigations)
     page.wait_for_function('(id) => S.mode === "live" && S.me.id === id', arg=replacement['id'])
     assert len(navigations) == previous_navigations + 1
     assert api(context, 'GET', '/me')['id'] == replacement['id'], 'New account was logged out'
     page.evaluate('disconnectForSessionTest()')
     old_context = page.evaluate('S.nearby.context')
+    previous_navigations = len(navigations)
     code = api(other_tab, 'POST', '/auth/otp', {'phone': replacement['phone']})['devCode']
     step = api(other_tab, 'POST', '/auth/verify', {'phone': replacement['phone'], 'code': code})
     api(other_tab, 'POST', '/auth/pin', {'ticket': step['ticket'], 'pin': '4826'})
     current = api(other_tab, 'GET', '/me')
     assert current['nearby']['context'] != old_context
-    previous_navigations = len(navigations)
-    with page.expect_navigation(wait_until='domcontentloaded'):
-        page.evaluate('() => { void loadFeed(); }')
+    trigger_feed_and_wait_reload(page, navigations, previous_navigations)
     page.wait_for_function('(value) => S.mode === "live" && S.nearby.context === value', arg=current['nearby']['context'])
     assert len(navigations) == previous_navigations + 1
     assert not logouts, logouts
