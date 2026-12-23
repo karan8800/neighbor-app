@@ -56,11 +56,21 @@ func TestPartnerPanel(t *testing.T) {
 	if got := w.chef.must("GET", one, nil)["restaurant"].(map[string]any)["logo"]; got != photo {
 		t.Fatalf("logo on the profile: %v", got)
 	}
+	if got := w.customer.must("GET", "/v1/food/restaurants/"+w.rest, nil)["restaurant"].(map[string]any)["logo"]; got != photo {
+		t.Fatalf("logo on the customer restaurant page: %v", got)
+	}
+	homeRests := w.customer.must("GET", fmt.Sprintf("/v1/food/home?lat=%f&lng=%f", foodLat, foodLng), nil)["restaurants"].([]any)
+	if len(homeRests) == 0 || homeRests[0].(map[string]any)["logo"] != photo {
+		t.Fatalf("logo on customer food home: %v", homeRests)
+	}
 	if code, _ := w.customer.do("GET", "/v1/uploads/"+photo, nil); code != 200 {
 		t.Fatalf("a logo is a public picture: %d", code)
 	}
 	if got := w.chef.must("PUT", one+"/logo", map[string]any{"photoId": ""})["logo"]; got != "" {
 		t.Fatalf("logo removed: %v", got)
+	}
+	if got := w.customer.must("GET", "/v1/food/restaurants/"+w.rest, nil)["restaurant"].(map[string]any)["logo"]; got != "" {
+		t.Fatalf("removed logo still on customer restaurant page: %v", got)
 	}
 
 	// nothing earned yet

@@ -72,6 +72,47 @@ class VegMark extends StatelessWidget {
   }
 }
 
+/// A restaurant's square rounded logo uploaded from the partner panel, or its initial when none is set.
+class RestaurantLogo extends StatelessWidget {
+  const RestaurantLogo({super.key, required this.logo, required this.name, this.size = 36});
+  final String logo;
+  final String name;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    if (logo.isNotEmpty) {
+      return AuthImage(
+        logo,
+        width: size,
+        height: size,
+        radius: Rd.s,
+        placeholderIcon: Icons.storefront_rounded,
+      );
+    }
+    final f = context.fc;
+    final trimmed = name.trim();
+    final initial = trimmed.isEmpty ? '?' : trimmed.characters.first.toUpperCase();
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: f.tint,
+        borderRadius: BorderRadius.circular(Rd.s),
+      ),
+      padding: const EdgeInsets.all(2),
+      alignment: Alignment.center,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          initial,
+          style: TextStyle(color: f.onTint, fontWeight: FontWeight.w700, fontSize: size * 0.48, height: 1),
+        ),
+      ),
+    );
+  }
+}
+
 /// A dish photo, or a plain plate when the restaurant has not added one yet.
 class DishImage extends StatelessWidget {
   const DishImage(this.fileId, {super.key, this.radius = Rd.m, this.width, this.height});

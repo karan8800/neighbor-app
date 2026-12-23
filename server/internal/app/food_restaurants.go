@@ -34,16 +34,17 @@ type restaurantRow struct {
 	RatingCount   int
 	BusyUntil     sql.NullTime // busy mode: orders accepted before this time get BusyExtraMin more minutes
 	BusyExtraMin  int
+	LogoFile      string // optional public upload id set from the partner panel
 }
 
 const restaurantCols = `r.id, r.public_id, r.name, r.kind, r.status, r.address, ST_Y(r.loc::geometry), ST_X(r.loc::geometry),
-	r.fssai_no, r.gstin, r.commission_bps, r.min_order_paise, r.prep_minutes, r.is_open, r.rating_sum, r.rating_count, r.phone, r.busy_until, r.busy_extra_min`
+	r.fssai_no, r.gstin, r.commission_bps, r.min_order_paise, r.prep_minutes, r.is_open, r.rating_sum, r.rating_count, r.phone, r.busy_until, r.busy_extra_min, r.logo_file`
 
 // scanRestaurant reads restaurantCols, then any extra columns the query selected after them.
 func scanRestaurant(s interface{ Scan(...any) error }, extra ...any) (*restaurantRow, error) {
 	var x restaurantRow
 	err := s.Scan(append([]any{&x.ID, &x.PublicID, &x.Name, &x.Kind, &x.Status, &x.Address, &x.Lat, &x.Lng, &x.FSSAI, &x.GSTIN,
-		&x.CommissionBps, &x.MinOrderPaise, &x.PrepMinutes, &x.IsOpen, &x.RatingSum, &x.RatingCount, &x.Phone, &x.BusyUntil, &x.BusyExtraMin}, extra...)...)
+		&x.CommissionBps, &x.MinOrderPaise, &x.PrepMinutes, &x.IsOpen, &x.RatingSum, &x.RatingCount, &x.Phone, &x.BusyUntil, &x.BusyExtraMin, &x.LogoFile}, extra...)...)
 	if err != nil {
 		return nil, err
 	}
