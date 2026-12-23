@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../ui/theme.dart';
@@ -46,7 +48,7 @@ class _CtaButtonState extends State<CtaButton> {
   }
 }
 
-/// The veg / non-veg mark every dish carries.
+/// The Indian FSSAI veg (green dot) / non-veg (brown-red triangle) mark every dish carries.
 class VegMark extends StatelessWidget {
   const VegMark(this.isVeg, {super.key, this.size = 16});
   final bool isVeg;
@@ -62,14 +64,34 @@ class VegMark extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(border: Border.all(color: color, width: 1.5), borderRadius: BorderRadius.circular(3)),
         alignment: Alignment.center,
-        child: Container(
-          width: size * .45,
-          height: size * .45,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
+        child: isVeg
+            ? Container(
+                width: size * .46,
+                height: size * .46,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              )
+            : CustomPaint(size: Size.square(size * .5), painter: _TrianglePainter(color)),
       ),
     );
   }
+}
+
+class _TrianglePainter extends CustomPainter {
+  const _TrianglePainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(size.width / 2, 0)
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_TrianglePainter old) => old.color != color;
 }
 
 /// A restaurant's square rounded logo uploaded from the partner panel, or its initial when none is set.
@@ -157,7 +179,7 @@ class QtyStepper extends StatelessWidget {
       visualDensity: VisualDensity.compact,
     );
     return Container(
-      decoration: BoxDecoration(color: f.tint, borderRadius: BorderRadius.circular(Rd.m)),
+      decoration: BoxDecoration(color: f.tint, borderRadius: BorderRadius.circular(Rd.pill)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -215,15 +237,16 @@ class AddButton extends StatelessWidget {
         }
         final qty = c.restaurantId == dish.restaurantId ? c.qtyOf(dish.id) : 0;
         if (qty > 0) return QtyStepper(qty: qty, compact: !large, onChanged: (q) => c.setQty(dish, q));
-        final f = context.fc;
         if (large) return CtaButton(label: 'ADD TO CART', expand: false, onPressed: () => addToCart(context, dish, cart: c));
+        final col = context.c;
         return FilledButton(
           style: FilledButton.styleFrom(
-            backgroundColor: f.tint,
-            foregroundColor: f.onTint,
-            minimumSize: const Size(64, 36),
+            backgroundColor: col.accent,
+            foregroundColor: col.onAccent,
+            minimumSize: const Size(64, 34),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             padding: const EdgeInsets.symmetric(horizontal: Sp.x3),
-            shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(Rd.m))),
+            shape: const StadiumBorder(),
             textStyle: const TextStyle(fontFamily: 'DMSans', fontWeight: FontWeight.w700, fontSize: 13),
           ),
           onPressed: () => addToCart(context, dish, cart: c),
@@ -234,7 +257,7 @@ class AddButton extends StatelessWidget {
   }
 }
 
-/// A gallery card: photo, name, portion and price. Price and portion are always shown.
+/// A gallery card: clean square photo, veg/non-veg mark beside name + portion pill, restaurant, price and ADD +.
 class DishCard extends StatelessWidget {
   const DishCard(this.dish, {super.key, required this.onTap, this.cart});
   final FoodDish dish;
@@ -244,11 +267,29 @@ class DishCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c, tt = context.tt;
+    final portion = dish.portion.trim();
+    final restaurant = dish.restaurantName.trim();
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.35;
+    final portionPill = portion.isEmpty
+        ? null
+        : Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(color: c.sunk, borderRadius: BorderRadius.circular(Rd.pill)),
+            child: Text(
+              portion,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: tt.labelSmall?.copyWith(color: c.muted, fontWeight: FontWeight.w600),
+            ),
+          );
     return Opacity(
       opacity: dish.orderable ? 1 : .55,
       child: Material(
         color: c.surface,
-        borderRadius: BorderRadius.circular(Rd.l),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Rd.l),
+          side: BorderSide(color: c.line),
+        ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -257,25 +298,56 @@ class DishCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                AspectRatio(aspectRatio: 4 / 3, child: DishImage(dish.photo)),
+                AspectRatio(aspectRatio: 1, child: DishImage(dish.photo, radius: Rd.m)),
                 const SizedBox(height: Sp.x2),
-                Row(
-                  children: [
-                    VegMark(dish.isVeg, size: 14),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(dish.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.titleSmall),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(dish.restaurantName, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.bodySmall?.copyWith(color: c.muted)),
-                Text(dish.portion, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.bodySmall?.copyWith(color: c.muted)),
+                if (stacked) ...[
+                  Row(
+                    children: [
+                      VegMark(dish.isVeg, size: 14),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(dish.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.titleSmall),
+                      ),
+                    ],
+                  ),
+                  if (portionPill != null) ...[const SizedBox(height: 3), portionPill],
+                ] else
+                  Row(
+                    children: [
+                      VegMark(dish.isVeg, size: 14),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(dish.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.titleSmall),
+                      ),
+                      if (portionPill != null) ...[
+                        const SizedBox(width: 5),
+                        ConstrainedBox(constraints: const BoxConstraints(maxWidth: 56), child: portionPill),
+                      ],
+                    ],
+                  ),
+                if (restaurant.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      Icon(Icons.storefront_outlined, size: 13, color: c.warn),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          restaurant,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tt.bodySmall?.copyWith(color: c.warn, fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const Spacer(),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    // the price is never cut; the button gives way on a narrow card or with large text
-                    Text(rupees(dish.pricePaise), maxLines: 1, style: tt.titleSmall),
+                    // Price is never truncated; ADD + / stepper scales down only on very tight widths.
+                    Text(rupees(dish.pricePaise), maxLines: 1, style: tt.titleMedium),
                     const SizedBox(width: Sp.x2),
                     Expanded(
                       child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: AddButton(dish, cart: cart)),
@@ -291,10 +363,24 @@ class DishCard extends StatelessWidget {
   }
 }
 
-/// The grid every dish list uses: two cards a row on a phone, more on a wide screen.
+/// The grid every dish list uses: two cards a row on a phone, more on a wide screen, sized tightly to the
+/// square photo so cards never waste vertical space or overflow on wider phones.
 SliverGridDelegate dishGrid(BuildContext context) {
-  final scale = MediaQuery.textScalerOf(context).scale(1);
-  return SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 220, mainAxisSpacing: Sp.x3, crossAxisSpacing: Sp.x3, mainAxisExtent: 148 + 104 * scale);
+  final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
+  final gridW = math.max(0.0, MediaQuery.sizeOf(context).width - Sp.side * 2);
+  final cols = math.max(1, (gridW / (220 + Sp.x3)).ceil());
+  final cardW = (gridW - Sp.x3 * (cols - 1)) / cols;
+  final photoH = math.max(96.0, cardW - Sp.x2 * 2);
+  final stacked = scale > 1.35;
+  final textH = stacked ? 56 * scale + 6 : 42 * scale;
+  final bottomH = math.max(36.0, 24 * scale);
+  final chrome = stacked ? 38.0 : 34.0;
+  return SliverGridDelegateWithMaxCrossAxisExtent(
+    maxCrossAxisExtent: 220,
+    mainAxisSpacing: Sp.x3,
+    crossAxisSpacing: Sp.x3,
+    mainAxisExtent: photoH + chrome + textH + bottomH,
+  );
 }
 
 /// A menu row: text on the left, photo and ADD on the right.
