@@ -28,10 +28,31 @@ class PickedPlace {
   final String full; // address line, if known
 }
 
+/// Returns a user-facing error when a pinned spot violates [maxKm] relative to the saved profile point,
+/// or null when allowed (including when [maxKm] is null for Food delivery addresses).
+String? placeDistanceError({
+  required double? homeLat,
+  required double? homeLng,
+  required double lat,
+  required double lng,
+  required double? maxKm,
+  bool needName = false,
+}) {
+  if (homeLat == null || homeLng == null) return null;
+  final d = kmBetween(homeLat, homeLng, lat, lng);
+  if (maxKm != null && d > maxKm) {
+    return 'That spot is ${fmtKm(d)} away. Pick a place within ${maxKm.round()} km.';
+  }
+  if (d < 0.05 && needName) {
+    return "That's where you are. Move the map to your destination.";
+  }
+  return null;
+}
+
 /// Opens a full-screen map. Move the map so the pin sits on the exact spot.
 ///
 /// [needName] asks for a short place name (destinations). [maxKm] limits how far from the
-/// person's area the spot may be.
+/// person's saved profile area the spot may be; pass `null` to allow any spot (e.g. Food delivery addresses).
 Future<PickedPlace?> pickPlace(
   BuildContext context, {
   String title = 'Pick a location',
@@ -39,7 +60,7 @@ Future<PickedPlace?> pickPlace(
   double? startLng,
   bool needName = false,
   String name = '',
-  double maxKm = 60,
+  double? maxKm = 60,
   bool zoomIn = true,
 }) {
   return Navigator.of(context).push(
@@ -71,7 +92,7 @@ class _PlacePicker extends StatefulWidget {
   final String title, name;
   final double? startLat, startLng;
   final bool needName, zoomIn;
-  final double maxKm;
+  final double? maxKm;
 
   @override
   State<_PlacePicker> createState() => _PlacePickerState();
@@ -192,22 +213,17 @@ class _PlacePickerState extends State<_PlacePicker> {
       return;
     }
     final me = s.me;
-    if (me.hasLocation) {
-      final d = kmBetween(me.lat!, me.lng!, _pin.latitude, _pin.longitude);
-      if (d > widget.maxKm) {
-        showToast(
-          context,
-          'That spot is ${fmtKm(d)} away. Pick a place within ${widget.maxKm.round()} km.',
-        );
-        return;
-      }
-      if (d < 0.05 && widget.needName) {
-        showToast(
-          context,
-          "That's where you are. Move the map to your destination.",
-        );
-        return;
-      }
+    final err = placeDistanceError(
+      homeLat: me.hasLocation ? me.lat : null,
+      homeLng: me.hasLocation ? me.lng : null,
+      lat: _pin.latitude,
+      lng: _pin.longitude,
+      maxKm: widget.maxKm,
+      needName: widget.needName,
+    );
+    if (err != null) {
+      showToast(context, err);
+      return;
     }
     var name = '';
     if (widget.needName) {
@@ -234,7 +250,7 @@ class _PlacePickerState extends State<_PlacePicker> {
   Widget build(BuildContext context) {
     final c = context.c;
     final me = s.me;
-    final d = s.distToPoint(_pin.latitude, _pin.longitude);
+    final d = widget.maxKm == null ? null : s.distToPoint(_pin.latitude, _pin.longitude);
     final distText = d == null ? '' : ' · ${fmtKm(d)} from you';
     final kb = MediaQuery.viewInsetsOf(context).bottom > 0;
     // While the keyboard is open there is little height left: typing in the search box shows only
@@ -303,7 +319,7 @@ class _PlacePickerState extends State<_PlacePicker> {
                         ),
                         children: [
                           osmTiles(),
-                          if (me.hasLocation)
+                          if (widget.maxKm != null && me.hasLocation)
                             CircleLayer(
                               circles: [
                                 CircleMarker(

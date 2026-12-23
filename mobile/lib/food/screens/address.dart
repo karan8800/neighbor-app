@@ -140,11 +140,19 @@ class _AddAddressScreenState extends State<AddAddressScreen> {
 
   void _refresh() => setState(() {});
 
-  bool get _ready => _lat != null && _lng != null && _flat.text.trim().isNotEmpty && _area.text.trim().length >= 3;
+  String? get _missingHint {
+    if (_lat == null || _lng == null) return 'Tap Open map to pin your building.';
+    if (_flat.text.trim().isEmpty) return 'Enter your house / flat number.';
+    if (_area.text.trim().length < 3) return 'Enter your building, street and area.';
+    return null;
+  }
+
+  bool get _ready => _missingHint == null;
 
   Future<void> _pick() async {
     final p = _session.point;
-    final picked = await pickPlace(context, title: 'Where should we deliver?', startLat: _lat ?? p?.lat, startLng: _lng ?? p?.lng);
+    // Food delivery addresses are checked by the server's served areas, never against an old saved profile city.
+    final picked = await pickPlace(context, title: 'Where should we deliver?', startLat: _lat ?? p?.lat, startLng: _lng ?? p?.lng, maxKm: null);
     if (picked == null || !mounted) return;
     setState(() {
       _lat = picked.lat;
@@ -181,7 +189,18 @@ class _AddAddressScreenState extends State<AddAddressScreen> {
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(Sp.side, Sp.x2, Sp.side, Sp.x3),
-          child: CtaButton(label: 'Save address', onPressed: _ready ? _save : null),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_missingHint != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Sp.x2),
+                  child: Text(_missingHint!, textAlign: TextAlign.center, style: tt.bodySmall?.copyWith(color: c.muted)),
+                ),
+              CtaButton(label: 'Save address', onPressed: _ready ? _save : null),
+            ],
+          ),
         ),
       ),
       body: ListView(
