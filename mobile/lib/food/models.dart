@@ -33,6 +33,7 @@ class FoodRestaurant {
     required this.id,
     required this.name,
     this.logo = '',
+    this.bestFor = '',
     this.address = '',
     this.isOpen = false,
     this.prepMinutes = 0,
@@ -41,7 +42,7 @@ class FoodRestaurant {
     this.ratingCount = 0,
     this.distanceM = 0,
   });
-  final String id, name, logo, address;
+  final String id, name, logo, bestFor, address;
   final bool isOpen;
   final int prepMinutes, minOrderPaise, ratingCount, distanceM;
   final double rating;
@@ -56,6 +57,7 @@ class FoodRestaurant {
       id: id,
       name: name,
       logo: logos.isEmpty ? '' : logos.first,
+      bestFor: asStr(d['bestFor'], 50),
       address: asStr(d['address'], 200),
       isOpen: asBool(d['isOpen']),
       prepMinutes: asInt(d['prepMinutes'], 0, 0, 600),
