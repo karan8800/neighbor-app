@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neighbor/core/api.dart';
 import 'package:neighbor/core/appearance.dart';
@@ -28,6 +29,7 @@ import 'package:neighbor/food/session.dart';
 import 'package:neighbor/food/shell.dart';
 import 'package:neighbor/food/theme.dart';
 import 'package:neighbor/food/widgets.dart';
+import 'package:neighbor/ui/theme.dart';
 
 FoodDish _dish(String id, {String rest = 'r_one', int price = 14400, bool orderable = true}) =>
     FoodDish(id: id, name: 'Dish $id', pricePaise: price, isVeg: true, portion: '1 plate', orderable: orderable, restaurantId: rest, restaurantName: 'Kitchen $rest');
@@ -1153,7 +1155,194 @@ void main() {
 
       await finish(tester, session);
     });
+
+    testWidgets('home has floating location and sticky search headers without overlap', (tester) async {
+      await phone(tester);
+      for (final b in Brightness.values) {
+        final api = _LongGalleryFood();
+        final session = FoodSession(api: api)..useAddress(const FoodAddress(id: 'a_1', label: 'home', flat: 'B-12', area: 'Sector 62', lat: 28.62, lng: 77.36));
+        var profileTaps = 0;
+        final colors = foodTheme(b).extension<NColors>()!;
+
+        await tester.pumpWidget(
+          _app(
+            Scaffold(
+              key: UniqueKey(),
+              body: FoodHomeScreen(onProfile: () => profileTaps++, api: api, session: session),
+            ),
+            b,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final locationSliver = find.byType(SliverPersistentHeader, skipOffstage: false).at(0);
+        final searchSliver = find.byType(SliverPersistentHeader, skipOffstage: false).at(1);
+        final searchBoxFinder = find.descendant(of: searchSliver, matching: find.byType(DecoratedBox)).first;
+        RenderSliverPersistentHeader locRender() => tester.renderObject<RenderSliverPersistentHeader>(locationSliver);
+        RenderSliverPersistentHeader searchRender() => tester.renderObject<RenderSliverPersistentHeader>(searchSliver);
+
+        // At scroll offset 0: both headers visible, flush, search has solid bg and no bottom border.
+        final locFull = locRender().geometry!.maxPaintExtent;
+        final searchFull = searchRender().geometry!.maxPaintExtent;
+        expect(locRender().geometry!.paintExtent, closeTo(locFull, 0.1));
+        expect(searchRender().geometry!.paintExtent, closeTo(searchFull, 0.1));
+        expect(searchFull, inInclusiveRange(60, 72));
+        expect(tester.getTopLeft(searchBoxFinder).dy, closeTo(locFull, 0.1));
+        final topDeco = tester.widget<DecoratedBox>(searchBoxFinder).decoration as BoxDecoration;
+        expect(topDeco.color, colors.bg);
+        expect(topDeco.border, isNull);
+        expect(find.text('DELIVERING TO').hitTestable(), findsOneWidget);
+        expect(find.text('Search a dish or restaurant').hitTestable(), findsOneWidget);
+        expect(find.byTooltip('Profile').hitTestable(), findsOneWidget);
+
+        // Scroll far down (avoiding the horizontal restaurants strip): location hides, search pins at top with border.
+        final down = await tester.startGesture(const Offset(180, 600));
+        await down.moveBy(const Offset(0, -20));
+        await down.moveBy(const Offset(0, -450));
+        await tester.pump();
+        await down.up();
+        await tester.pumpAndSettle();
+
+        expect(locRender().geometry!.paintExtent, closeTo(0, 0.1));
+        expect(searchRender().geometry!.paintExtent, closeTo(searchFull, 0.1));
+        expect(tester.getTopLeft(searchBoxFinder).dy, closeTo(0, 0.1));
+        final pinnedDeco = tester.widget<DecoratedBox>(searchBoxFinder).decoration as BoxDecoration;
+        expect(pinnedDeco.color, colors.bg);
+        expect(pinnedDeco.border, Border(bottom: BorderSide(color: colors.line)));
+        expect(find.text('Search a dish or restaurant').hitTestable(), findsOneWidget);
+
+        // Scroll slightly back up: location floats partially back above pinned search with zero overlap.
+        final upPartial = await tester.startGesture(const Offset(180, 600));
+        await upPartial.moveBy(const Offset(0, 20));
+        await upPartial.moveBy(const Offset(0, 32));
+        await tester.pump();
+        await upPartial.up();
+        await tester.pump();
+
+        final partialLocPaint = locRender().geometry!.paintExtent;
+        expect(partialLocPaint, greaterThan(0));
+        expect(partialLocPaint, lessThan(locFull));
+        expect(tester.getTopLeft(searchBoxFinder).dy, closeTo(partialLocPaint, 0.1));
+
+        // Scroll further up: location floats fully back above pinned search and stays tappable.
+        final upFull = await tester.startGesture(const Offset(180, 600));
+        await upFull.moveBy(const Offset(0, 20));
+        await upFull.moveBy(const Offset(0, 120));
+        await tester.pump();
+        await upFull.up();
+        await tester.pumpAndSettle();
+
+        expect(locRender().geometry!.paintExtent, closeTo(locFull, 0.1));
+        expect(tester.getTopLeft(searchBoxFinder).dy, closeTo(locFull, 0.1));
+        expect(find.text('DELIVERING TO').hitTestable(), findsOneWidget);
+        expect(find.byTooltip('Profile').hitTestable(), findsOneWidget);
+        expect(find.text('Search a dish or restaurant').hitTestable(), findsOneWidget);
+        await tester.tap(find.byTooltip('Profile'));
+        await tester.pump();
+        expect(profileTaps, 1);
+
+        // Border remains while still scrolled past the top.
+        final floatedDeco = tester.widget<DecoratedBox>(searchBoxFinder).decoration as BoxDecoration;
+        expect(floatedDeco.border, Border(bottom: BorderSide(color: colors.line)));
+
+        // Scroll all the way back to top without triggering pull-to-refresh: border clears.
+        final remaining = tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels;
+        final backTop = await tester.startGesture(const Offset(180, 600));
+        await backTop.moveBy(const Offset(0, 20));
+        await backTop.moveBy(Offset(0, remaining));
+        await tester.pump();
+        await backTop.up();
+        await tester.pumpAndSettle();
+
+        final resetDeco = tester.widget<DecoratedBox>(searchBoxFinder).decoration as BoxDecoration;
+        expect(resetDeco.border, isNull);
+        expect(tester.takeException(), isNull);
+        await finish(tester, session);
+      }
+    });
+
+    testWidgets('home sticky headers scale cleanly with large text and keep search disabled without location', (tester) async {
+      await phone(tester);
+      final api = _LongGalleryFood();
+      final session = FoodSession(api: api)..useAddress(const FoodAddress(id: 'a_1', label: 'home', flat: 'B-12, Very Long Apartment Name', area: 'Sector 62 Noida', lat: 28.62, lng: 77.36));
+
+      for (final scale in [1.6, 2.0]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: foodTheme(Brightness.light),
+            home: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+                child: Scaffold(key: UniqueKey(), body: FoodHomeScreen(onProfile: _noop, api: api, session: session)),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final locationSliver = find.byType(SliverPersistentHeader, skipOffstage: false).at(0);
+        final searchSliver = find.byType(SliverPersistentHeader, skipOffstage: false).at(1);
+        final searchBoxFinder = find.descendant(of: searchSliver, matching: find.byType(DecoratedBox)).first;
+        RenderSliverPersistentHeader locRender() => tester.renderObject<RenderSliverPersistentHeader>(locationSliver);
+
+        final locFull = locRender().geometry!.maxPaintExtent;
+        expect(tester.getTopLeft(searchBoxFinder).dy, closeTo(locFull, 0.1));
+
+        final down = await tester.startGesture(const Offset(180, 600));
+        await down.moveBy(const Offset(0, -20));
+        await down.moveBy(const Offset(0, -450));
+        await tester.pump();
+        await down.up();
+        await tester.pumpAndSettle();
+        expect(locRender().geometry!.paintExtent, closeTo(0, 0.1));
+        expect(tester.getTopLeft(searchBoxFinder).dy, closeTo(0, 0.1));
+        expect(tester.takeException(), isNull);
+
+        final up = await tester.startGesture(const Offset(180, 600));
+        await up.moveBy(const Offset(0, 20));
+        await up.moveBy(const Offset(0, 32));
+        await tester.pump();
+        await up.up();
+        await tester.pump();
+        expect(tester.getTopLeft(searchBoxFinder).dy, closeTo(locRender().geometry!.paintExtent, 0.1));
+        expect(tester.takeException(), isNull);
+      }
+
+      session.stop();
+      await tester.pumpWidget(const SizedBox());
+
+      // Without a delivery point, search stays visible but disabled.
+      final emptySession = FoodSession(api: api);
+      await tester.pumpWidget(_app(Scaffold(body: FoodHomeScreen(onProfile: _noop, api: api, session: emptySession))));
+      await tester.pumpAndSettle();
+      expect(find.text('Choose your location'), findsOneWidget);
+      final searchInk = find.ancestor(of: find.text('Search a dish or restaurant'), matching: find.byType(InkWell)).first;
+      expect(tester.widget<InkWell>(searchInk).onTap, isNull);
+      expect(find.byTooltip('Profile'), findsOneWidget);
+      await finish(tester, emptySession);
+    });
   });
+}
+
+class _LongGalleryFood extends _FakeFood {
+  late final List<FoodDish> _many = [
+    for (var i = 1; i <= 12; i++) _dish('d_$i'),
+  ];
+
+  @override
+  Future<FoodGalleryPage> gallery(
+    double lat,
+    double lng, {
+    String q = '',
+    bool veg = false,
+    bool openNow = false,
+    int maxPricePaise = 0,
+    String after = '',
+    int limit = 30,
+  }) async {
+    return FoodGalleryPage(served: true, dishes: _many, next: '');
+  }
 }
 
 class _AddressFood extends _FakeFood {
