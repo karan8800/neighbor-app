@@ -51,7 +51,7 @@ class _FoodRestaurantScreenState extends State<FoodRestaurantScreen> {
     final menu = _menu;
     return Scaffold(
       appBar: AppBar(title: Text(menu?.restaurant.name ?? 'Restaurant')),
-      bottomNavigationBar: SafeArea(child: CartBar(onOpen: () => openCart(context))),
+      bottomNavigationBar: SafeArea(top: false, child: CartBar(onOpen: () => openCart(context))),
       body: menu == null
           ? LoadState(error: _error, onRetry: _load)
           : RefreshIndicator(

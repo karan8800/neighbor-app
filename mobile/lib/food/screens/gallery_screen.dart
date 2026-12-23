@@ -298,7 +298,7 @@ class _FoodGalleryScreenState extends State<FoodGalleryScreen> {
     final quickChips = _popular.isNotEmpty ? _popular : _chips;
     return Scaffold(
       appBar: AppBar(title: const Text('Food Gallery')),
-      bottomNavigationBar: SafeArea(child: CartBar(onOpen: () => openCart(context))),
+      bottomNavigationBar: SafeArea(top: false, child: CartBar(onOpen: () => openCart(context))),
       body: Column(
         children: [
           Padding(

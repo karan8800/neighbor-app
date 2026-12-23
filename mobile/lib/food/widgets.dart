@@ -337,10 +337,13 @@ class CartBar extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             '$n ${n == 1 ? 'item' : 'items'} · ${rupees(cart.itemTotalPaise)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: 15),
                           ),
                           Text(

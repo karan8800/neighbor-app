@@ -1123,6 +1123,36 @@ void main() {
         await finish(tester, session);
       }
     });
+
+    testWidgets('non-empty CartBar stays compact in bottomNavigationBar on restaurant, dish and gallery screens', (tester) async {
+      await phone(tester);
+      final api = _FakeFood();
+      final session = FoodSession(api: api)..usePoint(28.62, 77.36, 'Sector 62');
+      FoodCart.instance.clear();
+      FoodCart.instance.add(api.menu.first);
+      addTearDown(FoodCart.instance.clear);
+
+      await tester.pumpWidget(_app(FoodRestaurantScreen(key: UniqueKey(), id: 'r_one', api: api)));
+      await tester.pumpAndSettle();
+      expect(find.text('Main course'), findsWidgets);
+      expect(find.text('View cart'), findsOneWidget);
+      expect(tester.getSize(find.byType(CartBar)).height, lessThan(120));
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(_app(FoodDishScreen(key: UniqueKey(), dish: api.menu.first, api: api)));
+      await tester.pumpAndSettle();
+      expect(find.text(api.menu.first.name), findsWidgets);
+      expect(tester.getSize(find.byType(CartBar)).height, lessThan(120));
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(_app(FoodGalleryScreen(key: UniqueKey(), api: api, session: session)));
+      await tester.pumpAndSettle();
+      expect(find.text('Dish 2'), findsOneWidget);
+      expect(tester.getSize(find.byType(CartBar)).height, lessThan(120));
+      expect(tester.takeException(), isNull);
+
+      await finish(tester, session);
+    });
   });
 }
 
