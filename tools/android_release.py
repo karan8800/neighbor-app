@@ -24,13 +24,13 @@ def automatic_build_number(run_number):
     return valid_build_number(str(1000 + int(valid_build_number(run_number))))
 
 
-def make_manifest(*, apk, badging, signers, version, expected_certificate, notes, build_number=None):
+def make_manifest(*, apk, badging, signers, version, expected_certificate, notes, build_number=None, package_name='com.aitainment.neighbor'):
     package = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'", badging, re.M)
     sdk = re.search(r"^sdkVersion:'([0-9]+)'", badging, re.M)
     source_version = re.fullmatch(r'([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)', version)
     certificates = re.findall(r'^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]{64})$', signers, re.M)
     require(package and sdk and source_version, 'APK/version metadata is incomplete.')
-    require(package[1] == 'com.aitainment.neighbor', 'APK belongs to a different application.')
+    require(package[1] == package_name, 'APK belongs to a different application.')
     expected_build = source_version[2] if build_number is None else valid_build_number(build_number)
     require(package[2] == expected_build and package[3] == source_version[1], 'APK version does not match this source commit/build number.')
     require(0 < int(package[2]) <= 2100000000 and 24 <= int(sdk[1]) <= 100, 'Invalid Android version or minimum SDK.')
@@ -67,6 +67,7 @@ def main():
     parser.add_argument('--notes-file', type=Path, required=True)
     parser.add_argument('--previous', type=Path)
     parser.add_argument('--build-number', help='Verified CI build number override; version name still comes from pubspec.')
+    parser.add_argument('--package-name', default='com.aitainment.neighbor', help='Expected Android applicationId.')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
@@ -76,7 +77,7 @@ def main():
         badging = subprocess.check_output([args.aapt, 'dump', 'badging', str(args.apk)], text=True, timeout=60)
         manifest = make_manifest(apk=args.apk, badging=badging, signers=signers, version=version,
                                  expected_certificate=args.expected_certificate, notes=args.notes_file.read_text(encoding='utf-8'),
-                                 build_number=args.build_number)
+                                 build_number=args.build_number, package_name=args.package_name)
         if args.previous:
             check_previous(manifest, json.loads(args.previous.read_text(encoding='utf-8')))
         args.output.write_bytes(encode_manifest(manifest))

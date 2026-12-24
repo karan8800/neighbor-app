@@ -33,6 +33,8 @@ abstract interface class AppUpdateTransport {
 class HttpAppUpdateTransport implements AppUpdateTransport {
   HttpAppUpdateTransport({
     required Uri base,
+    this.metadataPath = '/v1/app-update',
+    this.packageName = updatePackageName,
     this.allowLocalhostForTests = false,
     this.metadataTimeout = const Duration(seconds: 15),
     this.downloadTimeout = const Duration(minutes: 15),
@@ -42,6 +44,8 @@ class HttpAppUpdateTransport implements AppUpdateTransport {
        _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory;
 
   final Uri _base;
+  final String metadataPath;
+  final String packageName;
   final bool allowLocalhostForTests;
   final Duration metadataTimeout;
   final Duration downloadTimeout;
@@ -113,7 +117,7 @@ class HttpAppUpdateTransport implements AppUpdateTransport {
   @override
   Future<AppUpdateRelease?> fetch(UpdateCancellation cancellation) =>
       _request(cancellation, metadataTimeout, (client) async {
-        final response = await _response(client, _uri('/v1/app-update'));
+        final response = await _response(client, _uri(metadataPath));
         const limit = 16 * 1024;
         if (response.contentLength > limit) {
           throw const AppUpdateException('The update details are too large.');
@@ -126,7 +130,10 @@ class HttpAppUpdateTransport implements AppUpdateTransport {
           }
           bytes.addAll(chunk);
         }
-        return AppUpdateRelease.parse(jsonDecode(utf8.decode(bytes)));
+        return AppUpdateRelease.parse(
+          jsonDecode(utf8.decode(bytes)),
+          packageName: packageName,
+        );
       });
 
   @override

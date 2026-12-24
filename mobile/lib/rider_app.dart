@@ -8,6 +8,7 @@ import 'core/appearance.dart';
 import 'core/store.dart';
 import 'features/account/account_sheet.dart' show confirmLogout;
 import 'features/auth/login_screen.dart';
+import 'features/updates/app_update_host.dart';
 import 'food/rider/rider_screen.dart';
 import 'food/theme.dart';
 import 'ui/brand.dart';
@@ -38,6 +39,11 @@ class RiderApp extends StatelessWidget {
           theme: foodTheme(Brightness.light),
           darkTheme: foodTheme(Brightness.dark),
           themeMode: mode,
+          builder: (context, child) => AppUpdateHost(
+            metadataPath: '/v1/app-update/rider',
+            packageName: 'com.aitainment.neighbor.rider',
+            child: child ?? const SizedBox.shrink(),
+          ),
           home: _RiderRoot(home: home),
         ),
       ),

@@ -8,6 +8,7 @@ import '../../features/accounts/accounts.dart';
 import '../../features/captain/captain_apply.dart';
 import '../../features/captain/captain_models.dart' show vehicleLabel;
 import '../../features/support/support_screen.dart';
+import '../../features/updates/app_update_host.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import '../models.dart';
@@ -196,6 +197,12 @@ class _FoodRiderScreenState extends State<FoodRiderScreen> with WidgetsBindingOb
               onPressed: () => unawaited(openSupport(context)),
             ),
           ],
+          if (AppUpdateHost.isAvailable(context))
+            IconButton(
+              tooltip: 'Check for update',
+              icon: const Icon(Icons.system_update_rounded),
+              onPressed: () => unawaited(AppUpdateHost.checkNow(context)),
+            ),
           if (widget.onLogout != null)
             IconButton(
               tooltip: 'Log out',

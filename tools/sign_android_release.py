@@ -25,14 +25,14 @@ def run_tool(argv: list[str], env: dict[str, str], operation: str) -> str:
     return result.stdout
 
 
-def validate_apk(badging: str, version: str, build_number: str | None) -> None:
+def validate_apk(badging: str, version: str, build_number: str | None, package_name: str = ANDROID_PACKAGE) -> None:
     source = re.fullmatch(r'([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)', version)
     package = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'", badging, re.M)
     sdk = re.search(r"^sdkVersion:'([0-9]+)'$", badging, re.M)
     need(source is not None and package is not None and sdk is not None, 'APK/source version metadata is incomplete.')
     code = str(build_number) if build_number is not None else source[2]
     need(bool(re.fullmatch(r'[1-9][0-9]*', code)) and int(code) <= 2100000000, 'Invalid release build number.')
-    need(package[1] == ANDROID_PACKAGE, 'APK belongs to a different application.')
+    need(package[1] == package_name, 'APK belongs to a different application.')
     need(package[2] == code and package[3] == source[1], 'APK version does not match the requested release.')
     need(int(sdk[1]) == 28, 'Production APK must have minSdk 28 for the approved Android 9+ migration.')
     need(not re.search(r'^application-debuggable(?:\s|$)', badging, re.M), 'Debuggable APKs cannot be published.')
@@ -92,7 +92,7 @@ def validate_unused_receiver_permission(apk: Path, permissions: str) -> None:
         raise CheckFailed('Could not inspect every APK DEX for AndroidX receiver permission usage.') from None
 
 
-def sign_release(*, root: Path, apk: Path, apksigner: str, aapt: str, env: dict[str, str], build_number: str | None = None) -> None:
+def sign_release(*, root: Path, apk: Path, apksigner: str, aapt: str, env: dict[str, str], build_number: str | None = None, package_name: str = ANDROID_PACKAGE) -> None:
     need(apk.is_file() and not apk.is_symlink() and 0 < apk.stat().st_size <= 250 * 1024 * 1024,
          'APK must be an existing regular file between 1 byte and 250 MiB.')
     apk = apk.resolve()
@@ -106,7 +106,7 @@ def sign_release(*, root: Path, apk: Path, apksigner: str, aapt: str, env: dict[
     match = re.search(r'^version:\s*(\S+)\s*$', (root / 'mobile/pubspec.yaml').read_text(encoding='utf-8-sig'), re.M)
     need(match is not None, 'Source Android version is missing.')
     version = match[1]
-    validate_apk(run_tool([aapt, 'dump', 'badging', str(apk)], env, 'APK metadata validation'), version, build_number)
+    validate_apk(run_tool([aapt, 'dump', 'badging', str(apk)], env, 'APK metadata validation'), version, build_number, package_name)
     validate_unused_receiver_permission(apk, run_tool([aapt, 'dump', 'permissions', str(apk)], env, 'APK receiver permission validation'))
     validate_lineage(run_tool([apksigner, 'lineage', '--in', str(lineage), '--print-certs'], env,
                              'Signing lineage validation'), legacy_digest, private_digest)
@@ -121,7 +121,7 @@ def sign_release(*, root: Path, apk: Path, apksigner: str, aapt: str, env: dict[
                    '--out', str(signed), str(apk)]
         run_tool(command, env, 'Private release signing')
         need(signed.is_file() and 0 < signed.stat().st_size <= 250 * 1024 * 1024, 'Signed APK output is missing or invalid.')
-        validate_apk(run_tool([aapt, 'dump', 'badging', str(signed)], env, 'Signed APK metadata validation'), version, build_number)
+        validate_apk(run_tool([aapt, 'dump', 'badging', str(signed)], env, 'Signed APK metadata validation'), version, build_number, package_name)
         validate_unused_receiver_permission(signed, run_tool([aapt, 'dump', 'permissions', str(signed)], env, 'Signed APK receiver permission validation'))
         verify = [apksigner, 'verify', '--verbose', '--print-certs', '--min-sdk-version', '28']
         for limits in (['--max-sdk-version', '28'], []):
@@ -139,10 +139,11 @@ def main() -> int:
     parser.add_argument('--aapt', required=True)
     parser.add_argument('--root', type=Path, default=ROOT)
     parser.add_argument('--build-number', help='Exact CI versionCode override passed to flutter build apk')
+    parser.add_argument('--package-name', default=ANDROID_PACKAGE, help='Expected Android applicationId')
     args = parser.parse_args()
     try:
         sign_release(root=args.root, apk=args.apk, apksigner=args.apksigner, aapt=args.aapt,
-                     env=dict(os.environ), build_number=args.build_number)
+                     env=dict(os.environ), build_number=args.build_number, package_name=args.package_name)
     except CheckFailed as error:
         parser.exit(1, f'Production signing rejected: {error}\n')
     except (OSError, ValueError, subprocess.SubprocessError):

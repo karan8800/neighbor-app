@@ -53,18 +53,34 @@ type androidUpdateRelease struct {
 }
 
 type appUpdateState struct {
-	repo      string
-	token     string
-	client    *http.Client // tests replace only the transport; production hosts are fixed below
-	downloads chan struct{}
-	mu        sync.Mutex
-	release   *androidUpdateRelease
-	err       error
-	expires   time.Time
-	loading   chan struct{}
+	repo             string
+	token            string
+	appPackage       string
+	tagPrefix        string
+	apkAsset         string
+	manifestAsset    string
+	downloadPrefix   string
+	downloadFilename string
+	client           *http.Client // tests replace only the transport; production hosts are fixed below
+	downloads        chan struct{}
+	mu               sync.Mutex
+	release          *androidUpdateRelease
+	err              error
+	expires          time.Time
+	loading          chan struct{}
 }
 
 func newAppUpdateState(cfg config.Config) *appUpdateState {
+	return newScopedAppUpdateState(cfg, "com.aitainment.neighbor", "", "neighbordoor.apk", "android-update.json",
+		"/v1/app-update/apk", "NeighborDoor.apk")
+}
+
+func newRiderAppUpdateState(cfg config.Config) *appUpdateState {
+	return newScopedAppUpdateState(cfg, "com.aitainment.neighbor.rider", "rider-android-v", "neighbordoor-rider.apk", "rider-update.json",
+		"/v1/app-update/rider/apk", "NeighborDoor-Rider.apk")
+}
+
+func newScopedAppUpdateState(cfg config.Config, appPackage, tagPrefix, apkAsset, manifestAsset, downloadPrefix, downloadFilename string) *appUpdateState {
 	transport := &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
@@ -78,6 +94,8 @@ func newAppUpdateState(cfg config.Config) *appUpdateState {
 	}
 	return &appUpdateState{
 		repo: cfg.AndroidReleaseRepo, token: cfg.AndroidReleaseToken,
+		appPackage: appPackage, tagPrefix: tagPrefix, apkAsset: apkAsset, manifestAsset: manifestAsset,
+		downloadPrefix: downloadPrefix, downloadFilename: downloadFilename,
 		client: &http.Client{Transport: transport, Timeout: appUpdateTimeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		downloads: make(chan struct{}, 4),
@@ -125,10 +143,18 @@ func (s *appUpdateState) refresh() {
 }
 
 func (a *App) getAppUpdate(w http.ResponseWriter, r *http.Request) error {
+	return a.serveAppUpdate(w, r, a.updates)
+}
+
+func (a *App) getRiderAppUpdate(w http.ResponseWriter, r *http.Request) error {
+	return a.serveAppUpdate(w, r, a.riderUpdates)
+}
+
+func (a *App) serveAppUpdate(w http.ResponseWriter, r *http.Request, state *appUpdateState) error {
 	if !a.rl.allow("update-check:"+a.clientIP(r), 20, 30) {
 		return errRate
 	}
-	release, err := a.updates.current(r.Context())
+	release, err := state.current(r.Context())
 	if err != nil {
 		w.Header().Set("Retry-After", "30")
 		return errf(http.StatusServiceUnavailable, "update_unavailable", "Updates are temporarily unavailable. Please try again later.")
@@ -140,10 +166,18 @@ func (a *App) getAppUpdate(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (a *App) downloadAppUpdate(w http.ResponseWriter, r *http.Request) error {
+	return a.serveAppUpdateDownload(w, r, a.updates)
+}
+
+func (a *App) downloadRiderAppUpdate(w http.ResponseWriter, r *http.Request) error {
+	return a.serveAppUpdateDownload(w, r, a.riderUpdates)
+}
+
+func (a *App) serveAppUpdateDownload(w http.ResponseWriter, r *http.Request, state *appUpdateState) error {
 	if !a.rl.allow("update-download:"+a.clientIP(r), 3, 2) {
 		return errRate
 	}
-	release, err := a.updates.current(r.Context())
+	release, err := state.current(r.Context())
 	if err != nil {
 		return errf(http.StatusServiceUnavailable, "update_unavailable", "The update could not be downloaded. Please try again later.")
 	}
@@ -152,15 +186,15 @@ func (a *App) downloadAppUpdate(w http.ResponseWriter, r *http.Request) error {
 		return errf(http.StatusNotFound, "update_changed", "This update is no longer available. Please check for updates again.")
 	}
 	select {
-	case a.updates.downloads <- struct{}{}:
-		defer func() { <-a.updates.downloads }()
+	case state.downloads <- struct{}{}:
+		defer func() { <-state.downloads }()
 	default:
 		w.Header().Set("Retry-After", "30")
 		return errf(http.StatusServiceUnavailable, "update_busy", "Many people are downloading this update. Please try again shortly.")
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), appUpdateTimeout)
 	defer cancel()
-	resp, err := a.updates.getAsset(ctx, release.assetID)
+	resp, err := state.getAsset(ctx, release.assetID)
 	if err != nil {
 		return errf(http.StatusServiceUnavailable, "update_unavailable", "The update could not be downloaded. Please try again later.")
 	}
@@ -174,7 +208,7 @@ func (a *App) downloadAppUpdate(w http.ResponseWriter, r *http.Request) error {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(appUpdateTimeout))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/vnd.android.package-archive")
-	w.Header().Set("Content-Disposition", `attachment; filename="NeighborDoor.apk"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+state.downloadFilename+`"`)
 	w.Header().Set("Content-Length", strconv.FormatInt(release.APKSize, 10))
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.CopyN(w, resp.Body, release.APKSize)
@@ -195,31 +229,60 @@ func (s *appUpdateState) fetch(ctx context.Context) (*androidUpdateRelease, erro
 	if s.token == "" {
 		return nil, errAppUpdateUpstream
 	}
-	resp, err := s.githubRequest(ctx, "https://api.github.com/repos/"+s.repo+"/releases/latest", false)
-	if err != nil {
-		return nil, errAppUpdateUpstream
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		// GitHub also hides inaccessible private repositories behind 404. Verify release-list
-		// access (Contents permission, not merely repository metadata) before declaring no update.
-		return nil, s.checkReleaseAccess(ctx)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, errAppUpdateUpstream
-	}
-	b, err := readUpdateLimited(resp.Body, appUpdateMaxMetadata)
-	if err != nil {
-		return nil, errAppUpdateUpstream
-	}
-	var release struct {
+	type githubReleaseItem struct {
 		ID          int64               `json:"id"`
+		TagName     string              `json:"tag_name"`
 		Draft       bool                `json:"draft"`
 		Prerelease  bool                `json:"prerelease"`
 		PublishedAt string              `json:"published_at"`
 		Assets      []githubUpdateAsset `json:"assets"`
 	}
-	if json.Unmarshal(b, &release) != nil || release.ID <= 0 || release.Draft || release.Prerelease || len(release.Assets) > 1000 {
+	var release githubReleaseItem
+	if s.tagPrefix == "" {
+		resp, err := s.githubRequest(ctx, "https://api.github.com/repos/"+s.repo+"/releases/latest", false)
+		if err != nil {
+			return nil, errAppUpdateUpstream
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusNotFound {
+			// GitHub also hides inaccessible private repositories behind 404. Verify release-list
+			// access (Contents permission, not merely repository metadata) before declaring no update.
+			return nil, s.checkReleaseAccess(ctx)
+		}
+		if resp.StatusCode != http.StatusOK {
+			return nil, errAppUpdateUpstream
+		}
+		b, err := readUpdateLimited(resp.Body, appUpdateMaxMetadata)
+		if err != nil || json.Unmarshal(b, &release) != nil {
+			return nil, errAppUpdateUpstream
+		}
+	} else {
+		resp, err := s.githubRequest(ctx, "https://api.github.com/repos/"+s.repo+"/releases?per_page=30", false)
+		if err != nil {
+			return nil, errAppUpdateUpstream
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, errAppUpdateUpstream
+		}
+		b, err := readUpdateLimited(resp.Body, appUpdateMaxMetadata)
+		var list []githubReleaseItem
+		if err != nil || json.Unmarshal(b, &list) != nil {
+			return nil, errAppUpdateUpstream
+		}
+		found := false
+		for _, item := range list {
+			if !item.Draft && !item.Prerelease && strings.HasPrefix(item.TagName, s.tagPrefix) {
+				release = item
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, nil
+		}
+	}
+	if release.ID <= 0 || release.Draft || release.Prerelease || len(release.Assets) > 1000 {
 		return nil, errAppUpdateUpstream
 	}
 	if _, err := time.Parse(time.RFC3339, release.PublishedAt); err != nil {
@@ -229,12 +292,12 @@ func (s *appUpdateState) fetch(ctx context.Context) (*androidUpdateRelease, erro
 	for i := range release.Assets {
 		asset := &release.Assets[i]
 		switch asset.Name {
-		case "neighbordoor.apk":
+		case s.apkAsset:
 			if apk != nil {
 				return nil, errAppUpdateUpstream
 			}
 			apk = asset
-		case "android-update.json":
+		case s.manifestAsset:
 			if manifest != nil {
 				return nil, errAppUpdateUpstream
 			}
@@ -254,16 +317,16 @@ func (s *appUpdateState) fetch(ctx context.Context) (*androidUpdateRelease, erro
 	if mr.StatusCode != http.StatusOK {
 		return nil, errAppUpdateUpstream
 	}
-	b, err = readUpdateLimited(mr.Body, appUpdateMaxManifest)
+	b, err := readUpdateLimited(mr.Body, appUpdateMaxManifest)
 	if err != nil || int64(len(b)) != manifest.Size {
 		return nil, errAppUpdateUpstream
 	}
-	m, err := parseAndroidUpdateManifest(b)
+	m, err := parseAndroidUpdateManifestFor(b, s.appPackage)
 	if err != nil || m.APKSize != apk.Size {
 		return nil, errAppUpdateUpstream
 	}
 	return &androidUpdateRelease{androidUpdateManifest: m, releaseID: release.ID, assetID: apk.ID,
-		DownloadPath: fmt.Sprintf("/v1/app-update/apk/%d/%d", release.ID, apk.ID)}, nil
+		DownloadPath: fmt.Sprintf("%s/%d/%d", s.downloadPrefix, release.ID, apk.ID)}, nil
 }
 
 func (s *appUpdateState) checkReleaseAccess(ctx context.Context) error {
@@ -292,6 +355,10 @@ func readUpdateLimited(r io.Reader, max int64) ([]byte, error) {
 }
 
 func parseAndroidUpdateManifest(b []byte) (androidUpdateManifest, error) {
+	return parseAndroidUpdateManifestFor(b, "com.aitainment.neighbor")
+}
+
+func parseAndroidUpdateManifestFor(b []byte, expectedPackage string) (androidUpdateManifest, error) {
 	var m androidUpdateManifest
 	if !utf8.Valid(b) || len(b) > appUpdateMaxManifest {
 		return m, errAppUpdateUpstream
@@ -328,7 +395,7 @@ func parseAndroidUpdateManifest(b []byte) (androidUpdateManifest, error) {
 	dec = json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&m) != nil || len(keys) != 9 || m.SchemaVersion != 1 ||
-		m.PackageName != "com.aitainment.neighbor" || m.VersionCode <= 0 || m.VersionCode > 2100000000 ||
+		m.PackageName != expectedPackage || m.VersionCode <= 0 || m.VersionCode > 2100000000 ||
 		strings.TrimSpace(m.VersionName) == "" || len(m.VersionName) > 100 || strings.ContainsAny(m.VersionName, "\r\n\x00") ||
 		m.MinSDK < 1 || m.MinSDK > 10000 || m.APKSize < 1 || m.APKSize > appUpdateMaxAPK ||
 		!appUpdateSHA256.MatchString(m.APKSHA256) || !appUpdateSHA256.MatchString(m.CertificateSHA256) ||
@@ -346,7 +413,7 @@ func (s *appUpdateState) githubRequest(ctx context.Context, raw string, binary b
 		return nil, errAppUpdateUpstream
 	}
 	releasePath := "/repos/" + s.repo + "/releases"
-	listProbe := u.Path == releasePath && u.RawQuery == "per_page=1" && !binary
+	listProbe := u.Path == releasePath && (u.RawQuery == "per_page=1" || (s.tagPrefix != "" && u.RawQuery == "per_page=30")) && !binary
 	assetOrLatest := strings.HasPrefix(u.Path, releasePath+"/") && u.RawQuery == ""
 	if u.Scheme != "https" || u.Host != "api.github.com" || u.User != nil ||
 		u.Fragment != "" || (!listProbe && !assetOrLatest) {

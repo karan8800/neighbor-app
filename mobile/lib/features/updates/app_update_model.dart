@@ -43,7 +43,10 @@ class AppUpdateRelease {
     required this.downloadPath,
   });
 
-  static AppUpdateRelease? parse(Object? value) {
+  static AppUpdateRelease? parse(
+    Object? value, {
+    String packageName = updatePackageName,
+  }) {
     if (value is! Map<String, Object?> || value['available'] is! bool) {
       throw const AppUpdateException(
         'The update details are not valid. Try again later.',
@@ -54,7 +57,7 @@ class AppUpdateRelease {
     if (release is! Map<String, Object?> ||
         release['schema_version'] != 1 ||
         release['schema_version'] is! int ||
-        release['package_name'] != updatePackageName) {
+        release['package_name'] != packageName) {
       throw const AppUpdateException(
         'This update is not compatible with NeighborDoor.',
       );
@@ -63,7 +66,7 @@ class AppUpdateRelease {
     final path = _text(release['download_path'], 150);
     if (size > maxUpdateBytes ||
         !RegExp(
-          r'^/v1/app-update/apk/[1-9][0-9]{0,19}/[1-9][0-9]{0,19}$',
+          r'^/v1/app-update(?:/rider)?/apk/[1-9][0-9]{0,19}/[1-9][0-9]{0,19}$',
         ).hasMatch(path)) {
       throw const AppUpdateException('The update download is not valid.');
     }

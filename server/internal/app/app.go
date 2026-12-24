@@ -28,7 +28,8 @@ type App struct {
 	mail    Mailer // nil when no email provider is set up
 	hub     *Hub
 	push    *pushState
-	updates *appUpdateState
+	updates      *appUpdateState
+	riderUpdates *appUpdateState
 	stmts   sync.Map // prepared statements for hot queries, keyed by SQL text
 	// section on/off switches, cached briefly (services.go)
 	services serviceCache
@@ -60,6 +61,7 @@ func New(db *sql.DB, cfg config.Config) *App {
 	a.hub = newHub(a)
 	a.push = newPushState()
 	a.updates = newAppUpdateState(cfg)
+	a.riderUpdates = newRiderAppUpdateState(cfg)
 	_ = os.MkdirAll(cfg.UploadDir, 0o750)
 	return a
 }
@@ -127,6 +129,8 @@ func (a *App) Routes() http.Handler {
 		// inside the server; clients only see a vetted, same-origin download path.
 		r.Get("/app-update", h(a.getAppUpdate))
 		r.Get("/app-update/apk/{releaseID}/{assetID}", h(a.downloadAppUpdate))
+		r.Get("/app-update/rider", h(a.getRiderAppUpdate))
+		r.Get("/app-update/rider/apk/{releaseID}/{assetID}", h(a.downloadRiderAppUpdate))
 		r.Group(func(r chi.Router) {
 			r.Use(a.loadSession)
 
@@ -433,7 +437,7 @@ const requestTimeout = 25 * time.Second
 func (a *App) deadline(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		if p == "/v1/ws" || strings.HasPrefix(p, "/v1/uploads") || strings.HasPrefix(p, "/v1/app-update/apk/") {
+		if p == "/v1/ws" || strings.HasPrefix(p, "/v1/uploads") || strings.HasPrefix(p, "/v1/app-update/apk/") || strings.HasPrefix(p, "/v1/app-update/rider/apk/") {
 			next.ServeHTTP(w, r)
 			return
 		}

@@ -187,23 +187,22 @@ class MainActivity : FlutterActivity() {{
 }}
 ''')
 
-# ---- Sideload updates: private FileProvider (customer app) and native bridge (updates + battery reader).
+# ---- Sideload updates: private FileProvider and native bridge (updates + battery reader).
 m = read(manifest)
-if not is_rider:
-    if 'android.permission.REQUEST_INSTALL_PACKAGES' not in m:
-        m = m.replace('    <application', '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application', 1)
-    if 'android:name="androidx.core.content.FileProvider"' not in m:
-        provider = '''        <provider android:name="androidx.core.content.FileProvider"
+if 'android.permission.REQUEST_INSTALL_PACKAGES' not in m:
+    m = m.replace('    <application', '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application', 1)
+if 'android:name="androidx.core.content.FileProvider"' not in m:
+    provider = '''        <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates"
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/neighbor_update_paths"/>
         </provider>
     </application>'''
-        m = m.replace('    </application>', provider, 1)
-    write(manifest, m)
-    xml_dir = Path(app) / 'src/main/res/xml'
-    xml_dir.mkdir(parents=True, exist_ok=True)
-    write(xml_dir / 'neighbor_update_paths.xml', '<?xml version="1.0" encoding="utf-8"?>\n<paths xmlns:android="http://schemas.android.com/apk/res/android">\n    <cache-path name="updates" path="updates/"/>\n</paths>\n')
+    m = m.replace('    </application>', provider, 1)
+write(manifest, m)
+xml_dir = Path(app) / 'src/main/res/xml'
+xml_dir.mkdir(parents=True, exist_ok=True)
+write(xml_dir / 'neighbor_update_paths.xml', '<?xml version="1.0" encoding="utf-8"?>\n<paths xmlns:android="http://schemas.android.com/apk/res/android">\n    <cache-path name="updates" path="updates/"/>\n</paths>\n')
 native_dir = Path(main_kt).parent
 test_dir = Path(app) / 'src/test/kotlin/com/aitainment/neighbor'
 test_dir.mkdir(parents=True, exist_ok=True)

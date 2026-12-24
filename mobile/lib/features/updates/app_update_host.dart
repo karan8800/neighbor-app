@@ -7,12 +7,21 @@ import 'package:flutter/material.dart';
 import '../../core/config.dart';
 import 'app_update_controller.dart';
 import 'app_update_io.dart';
+import 'app_update_model.dart';
 
 /// Sits above the Navigator so login, onboarding, and pushed pages share one updater.
 class AppUpdateHost extends StatefulWidget {
-  const AppUpdateHost({required this.child, this.controller, super.key});
+  const AppUpdateHost({
+    required this.child,
+    this.controller,
+    this.metadataPath = '/v1/app-update',
+    this.packageName = updatePackageName,
+    super.key,
+  });
   final Widget child;
   final AppUpdateController? controller;
+  final String metadataPath;
+  final String packageName;
 
   static bool isAvailable(BuildContext context) =>
       context.getInheritedWidgetOfExactType<_UpdateScope>() != null;
@@ -45,6 +54,8 @@ class _AppUpdateHostState extends State<AppUpdateHost>
       _controller = AppUpdateController(
         transport: HttpAppUpdateTransport(
           base: Uri.tryParse(AppConfig.apiBase) ?? Uri(),
+          metadataPath: widget.metadataPath,
+          packageName: widget.packageName,
         ),
         installer: AndroidAppUpdateInstaller(),
         preferences: FileAppUpdatePreferences(),
