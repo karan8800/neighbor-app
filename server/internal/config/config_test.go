@@ -108,3 +108,41 @@ func TestReelsStoreConfig(t *testing.T) {
 		t.Fatalf("a local bucket in dev mode: %v", err)
 	}
 }
+
+func TestFoodTestPayConfig(t *testing.T) {
+	if err := validateFoodTestPay(Config{}); err != nil {
+		t.Fatalf("off by default must pass: %v", err)
+	}
+	if err := validateFoodTestPay(Config{FoodTestPay: true, FoodTestPayPhones: []string{"+919876543210"}}); err != nil {
+		t.Fatalf("allowlisted phone must pass: %v", err)
+	}
+	if err := validateFoodTestPay(Config{FoodTestPay: true, FoodTestPayEmails: []string{"qa@example.com"}}); err != nil {
+		t.Fatalf("allowlisted email must pass: %v", err)
+	}
+	if err := validateFoodTestPay(Config{FoodTestPay: true}); err == nil {
+		t.Fatal("missing allowlist must be rejected")
+	}
+	if err := validateFoodTestPay(Config{FoodTestPay: true, FoodTestPayPhones: []string{"+919876543210"}, RazorpayKeyID: "rzp_test_1"}); err == nil {
+		t.Fatal("Razorpay conflict must be rejected")
+	}
+	t.Setenv("DATABASE_URL", "postgres://x/y")
+	t.Setenv("OTP_PEPPER", "0123456789abcdef0123")
+	t.Setenv("DEV_MODE", "true")
+	t.Setenv("FCM_SERVICE_ACCOUNT", "")
+	t.Setenv("FCM_SERVICE_ACCOUNT_FILE", "")
+	t.Setenv("RAZORPAY_KEY_ID", "")
+	t.Setenv("RAZORPAY_KEY_SECRET", "")
+	t.Setenv("RAZORPAY_WEBHOOK_SECRET", "")
+	t.Setenv("FOOD_TEST_PAY", "true")
+	t.Setenv("FOOD_TEST_PAY_PHONES", "9876543210")
+	t.Setenv("FOOD_TEST_PAY_EMAILS", "")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "FOOD_TEST_PAY_PHONES") {
+		t.Fatalf("bad phone format must fail: %v", err)
+	}
+	t.Setenv("FOOD_TEST_PAY_PHONES", "+919876543210")
+	t.Setenv("FOOD_TEST_PAY_EMAILS", "Tester@Example.com")
+	c, err := Load()
+	if err != nil || !c.FoodTestPay || len(c.FoodTestPayPhones) != 1 || c.FoodTestPayEmails[0] != "tester@example.com" {
+		t.Fatalf("expected valid test pay config, got %+v err=%v", c, err)
+	}
+}

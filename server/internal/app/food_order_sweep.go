@@ -49,7 +49,7 @@ func (a *App) reconcileUnpaidFoodOrders(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 	rows, err := a.db.QueryContext(ctx, `SELECT o.id, p.rzp_order_id FROM food_orders o JOIN food_payments p ON p.order_id = o.id
-		WHERE o.status = 'pending_payment' AND o.pay_by < now() AND p.status = 'created' ORDER BY o.pay_by LIMIT 100`)
+		WHERE o.status = 'pending_payment' AND o.pay_by < now() AND p.status = 'created' AND p.method <> 'test' ORDER BY o.pay_by LIMIT 100`)
 	if err != nil {
 		return 0, err
 	}

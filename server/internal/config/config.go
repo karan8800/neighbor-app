@@ -75,6 +75,11 @@ type Config struct {
 	RazorpayKeySecret     string
 	RazorpayWebhookSecret string
 	RazorpayAPI           string // https://api.razorpay.com (tests point it at a fake)
+	// FoodTestPay (FOOD_TEST_PAY=true) lets allowlisted test accounts simulate food order payments
+	// on /pay/food/{id} without Razorpay keys. Never allowed alongside Razorpay keys or without an allowlist.
+	FoodTestPay       bool
+	FoodTestPayPhones []string
+	FoodTestPayEmails []string
 	// Push notifications. Android: Firebase Cloud Messaging with a service account (the JSON key from
 	// Firebase → Project settings → Service accounts), given as FCM_SERVICE_ACCOUNT (the file's text) or
 	// FCM_SERVICE_ACCOUNT_FILE (a path, e.g. a Render secret file). Empty = no Android pushes.
@@ -141,6 +146,7 @@ func Load() (Config, error) {
 		RazorpayKeySecret:     strings.TrimSpace(env("RAZORPAY_KEY_SECRET", "")),
 		RazorpayWebhookSecret: strings.TrimSpace(env("RAZORPAY_WEBHOOK_SECRET", "")),
 		RazorpayAPI:           strings.TrimRight(env("RAZORPAY_API", "https://api.razorpay.com"), "/"),
+		FoodTestPay:           env("FOOD_TEST_PAY", "false") == "true",
 		FCMAPI:                strings.TrimRight(env("FCM_API", "https://fcm.googleapis.com"), "/"),
 		PushContact:           strings.TrimSpace(env("PUSH_CONTACT", "mailto:karanshrivastav359@gmail.com")),
 		AndroidReleaseRepo:    strings.TrimSpace(env("ANDROID_RELEASE_REPO", "")),
@@ -215,6 +221,15 @@ func Load() (Config, error) {
 	if (c.RazorpayKeyID == "") != (c.RazorpayKeySecret == "") {
 		return c, errors.New("set both RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET (or neither)")
 	}
+	if c.FoodTestPayPhones, ownerErr = ownerIdentities("FOOD_TEST_PAY_PHONES", false); ownerErr != nil {
+		return c, ownerErr
+	}
+	if c.FoodTestPayEmails, ownerErr = ownerIdentities("FOOD_TEST_PAY_EMAILS", true); ownerErr != nil {
+		return c, ownerErr
+	}
+	if err := validateFoodTestPay(c); err != nil {
+		return c, err
+	}
 	if c.DatabaseURL == "" {
 		return c, errors.New("DATABASE_URL is required")
 	}
@@ -257,6 +272,19 @@ func ownerIdentities(key string, email bool) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+func validateFoodTestPay(c Config) error {
+	if !c.FoodTestPay {
+		return nil
+	}
+	if c.RazorpayKeyID != "" || c.RazorpayKeySecret != "" || c.RazorpayWebhookSecret != "" {
+		return errors.New("FOOD_TEST_PAY cannot be enabled while Razorpay is configured")
+	}
+	if len(c.FoodTestPayPhones) == 0 && len(c.FoodTestPayEmails) == 0 {
+		return errors.New("FOOD_TEST_PAY=true requires FOOD_TEST_PAY_PHONES or FOOD_TEST_PAY_EMAILS")
+	}
+	return nil
 }
 
 func validateAndroidRelease(repo, token string) error {
