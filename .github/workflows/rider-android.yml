@@ -1,0 +1,104 @@
+# Builds the standalone NeighborDoor Rider Android APK (com.aitainment.neighbor.rider)
+# without touching the customer app build or production release signing.
+name: NeighborDoor Rider APK
+
+on:
+  pull_request:
+    paths:
+      - 'mobile/lib/main_rider.dart'
+      - 'mobile/lib/rider_app.dart'
+      - 'mobile/lib/food/rider/**'
+      - 'mobile/lib/core/**'
+      - 'mobile/tool/patch_android.py'
+      - 'mobile/tool/android_update/**'
+      - 'mobile/test/food_rider_test.dart'
+      - 'mobile/test/rider_app_test.dart'
+      - '.github/workflows/rider-android.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/lib/main_rider.dart'
+      - 'mobile/lib/rider_app.dart'
+      - 'mobile/lib/food/rider/**'
+      - 'mobile/lib/core/**'
+      - 'mobile/tool/patch_android.py'
+      - 'mobile/tool/android_update/**'
+      - '.github/workflows/rider-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rider-android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rider-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      NEIGHBOR_APP: rider
+      NEIGHBOR_BUILD_MODE: test
+      NEIGHBOR_API_BASE: ${{ vars.NEIGHBOR_API_BASE || 'https://neighbor-app.onrender.com' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.0'
+          channel: stable
+          cache: true
+
+      - name: Prepare standalone Rider Android project
+        working-directory: mobile
+        run: |
+          bash tool/prepare_android.sh
+          flutter pub get --enforce-lockfile
+
+      - name: Analyze (all warnings and infos are fatal)
+        working-directory: mobile
+        run: flutter analyze --fatal-infos --fatal-warnings
+
+      - name: Rider regression tests
+        working-directory: mobile
+        run: flutter test test/food_rider_test.dart test/rider_app_test.dart --concurrency=1 --reporter expanded
+
+      - name: Build standalone Rider release APK
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter build apk --release --no-pub -t lib/main_rider.dart --dart-define="API_BASE=$NEIGHBOR_API_BASE"
+
+      - name: Record Rider APK checksum and build info
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd build/app/outputs/flutter-apk
+          cp app-release.apk NeighborDoor-Rider.apk
+          sha256sum NeighborDoor-Rider.apk > SHA256SUMS.txt
+          printf 'App: NeighborDoor Rider (com.aitainment.neighbor.rider)\nBuild mode: test\nCommit: %s\nFlutter: 3.44.0\nAPI: %s\n' "$GITHUB_SHA" "$NEIGHBOR_API_BASE" > BUILD_INFO.txt
+          echo 'TEST ONLY: signed with the bundled test key until a separate Rider release keystore is configured.' >> BUILD_INFO.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neighbordoor-rider-android-${{ github.run_number }}
+          path: |
+            mobile/build/app/outputs/flutter-apk/NeighborDoor-Rider.apk
+            mobile/build/app/outputs/flutter-apk/SHA256SUMS.txt
+            mobile/build/app/outputs/flutter-apk/BUILD_INFO.txt
+          if-no-files-found: error
+          retention-days: 14

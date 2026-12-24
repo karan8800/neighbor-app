@@ -136,17 +136,18 @@ func (a *App) riderTaskJSON(ctx context.Context, q rowQueryer, o *foodOrderRow, 
 // riderOfferJSON is the offer the rider is being asked about right now, or nil. It shows what the delivery
 // pays and both distances, but not the customer's exact address.
 func riderOfferJSON(ctx context.Context, q rowQueryer, riderID int64) (map[string]any, error) {
-	var id, restName, restAddress, dropArea string
+	var id, restName, restAddress, dropArea, orderStatus string
 	var expires time.Time
+	var promised sql.NullTime
 	var fee, tip int64
 	var distanceM int
 	var toRestaurant float64
 	err := q.QueryRowContext(ctx, `SELECT f.public_id, f.expires_at, t.fee_paise, t.tip_paise, t.distance_m, r.name, r.address, o.drop_area,
-			COALESCE(ST_Distance(c.loc, r.loc), 0)
+			o.status, o.promised_at, COALESCE(ST_Distance(c.loc, r.loc), 0)
 		FROM delivery_offers f JOIN delivery_tasks t ON t.id = f.task_id JOIN food_orders o ON o.id = t.order_id
 		JOIN restaurants r ON r.id = o.restaurant_id JOIN captains c ON c.user_id = f.rider_id
 		WHERE f.rider_id = $1 AND f.result = 'open' AND f.expires_at > now()`, riderID).
-		Scan(&id, &expires, &fee, &tip, &distanceM, &restName, &restAddress, &dropArea, &toRestaurant)
+		Scan(&id, &expires, &fee, &tip, &distanceM, &restName, &restAddress, &dropArea, &orderStatus, &promised, &toRestaurant)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -154,6 +155,7 @@ func riderOfferJSON(ctx context.Context, q rowQueryer, riderID int64) (map[strin
 		return nil, err
 	}
 	return map[string]any{"id": id, "expiresAt": expires.UTC().Format(time.RFC3339), "payPaise": fee + tip, "feePaise": fee, "tipPaise": tip,
+		"orderStatus": orderStatus, "promisedAt": nullTime(promised),
 		"restaurant": map[string]any{"name": restName, "address": restAddress}, "dropArea": dropArea,
 		"toRestaurantM": int(math.Ceil(toRestaurant * roadFactor)), "distanceM": distanceM}, nil
 }

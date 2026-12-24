@@ -171,7 +171,7 @@ func TestFoodDeliveryHappyPath(t *testing.T) {
 	}
 	// the nearest rider is asked first, alone
 	offer := near.offer()
-	if offer == nil || offer["payPaise"] != float64(3000) || offer["distanceM"] == float64(0) || offer["dropArea"] != "Sector 62, Noida" {
+	if offer == nil || offer["payPaise"] != float64(3000) || offer["distanceM"] == float64(0) || offer["dropArea"] != "Sector 62, Noida" || offer["orderStatus"] != "accepted" {
 		t.Fatalf("offer: %v", offer)
 	}
 	if b, _ := json.Marshal(offer); strings.Contains(string(b), "B-204") {
