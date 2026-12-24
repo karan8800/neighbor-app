@@ -12,6 +12,7 @@ func TestFoodTestPayFlow(t *testing.T) {
 	prevTestPay, prevPhones, prevEmails := testApp.cfg.FoodTestPay, testApp.cfg.FoodTestPayPhones, testApp.cfg.FoodTestPayEmails
 	prevKeyID, prevSecret, prevWebhook := testApp.cfg.RazorpayKeyID, testApp.cfg.RazorpayKeySecret, testApp.cfg.RazorpayWebhookSecret
 	t.Cleanup(func() {
+		testApp.refundWG.Wait()
 		testApp.cfg.FoodTestPay, testApp.cfg.FoodTestPayPhones, testApp.cfg.FoodTestPayEmails = prevTestPay, prevPhones, prevEmails
 		testApp.cfg.RazorpayKeyID, testApp.cfg.RazorpayKeySecret, testApp.cfg.RazorpayWebhookSecret = prevKeyID, prevSecret, prevWebhook
 	})
