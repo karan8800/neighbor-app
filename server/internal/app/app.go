@@ -137,7 +137,8 @@ func (a *App) Routes() http.Handler {
 			r.Post("/auth/google", h(a.googleLogin))
 			r.Post("/auth/pin", h(a.loginPin))
 			r.Post("/rzp/verify", h(a.verifyOnline))
-			r.Post("/food/pay/verify", h(a.foodPayVerify)) // the food payment page; the link's key says whose order it is
+			r.Post("/food/pay/verify", h(a.foodPayVerify))             // the food payment page; the link's key says whose order it is
+			r.Post("/food/pay/test-complete", h(a.foodPayTestComplete)) // allowlisted FOOD_TEST_PAY simulator only
 			r.Post("/auth/pin/forgot", h(a.forgotPin))
 			r.Post("/auth/pin/forgot/verify", h(a.forgotPinVerify))
 			r.Get("/uploads/{id}", h(a.getUpload))

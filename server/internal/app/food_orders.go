@@ -198,7 +198,13 @@ var errPayOff = errf(http.StatusServiceUnavailable, "pay_off", "Online payment i
 func (a *App) foodPlaceOrder(w http.ResponseWriter, r *http.Request) error {
 	me := currentUser(r)
 	if !a.foodPayOn() {
-		return errPayOff
+		allowed, err := a.foodTestPayAllowed(r.Context(), me.ID)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return errPayOff
+		}
 	}
 	if !a.rl.allow("forder:"+me.PublicID, a.foodOrderBurst, 2) {
 		return errRate

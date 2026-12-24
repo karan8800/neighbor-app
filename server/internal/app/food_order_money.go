@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -29,19 +31,44 @@ import (
 // answer never reaches the app would be found only by the sweep.
 func (a *App) foodPayOn() bool { return a.rzpOn() && a.cfg.RazorpayWebhookSecret != "" }
 
+// foodTestPayOn reports whether the server-only test payment simulator is enabled (never alongside Razorpay).
+func (a *App) foodTestPayOn() bool { return a.cfg.FoodTestPay && !a.rzpOn() }
+
+// foodTestPayAllowed reports whether userID is explicitly allowlisted for FOOD_TEST_PAY.
+func (a *App) foodTestPayAllowed(ctx context.Context, userID int64) (bool, error) {
+	if !a.foodTestPayOn() {
+		return false, nil
+	}
+	var phone, email string
+	if err := a.db.QueryRowContext(ctx, `SELECT COALESCE(phone, ''), COALESCE(email, '') FROM users WHERE id = $1`, userID).Scan(&phone, &email); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	if phone != "" && slices.Contains(a.cfg.FoodTestPayPhones, phone) {
+		return true, nil
+	}
+	if email != "" && slices.Contains(a.cfg.FoodTestPayEmails, strings.ToLower(email)) {
+		return true, nil
+	}
+	return false, nil
+}
+
 type foodPayment struct {
 	ID           int64
 	RzpOrderID   string
 	RzpPaymentID sql.NullString
 	AmountPaise  int64
 	GatewayPaise int64
+	Method       string
 	Status       string
 }
 
 func loadFoodPayment(ctx context.Context, q rowQueryer, orderID int64) (*foodPayment, error) {
 	var p foodPayment
-	err := q.QueryRowContext(ctx, `SELECT id, rzp_order_id, rzp_payment_id, amount_paise, gateway_paise, status FROM food_payments WHERE order_id = $1`,
-		orderID).Scan(&p.ID, &p.RzpOrderID, &p.RzpPaymentID, &p.AmountPaise, &p.GatewayPaise, &p.Status)
+	err := q.QueryRowContext(ctx, `SELECT id, rzp_order_id, rzp_payment_id, amount_paise, gateway_paise, method, status FROM food_payments WHERE order_id = $1`,
+		orderID).Scan(&p.ID, &p.RzpOrderID, &p.RzpPaymentID, &p.AmountPaise, &p.GatewayPaise, &p.Method, &p.Status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -60,32 +87,51 @@ func (a *App) foodOrderWithCheckout(ctx context.Context, o *foodOrderRow) (map[s
 	if o.Status != "pending_payment" || !a.serviceOn(ctx, "food") {
 		return out, nil // nothing to pay, or food is switched off: a payment now would only be refunded
 	}
-	if !a.foodPayOn() {
-		return nil, errPayOff
+	useTestPay := !a.foodPayOn()
+	if useTestPay {
+		allowed, err := a.foodTestPayAllowed(ctx, o.CustomerID)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			return nil, errPayOff
+		}
 	}
 	p, err := loadFoodPayment(ctx, a.db, o.ID)
 	if err != nil {
 		return nil, err
 	}
 	if p == nil {
-		created, err := a.rzp(ctx, http.MethodPost, "/v1/orders", map[string]any{"amount": o.Bill.ToPay, "currency": "INR",
-			"receipt": o.PublicID, "notes": map[string]string{"kind": "food", "ref": o.ref()}}, "food-"+o.PublicID)
-		if err != nil {
-			return nil, err
-		}
-		id := jstr(created, "id")
-		if !rzpID.MatchString(id) || jnum(created, "amount") != o.Bill.ToPay {
-			return nil, errf(http.StatusBadGateway, "rzp_failed", "Razorpay had a problem. Try again in a moment.")
-		}
-		if _, err := a.db.ExecContext(ctx, `INSERT INTO food_payments (order_id, rzp_order_id, amount_paise) VALUES ($1, $2, $3)
-			ON CONFLICT (order_id) DO NOTHING`, o.ID, id, o.Bill.ToPay); err != nil {
-			return nil, err
+		if useTestPay {
+			id := "test_order_" + o.PublicID
+			if _, err := a.db.ExecContext(ctx, `INSERT INTO food_payments (order_id, rzp_order_id, amount_paise, method) VALUES ($1, $2, $3, 'test')
+				ON CONFLICT (order_id) DO NOTHING`, o.ID, id, o.Bill.ToPay); err != nil {
+				return nil, err
+			}
+		} else {
+			created, err := a.rzp(ctx, http.MethodPost, "/v1/orders", map[string]any{"amount": o.Bill.ToPay, "currency": "INR",
+				"receipt": o.PublicID, "notes": map[string]string{"kind": "food", "ref": o.ref()}}, "food-"+o.PublicID)
+			if err != nil {
+				return nil, err
+			}
+			id := jstr(created, "id")
+			if !rzpID.MatchString(id) || jnum(created, "amount") != o.Bill.ToPay {
+				return nil, errf(http.StatusBadGateway, "rzp_failed", "Razorpay had a problem. Try again in a moment.")
+			}
+			if _, err := a.db.ExecContext(ctx, `INSERT INTO food_payments (order_id, rzp_order_id, amount_paise) VALUES ($1, $2, $3)
+				ON CONFLICT (order_id) DO NOTHING`, o.ID, id, o.Bill.ToPay); err != nil {
+				return nil, err
+			}
 		}
 		if p, err = loadFoodPayment(ctx, a.db, o.ID); err != nil || p == nil {
 			return nil, errors.Join(err, errors.New("food payment row missing after insert"))
 		}
 	}
-	out["checkout"] = map[string]any{"keyId": a.cfg.RazorpayKeyID, "rzpOrderId": p.RzpOrderID, "amountPaise": p.AmountPaise, "currency": "INR",
+	keyID := a.cfg.RazorpayKeyID
+	if p.Method == "test" {
+		keyID = "test"
+	}
+	out["checkout"] = map[string]any{"keyId": keyID, "rzpOrderId": p.RzpOrderID, "amountPaise": p.AmountPaise, "currency": "INR",
 		"payUrl": a.foodPayURL(o)}
 	return out, nil
 }
@@ -165,6 +211,9 @@ func (a *App) finishFoodPayment(ctx context.Context, rzpOrderID, paymentID strin
 	if err != nil || p == nil {
 		return errors.Join(err, errNotFound)
 	}
+	if p.Method == "test" {
+		return badRequest("That payment belongs to another order.")
+	}
 	if p.Status == "captured" {
 		if p.RzpPaymentID.String != paymentID {
 			// Razorpay allows one successful payment per order, so this should not happen. Never guess with money.
@@ -204,8 +253,17 @@ func (a *App) finishFoodPayment(ctx context.Context, rzpOrderID, paymentID strin
 	if gateway < 0 || gateway > p.AmountPaise {
 		gateway = 0
 	}
+	if err := a.recordCapturedFoodPaymentTx(ctx, tx, o, p, paymentID, gateway, clean(jstr(pay, "method"), 20), makeable); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// recordCapturedFoodPaymentTx writes the captured payment, ledger row, and order transition shared by
+// real Razorpay captures and allowlisted FOOD_TEST_PAY simulations.
+func (a *App) recordCapturedFoodPaymentTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow, p *foodPayment, paymentID string, gateway int64, method string, makeable bool) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE food_payments SET status = 'captured', rzp_payment_id = $2, gateway_paise = $3, method = $4, captured_at = now()
-		WHERE id = $1`, p.ID, paymentID, gateway, clean(jstr(pay, "method"), 20)); err != nil {
+		WHERE id = $1`, p.ID, paymentID, gateway, method); err != nil {
 		return err
 	}
 	if err := ledgerTx(ctx, tx, o.ID, "customer", "payment", -p.AmountPaise, o.CustomerID, nil, paymentID); err != nil {
@@ -230,10 +288,7 @@ func (a *App) finishFoodPayment(ctx context.Context, rzpOrderID, paymentID strin
 		} else if bag != "" {
 			body = "It is the packed bag of " + bag + ". Open NeighborDoor to accept it."
 		}
-		if err := a.enqueuePushTx(ctx, tx, staff, foodNote(o, "New order "+o.ref(), body)); err != nil {
-			return err
-		}
-		return tx.Commit()
+		return a.enqueuePushTx(ctx, tx, staff, foodNote(o, "New order "+o.ref(), body))
 	}
 	// Money arrived for an order that can no longer be made: give all of it back.
 	if !foodOrderFinal[o.Status] {
@@ -243,10 +298,7 @@ func (a *App) finishFoodPayment(ctx context.Context, rzpOrderID, paymentID strin
 	} else if err := a.settleFoodOrderTx(ctx, tx, o, settleRefundAll, nil); err != nil {
 		return err
 	}
-	if err := a.enqueuePushTx(ctx, tx, []int64{o.CustomerID}, foodNote(o, "Order "+o.ref()+" not placed", "Your payment is being refunded in full.")); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return a.enqueuePushTx(ctx, tx, []int64{o.CustomerID}, foodNote(o, "Order "+o.ref()+" not placed", "Your payment is being refunded in full."))
 }
 
 // foodOrderMakeable reports whether a still-unpaid order can go to the kitchen right now: the restaurant is
@@ -415,14 +467,30 @@ func (a *App) kickFoodRefunds() {
 	}()
 }
 
+// processTestFoodRefunds closes pending refunds for FOOD_TEST_PAY orders without calling Razorpay.
+func (a *App) processTestFoodRefunds(ctx context.Context) (int, error) {
+	res, err := a.db.ExecContext(ctx, `UPDATE food_refunds f
+		SET status = 'processed', last_error = 'Test payment refund (no real money).', updated_at = now()
+		FROM food_payments p
+		WHERE f.payment_id = p.id AND f.status = 'pending' AND f.next_try_at <= now() AND p.method = 'test'`)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
 // sendFoodRefunds sends every due pending refund to Razorpay. Each refund is first claimed in its own short
 // transaction (which also schedules the retry), so two servers never send the same row at the same moment,
 // and the row's public id is the idempotency key in case one answer is lost.
 func (a *App) sendFoodRefunds(ctx context.Context) (int, error) {
-	if !a.rzpOn() {
-		return 0, nil
+	sent, err := a.processTestFoodRefunds(ctx)
+	if err != nil {
+		return 0, err
 	}
-	sent := 0
+	if !a.rzpOn() {
+		return sent, nil
+	}
 	for i := 0; i < foodRefundBatch; i++ {
 		var id, amount int64
 		var publicID, paymentID, orderRef string
@@ -430,7 +498,9 @@ func (a *App) sendFoodRefunds(ctx context.Context) (int, error) {
 		err := a.db.QueryRowContext(ctx, `UPDATE food_refunds f SET tries = tries + 1, updated_at = now(),
 				next_try_at = now() + make_interval(secs => LEAST(3600, 30 * power(2, tries)))
 			FROM food_payments p, food_orders o
-			WHERE f.id = (SELECT id FROM food_refunds WHERE status = 'pending' AND next_try_at <= now() ORDER BY next_try_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+			WHERE f.id = (SELECT fr.id FROM food_refunds fr JOIN food_payments fp ON fp.id = fr.payment_id
+				WHERE fr.status = 'pending' AND fr.next_try_at <= now() AND fp.method <> 'test'
+				ORDER BY fr.next_try_at LIMIT 1 FOR UPDATE OF fr SKIP LOCKED)
 			  AND p.id = f.payment_id AND o.id = f.order_id
 			RETURNING f.id, f.public_id, f.amount_paise, f.tries, p.rzp_payment_id, 'ND-' || o.number`).
 			Scan(&id, &publicID, &amount, &tries, &paymentID, &orderRef)
