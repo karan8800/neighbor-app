@@ -7,6 +7,11 @@ root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 app = os.path.join(root, "android", "app")
 gradle = os.path.join(app, "build.gradle.kts")
 manifest = os.path.join(app, "src", "main", "AndroidManifest.xml")
+app_mode = os.environ.get("NEIGHBOR_APP", "customer").strip().lower()
+if app_mode not in ("customer", "rider"):
+    sys.exit(f"patch_android: unknown NEIGHBOR_APP={app_mode!r}; expected 'customer' or 'rider'")
+is_rider = app_mode == "rider"
+app_label = "NeighborDoor Rider" if is_rider else "NeighborDoor"
 
 def read(p): return open(p, encoding="utf-8").read()
 def write(p, s): open(p, "w", encoding="utf-8").write(s)
@@ -22,6 +27,10 @@ if not re.search(r'^import java\.io\.File\s*$', g, re.M):
 g, n = re.subn(r"minSdk\s*=\s*(?:flutter\.minSdkVersion|maxOf\(\d+,\s*flutter\.minSdkVersion\))",
                "minSdk = maxOf(28, flutter.minSdkVersion)", g)
 need(n == 1, "minSdk")
+if is_rider:
+    g, n = re.subn(r'applicationId\s*=\s*"com\.aitainment\.neighbor(?:\.rider)?"',
+                   'applicationId = "com.aitainment.neighbor.rider"', g, count=1)
+    need(n == 1, "rider applicationId")
 if 'signingConfigs.getByName("neighbor")' not in g:
     g, n = re.subn(r"    buildTypes \{\n", '    signingConfigs {\n    }\n\n    buildTypes {\n        debug {\n            signingConfig = signingConfigs.getByName("neighbor")\n        }\n', g, count=1)
     need(n == 1, "signingConfigs")
@@ -91,16 +100,19 @@ for element in ('permission', 'uses-permission'):
         m, n = re.subn(r'    <application', marker + '    <application', m, count=1)
         need(n == 1, 'unused AndroidX receiver permission removal')
 write(manifest, m)
-if "android.permission.RECORD_AUDIO" not in m:
-    perms = '''    <uses-permission android:name="android.permission.INTERNET"/>
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
-    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
-    <application'''
+if "android.permission.ACCESS_FINE_LOCATION" not in m:
+    audio_perm = "" if is_rider else '    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n'
+    perms = (
+        '    <uses-permission android:name="android.permission.INTERNET"/>\n'
+        '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n'
+        '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n'
+        '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n'
+        + audio_perm
+        + '    <application'
+    )
     m, n = re.subn(r"    <application", perms, m, count=1)
     need(n == 1, "permissions")
-    m, n = re.subn(r'android:label="[^"]*"', 'android:label="NeighborDoor"', m, count=1)
+    m, n = re.subn(r'android:label="[^"]*"', f'android:label="{app_label}"', m, count=1)
     need(n == 1, "label")
     m = m.replace('android:icon="@mipmap/ic_launcher">',
                   'android:icon="@mipmap/ic_launcher"\n        android:roundIcon="@mipmap/ic_launcher_round"\n        android:allowBackup="false"\n        android:fullBackupContent="false">', 1)
@@ -129,7 +141,7 @@ if "android.permission.RECORD_AUDIO" not in m:
 # ---- notifications: permission (Android 13+), status-bar icon, colour and the pop-up channel
 m = read(manifest)
 if "android.permission.POST_NOTIFICATIONS" not in m:
-    m, n = re.subn(r'(    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n)',
+    m, n = re.subn(r'(    <uses-permission android:name="android\.permission\.ACCESS_COARSE_LOCATION"/>\n)',
                    r'\1    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n', m, count=1)
     need(n == 1, "notification permission")
 if "default_notification_channel_id" not in m:
@@ -175,22 +187,23 @@ class MainActivity : FlutterActivity() {{
 }}
 ''')
 
-# ---- Sideload updates: private FileProvider and an explicitly invoked native installer bridge.
+# ---- Sideload updates: private FileProvider (customer app) and native bridge (updates + battery reader).
 m = read(manifest)
-if 'android.permission.REQUEST_INSTALL_PACKAGES' not in m:
-    m = m.replace('    <application', '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application', 1)
-if 'android:name="androidx.core.content.FileProvider"' not in m:
-    provider = '''        <provider android:name="androidx.core.content.FileProvider"
+if not is_rider:
+    if 'android.permission.REQUEST_INSTALL_PACKAGES' not in m:
+        m = m.replace('    <application', '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application', 1)
+    if 'android:name="androidx.core.content.FileProvider"' not in m:
+        provider = '''        <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates"
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/neighbor_update_paths"/>
         </provider>
     </application>'''
-    m = m.replace('    </application>', provider, 1)
-write(manifest, m)
-xml_dir = Path(app) / 'src/main/res/xml'
-xml_dir.mkdir(parents=True, exist_ok=True)
-write(xml_dir / 'neighbor_update_paths.xml', '<?xml version="1.0" encoding="utf-8"?>\n<paths xmlns:android="http://schemas.android.com/apk/res/android">\n    <cache-path name="updates" path="updates/"/>\n</paths>\n')
+        m = m.replace('    </application>', provider, 1)
+    write(manifest, m)
+    xml_dir = Path(app) / 'src/main/res/xml'
+    xml_dir.mkdir(parents=True, exist_ok=True)
+    write(xml_dir / 'neighbor_update_paths.xml', '<?xml version="1.0" encoding="utf-8"?>\n<paths xmlns:android="http://schemas.android.com/apk/res/android">\n    <cache-path name="updates" path="updates/"/>\n</paths>\n')
 native_dir = Path(main_kt).parent
 test_dir = Path(app) / 'src/test/kotlin/com/aitainment/neighbor'
 test_dir.mkdir(parents=True, exist_ok=True)
@@ -218,13 +231,15 @@ if 'NeighborUpdater(this,' not in k:
     need(n == 1, 'register updater bridge')
     write(main_kt, k)
 
-# Firebase settings (mobile/firebase/google-services.json, downloaded from the Firebase console).
-# Without the file the app builds and works as before, just without notifications.
-services = os.path.join(root, "firebase", "google-services.json")
+# Firebase settings: customer uses google-services.json; rider uses google-services-rider.json
+# once com.aitainment.neighbor.rider is registered in Firebase (no broken build before then).
+services_name = "google-services-rider.json" if is_rider else "google-services.json"
+services = os.path.join(root, "firebase", services_name)
 sys.path.insert(0, os.path.join(root, "..", "tools"))
 from check_release import CheckFailed, validate_firebase
 try:
-    validate_firebase(Path(services), required=False)
+    if not is_rider:
+        validate_firebase(Path(services), required=False)
 except CheckFailed as error:
     sys.exit(f"patch_android: {error}")
 if os.path.isfile(services):

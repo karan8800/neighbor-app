@@ -3,9 +3,11 @@ package com.aitainment.neighbor
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -73,6 +75,17 @@ class NeighborUpdater(private val activity: Activity, messenger: BinaryMessenger
                     result.success(true)
                 }
                 "verifyAndInstall" -> verifyAndInstall(call, result)
+                "getBatteryLevel" -> {
+                    val manager = activity.getSystemService(BatteryManager::class.java)
+                    var level = manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+                    if (level !in 0..100) {
+                        val status = activity.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                        val raw = status?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                        val scale = status?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+                        level = if (raw >= 0 && scale > 0) (raw * 100) / scale else -1
+                    }
+                    result.success(if (level in 0..100) level else null)
+                }
                 else -> result.notImplemented()
             }
         } catch (_: Exception) {
