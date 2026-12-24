@@ -279,4 +279,11 @@ for d in os.listdir(res_src):
     for f in os.listdir(os.path.join(res_src, d)):
         shutil.copyfile(os.path.join(res_src, d, f), os.path.join(res_dst, d, f))
 
+# ---- rider offer sound (bundled in Android res/raw for Phase 2 background notifications)
+rider_sound = os.path.join(root, "assets", "audio", "rider_offer.mp3")
+if is_rider and os.path.isfile(rider_sound):
+    raw_dir = os.path.join(res_dst, "raw")
+    os.makedirs(raw_dir, exist_ok=True)
+    shutil.copyfile(rider_sound, os.path.join(raw_dir, "rider_offer.mp3"))
+
 print("patch_android: done")

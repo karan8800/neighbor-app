@@ -13,6 +13,7 @@ import '../../ui/widgets.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'rider_alarm.dart';
 import 'rider_api.dart';
 import 'rider_controller.dart';
 import 'rider_earnings_screen.dart';
@@ -26,10 +27,11 @@ void openFoodRider(BuildContext context) =>
 /// sequential 30 s offer card with countdown & haptic/sound alert, active delivery stepper
 /// with Pickup/Delivery OTPs, Google Maps navigation, photo evidence, breaks and ledger earnings.
 class FoodRiderScreen extends StatefulWidget {
-  const FoodRiderScreen({super.key, this.api, this.controller, this.accounts, this.onLogout});
+  const FoodRiderScreen({super.key, this.api, this.controller, this.accounts, this.alarm, this.onLogout});
   final FoodRiderApi? api;
   final FoodRiderController? controller;
   final AccountsClient? accounts;
+  final RiderOfferAlarm? alarm;
   final VoidCallback? onLogout;
 
   @override
@@ -37,9 +39,10 @@ class FoodRiderScreen extends StatefulWidget {
 }
 
 class _FoodRiderScreenState extends State<FoodRiderScreen> with WidgetsBindingObserver {
-  late final FoodRiderController _ctrl =
-      widget.controller ?? FoodRiderController(api: widget.api, onNewOffer: _alertOffer);
+  late final FoodRiderController _ctrl = widget.controller ?? FoodRiderController(api: widget.api);
   late final bool _ownsCtrl = widget.controller == null;
+  late final RiderOfferAlarm _alarm = widget.alarm ?? RiderOfferAlarm();
+  late final bool _ownsAlarm = widget.alarm == null;
   late final AccountsClient _accounts = widget.accounts ?? AccountsClient.instance;
   Timer? _tick;
   bool _pendingApplication = false;
@@ -59,6 +62,7 @@ class _FoodRiderScreenState extends State<FoodRiderScreen> with WidgetsBindingOb
       final offer = d?.offer;
       if (offer != null && offer.secondsLeftAt(DateTime.now()) == 0 && _refreshedExpiredOffer != offer.id) {
         _refreshedExpiredOffer = offer.id;
+        _alarm.sync(offerId: null);
         unawaited(_ctrl.load()); // clear expired offer immediately instead of leaving a stale card
       }
       if (offer != null || d?.task?.status == 'at_door' || d?.rider.breakUntil != null) {
@@ -72,6 +76,7 @@ class _FoodRiderScreenState extends State<FoodRiderScreen> with WidgetsBindingOb
     WidgetsBinding.instance.removeObserver(this);
     _tick?.cancel();
     _ctrl.removeListener(_onChanged);
+    if (_ownsAlarm) _alarm.dispose();
     if (_ownsCtrl) _ctrl.dispose();
     _otp.dispose();
     super.dispose();
@@ -82,13 +87,19 @@ class _FoodRiderScreenState extends State<FoodRiderScreen> with WidgetsBindingOb
     _ctrl.setForeground(state == AppLifecycleState.resumed);
   }
 
-  void _alertOffer() {
-    unawaited(HapticFeedback.heavyImpact());
-    unawaited(SystemSound.play(SystemSoundType.alert));
+  void _syncAlarm() {
+    final d = _ctrl.data;
+    final offer = d?.offer;
+    final activeId =
+        _ctrl.access == RiderAccess.ready && d?.task == null && offer != null && offer.secondsLeftAt(DateTime.now()) > 0
+        ? offer.id
+        : null;
+    _alarm.sync(offerId: activeId);
   }
 
   void _onChanged() {
     if (!mounted) return;
+    _syncAlarm();
     if (_ctrl.access == RiderAccess.notRider && !_checkedAccounts) {
       _checkedAccounts = true;
       unawaited(_checkPending());
@@ -240,9 +251,20 @@ class _FoodRiderScreenState extends State<FoodRiderScreen> with WidgetsBindingOb
             _OfferCard(
               offer: offer,
               busy: _ctrl.busy,
+              muted: _alarm.muted,
               now: now,
-              onAccept: () => unawaited(_run(() => _ctrl.answerOffer(offer.id, 'accept'), okMessage: 'Order assigned! Head to the restaurant.')),
-              onDecline: () => unawaited(_run(() => _ctrl.answerOffer(offer.id, 'decline'))),
+              onToggleMute: () {
+                _alarm.toggleMute();
+                setState(() {});
+              },
+              onAccept: () {
+                _alarm.sync(offerId: null);
+                unawaited(_run(() => _ctrl.answerOffer(offer.id, 'accept'), okMessage: 'Order assigned! Head to the restaurant.'));
+              },
+              onDecline: () {
+                _alarm.sync(offerId: null);
+                unawaited(_run(() => _ctrl.answerOffer(offer.id, 'decline')));
+              },
             ),
             const SizedBox(height: Sp.x3),
           ],
@@ -482,15 +504,17 @@ class _OfferCard extends StatelessWidget {
   const _OfferCard({
     required this.offer,
     required this.busy,
+    required this.muted,
     required this.now,
+    required this.onToggleMute,
     required this.onAccept,
     required this.onDecline,
   });
 
   final FoodRiderOffer offer;
-  final bool busy;
+  final bool busy, muted;
   final DateTime now;
-  final VoidCallback onAccept, onDecline;
+  final VoidCallback onToggleMute, onAccept, onDecline;
 
   @override
   Widget build(BuildContext context) {
@@ -510,6 +534,12 @@ class _OfferCard extends StatelessWidget {
             Row(
               children: [
                 Expanded(child: Text('New delivery offer', style: tt.titleMedium)),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: muted ? 'Unmute alarm' : 'Mute alarm',
+                  icon: Icon(muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, size: 20, color: muted ? c.muted : c.accent),
+                  onPressed: onToggleMute,
+                ),
                 Text('${left}s', style: tt.titleSmall?.copyWith(color: left <= 8 ? c.danger : c.accent)),
               ],
             ),
