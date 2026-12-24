@@ -31,4 +31,29 @@ void main() {
       await tester.binding.setSurfaceSize(null);
     },
   );
+
+  testWidgets('offline splash shows Retry and Log out callbacks cleanly', (
+    tester,
+  ) async {
+    var retries = 0, logouts = 0;
+    await tester.binding.setSurfaceSize(const Size(360, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BrandSplash(
+          offline: true,
+          onRetry: () => retries++,
+          onLogout: () => logouts++,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.textContaining("Couldn't reach the server"), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('Log out'));
+    expect(retries, 1);
+    expect(logouts, 1);
+    expect(tester.takeException(), isNull);
+  });
 }

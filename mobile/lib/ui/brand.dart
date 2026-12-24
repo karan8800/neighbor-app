@@ -10,8 +10,12 @@ const kBrandInk = Color(0xFF000000);
 
 /// The opening screen while the app starts: the name on brand mint.
 /// It looks the same in light and dark mode, like the app icon.
+/// When [offline] is true (first load failed), it stays on the splash with a Retry action
+/// instead of falling back into an empty home screen.
 class BrandSplash extends StatelessWidget {
-  const BrandSplash({super.key});
+  const BrandSplash({super.key, this.offline = false, this.onRetry, this.onLogout});
+  final bool offline;
+  final VoidCallback? onRetry, onLogout;
 
   @override
   Widget build(BuildContext context) {
@@ -22,34 +26,69 @@ class BrandSplash extends StatelessWidget {
         systemNavigationBarColor: kBrandMint,
         systemNavigationBarIconBrightness: Brightness.dark,
       ),
-      child: const Scaffold(
+      child: Scaffold(
         backgroundColor: kBrandMint,
         body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'NeighborDoor',
-                style: TextStyle(
-                  fontFamily: 'DMSans',
-                  fontSize: 34,
-                  height: 1.1,
-                  fontWeight: FontWeight.w900,
-                  fontVariations: [FontVariation('wght', 900)],
-                  letterSpacing: -1.2,
-                  color: kBrandInk,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'NeighborDoor',
+                  style: TextStyle(
+                    fontFamily: 'DMSans',
+                    fontSize: 34,
+                    height: 1.1,
+                    fontWeight: FontWeight.w900,
+                    fontVariations: [FontVariation('wght', 900)],
+                    letterSpacing: -1.2,
+                    color: kBrandInk,
+                  ),
                 ),
-              ),
-              SizedBox(height: 28),
-              SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 3,
-                  color: kBrandInk,
+                const SizedBox(height: 28),
+                const SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 3,
+                    color: kBrandInk,
+                  ),
                 ),
-              ),
-            ],
+                if (offline) ...[
+                  const SizedBox(height: 20),
+                  const Text(
+                    "Couldn't reach the server.\nRetrying automatically…",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'DMSans',
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: kBrandInk,
+                    ),
+                  ),
+                  if (onRetry != null) ...[
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: kBrandInk,
+                        foregroundColor: kBrandMint,
+                      ),
+                      onPressed: onRetry,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                  if (onLogout != null) ...[
+                    const SizedBox(height: 8),
+                    TextButton(
+                      style: TextButton.styleFrom(foregroundColor: kBrandInk),
+                      onPressed: onLogout,
+                      child: const Text('Log out'),
+                    ),
+                  ],
+                ],
+              ],
+            ),
           ),
         ),
       ),
