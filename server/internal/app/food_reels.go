@@ -273,7 +273,7 @@ func (a *App) foodCreateReel(w http.ResponseWriter, r *http.Request) error {
 	if strings.TrimSpace(in.ItemID) != "" {
 		err = tx.QueryRowContext(ctx, `SELECT oi.item_id FROM food_order_items oi
 			JOIN menu_items i ON i.id = oi.item_id AND i.archived_at IS NULL
-			WHERE oi.order_id = $1 AND NOT oi.removed AND i.public_id = $2 LIMIT 1`, orderDBID, strings.TrimSpace(in.ItemID)).Scan(&itemID)
+			WHERE oi.order_id = $1 AND NOT EXISTS (SELECT 1 FROM food_order_item_removals rm WHERE rm.order_item_id = oi.id) AND i.public_id = $2 LIMIT 1`, orderDBID, strings.TrimSpace(in.ItemID)).Scan(&itemID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return badRequest("Choose a dish from this delivered order.")
 		} else if err != nil {
@@ -282,7 +282,7 @@ func (a *App) foodCreateReel(w http.ResponseWriter, r *http.Request) error {
 	} else {
 		rows, err := tx.QueryContext(ctx, `SELECT oi.item_id FROM food_order_items oi
 			JOIN menu_items i ON i.id = oi.item_id AND i.archived_at IS NULL
-			WHERE oi.order_id = $1 AND NOT oi.removed LIMIT 2`, orderDBID)
+			WHERE oi.order_id = $1 AND NOT EXISTS (SELECT 1 FROM food_order_item_removals rm WHERE rm.order_item_id = oi.id) LIMIT 2`, orderDBID)
 		if err != nil {
 			return err
 		}
