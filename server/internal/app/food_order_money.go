@@ -477,7 +477,9 @@ const (
 
 // kickFoodRefunds sends pending refunds now instead of waiting for the next sweep. Best effort.
 func (a *App) kickFoodRefunds() {
+	a.refundWG.Add(1)
 	go func() {
+		defer a.refundWG.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		if _, err := a.sendFoodRefunds(ctx); err != nil {

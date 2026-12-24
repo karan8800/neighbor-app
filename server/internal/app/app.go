@@ -45,6 +45,7 @@ type App struct {
 	// reels: the private video bucket (off when not configured) and how many one person may start (burst)
 	reels     *objectStore
 	reelBurst float64
+	refundWG  sync.WaitGroup // lets tests wait for kicked background refunds before changing cfg
 	// billable Google Maps calls today: lookups (place details + addresses) and suggestions
 	geoGoogle, geoGoogleSuggest googleBudget
 	geoOla, geoOlaSuggest       googleBudget
