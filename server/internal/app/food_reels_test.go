@@ -165,11 +165,60 @@ func fetchBytes(t *testing.T, link string) (int, []byte) {
 }
 
 // newReel creates a reel and uploads a valid video for it. It returns the reel id.
-func newReel(t *testing.T, c *tc, body map[string]any) string {
+// newDeliveredOrder creates a delivered order belonging to c so customer reel tests satisfy the verified-order rule.
+func newDeliveredOrder(t *testing.T, w *foodWorld, c *tc, key string) string {
+	t.Helper()
+	var custID, restID, itemID int64
+	var phone string
+	if err := testApp.db.QueryRow(`SELECT id FROM restaurants WHERE public_id = $1`, w.rest).Scan(&restID); err != nil {
+		t.Fatal(err)
+	}
+	if err := testApp.db.QueryRow(`SELECT id FROM menu_items WHERE public_id = $1`, w.item).Scan(&itemID); err != nil {
+		t.Fatal(err)
+	}
+	switch c {
+	case w.customer:
+		phone = "+919876500062"
+	default:
+		// Look up the most recent non-chef test user matching c's session cookie via /v1/me.
+		me := c.must("GET", "/v1/me", nil)
+		if err := testApp.db.QueryRow(`SELECT id FROM users WHERE public_id = $1`, me["id"].(string)).Scan(&custID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if custID == 0 {
+		if err := testApp.db.QueryRow(`SELECT id FROM users WHERE phone = $1`, phone).Scan(&custID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pid := newPublicID('o')
+	var orderDBID int64
+	if err := testApp.db.QueryRow(`INSERT INTO food_orders (public_id, customer_id, restaurant_id, idempotency_key,
+			drop_flat, drop_area, drop_loc, distance_m, item_total_paise, delivery_fee_paise, food_tax_paise,
+			platform_fee_paise, platform_gst_paise, tip_paise, to_pay_paise, settings, status, pay_by, placed_at, closed_at)
+		VALUES ($1, $2, $3, $4, 'A-1', 'Sector 62', ST_SetSRID(ST_MakePoint($5, $6), 4326)::geography, 1000,
+			18900, 3000, 945, 1100, 198, 0, 24143, '{}'::jsonb, 'delivered', now(), now(), now())
+		RETURNING id`, pid, custID, restID, key, foodLng, foodLat).Scan(&orderDBID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testApp.db.Exec(`INSERT INTO food_order_items (order_id, item_id, name, portion, is_veg, unit_paise, qty, gst_bps, commission_bps)
+		VALUES ($1, $2, 'Paneer Butter Masala', '300 g', true, 18900, 1, 500, 1700)`, orderDBID, itemID); err != nil {
+		t.Fatal(err)
+	}
+	return pid
+}
+
+var reelSeq int
+
+func newReel(t *testing.T, w *foodWorld, c *tc, body map[string]any) string {
 	t.Helper()
 	size := 2048
 	if body == nil {
 		body = map[string]any{}
+	}
+	if body["orderId"] == nil {
+		reelSeq++
+		body["orderId"] = newDeliveredOrder(t, w, c, fmt.Sprintf("reel-ord-%04d", reelSeq))
 	}
 	body["bytes"], body["contentType"] = size, "video/mp4"
 	if body["durationMs"] == nil {
@@ -228,24 +277,36 @@ func TestFoodReels(t *testing.T) {
 	s3 := newFakeS3(t)
 	testApp.reels = s3.store()
 
+	ord1 := newDeliveredOrder(t, w, asha, "reel-main-0001")
 	// What the server refuses before it gives an upload link.
 	for name, body := range map[string]map[string]any{
-		"not a video":  {"bytes": 2048, "durationMs": 20000, "contentType": "image/png"},
-		"too big":      {"bytes": reelMaxBytes + 1, "durationMs": 20000, "contentType": "video/mp4"},
-		"empty":        {"bytes": 0, "durationMs": 20000, "contentType": "video/mp4"},
-		"too long":     {"bytes": 2048, "durationMs": reelMaxMs + 1, "contentType": "video/mp4"},
-		"too short":    {"bytes": 2048, "durationMs": 500, "contentType": "video/mp4"},
-		"long caption": {"bytes": 2048, "durationMs": 20000, "contentType": "video/mp4", "caption": strings.Repeat("a", reelCaptionMax+1)},
-		"unknown dish": {"bytes": 2048, "durationMs": 20000, "contentType": "video/mp4", "itemId": "i_nope"},
+		"no order":     {"bytes": 2048, "durationMs": 20000, "contentType": "video/mp4"},
+		"not a video":  {"orderId": ord1, "bytes": 2048, "durationMs": 20000, "contentType": "image/png"},
+		"too big":      {"orderId": ord1, "bytes": reelMaxBytes + 1, "durationMs": 20000, "contentType": "video/mp4"},
+		"empty":        {"orderId": ord1, "bytes": 0, "durationMs": 20000, "contentType": "video/mp4"},
+		"too long":     {"orderId": ord1, "bytes": 2048, "durationMs": reelMaxMs + 1, "contentType": "video/mp4"},
+		"over 30s":     {"orderId": ord1, "bytes": 2048, "durationMs": 30001, "contentType": "video/mp4"},
+		"too short":    {"orderId": ord1, "bytes": 2048, "durationMs": 500, "contentType": "video/mp4"},
+		"long caption": {"orderId": ord1, "bytes": 2048, "durationMs": 20000, "contentType": "video/mp4", "caption": strings.Repeat("a", reelCaptionMax+1)},
+		"unknown dish": {"orderId": ord1, "bytes": 2048, "durationMs": 20000, "contentType": "video/mp4", "itemId": "i_nope"},
 	} {
 		if code, out := asha.do("POST", "/v1/food/reels", body); code != 400 {
 			t.Fatalf("%s: %d %v", name, code, out)
 		}
 	}
 
+	// Another user cannot create a reel for Asha's delivered order.
+	if code, _ := ravi.do("POST", "/v1/food/reels", map[string]any{"orderId": ord1, "bytes": 2048, "durationMs": 20000, "contentType": "video/mp4"}); code != 404 {
+		t.Fatalf("another user's order: %d", code)
+	}
+
 	// Create: the answer carries a link that allows exactly this upload.
-	out := asha.must("POST", "/v1/food/reels", map[string]any{"bytes": 2048, "durationMs": 21000, "contentType": "video/mp4",
+	out := asha.must("POST", "/v1/food/reels", map[string]any{"orderId": ord1, "bytes": 2048, "durationMs": 21000, "contentType": "video/mp4",
 		"caption": "  Paneer at Sharma Kitchen  ", "itemId": w.item})
+	// Only one active reel per delivered order.
+	if code, out := asha.do("POST", "/v1/food/reels", map[string]any{"orderId": ord1, "bytes": 2048, "durationMs": 20000, "contentType": "video/mp4"}); code != 409 || errCode(out) != "already_exists" {
+		t.Fatalf("second reel on same order: %d %v", code, out)
+	}
 	reel, upload := out["reel"].(map[string]any), out["upload"].(map[string]any)
 	id := reel["id"].(string)
 	if reel["status"] != "uploading" || reel["caption"] != "Paneer at Sharma Kitchen" || reel["videoUrl"] != "" {
@@ -348,15 +409,15 @@ func TestFoodReels(t *testing.T) {
 	}
 
 	// Pages: newest first, a cursor to the next page.
-	second := newReel(t, ravi, map[string]any{"caption": "No dish on this one"})
+	second := newReel(t, w, ravi, map[string]any{"caption": "Kitchen highlight"})
 	uploadLinksExpired(t)
 	owner.must("POST", "/v1/admin/food/reels/"+second, map[string]any{"action": "approve"})
 	page := asha.must("GET", "/v1/food/reels?limit=1", nil)
 	if ids := reelIDs(page); len(ids) != 1 || ids[0] != second || page["next"] != second {
 		t.Fatalf("page 1: %v next %v", ids, page["next"])
 	}
-	if page["items"].([]any)[0].(map[string]any)["item"] != nil {
-		t.Fatalf("a reel without a dish: %v", page["items"])
+	if page["items"].([]any)[0].(map[string]any)["verifiedOrder"] != true {
+		t.Fatalf("customer order reel must be marked verifiedOrder: %v", page["items"])
 	}
 	page = asha.must("GET", "/v1/food/reels?limit=1&after="+second, nil)
 	if ids := reelIDs(page); len(ids) != 1 || ids[0] != id || page["next"] != "" {
@@ -366,8 +427,24 @@ func TestFoodReels(t *testing.T) {
 		t.Fatalf("huge page: %d", code)
 	}
 
+	// Restaurant partner can upload a kitchen-promo reel (no dish required, source=restaurant).
+	pOut := w.chef.must("POST", "/v1/food/partner/restaurants/"+w.rest+"/reels", map[string]any{
+		"bytes": 2048, "durationMs": 15000, "contentType": "video/mp4", "caption": "Fresh from our kitchen",
+	})
+	pReel := pOut["reel"].(map[string]any)["id"].(string)
+	if pOut["reel"].(map[string]any)["source"] != "restaurant" || pOut["reel"].(map[string]any)["verifiedOrder"] != false {
+		t.Fatalf("partner reel flags: %v", pOut["reel"])
+	}
+	if code := putUpload(t, pOut["upload"].(map[string]any), mp4Bytes(2048)); code != 200 {
+		t.Fatalf("partner upload: %d", code)
+	}
+	if got := w.chef.must("POST", "/v1/food/partner/restaurants/"+w.rest+"/reels/"+pReel+"/uploaded", nil); got["status"] != "review" {
+		t.Fatalf("partner reel uploaded: %v", got)
+	}
+	w.chef.must("DELETE", "/v1/food/partner/restaurants/"+w.rest+"/reels/"+pReel, nil)
+
 	// Staff say no: the author sees why, the reel never goes public, and it can't be approved afterwards.
-	third := newReel(t, ravi, nil)
+	third := newReel(t, w, ravi, nil)
 	uploadLinksExpired(t)
 	if code, _ := owner.do("POST", "/v1/admin/food/reels/"+third, map[string]any{"action": "reject"}); code != 400 {
 		t.Fatalf("reject without a reason: %d", code)
@@ -453,7 +530,9 @@ func TestFoodReelUploadChecks(t *testing.T) {
 	s3 := newFakeS3(t)
 	testApp.reels, testApp.reelBurst = s3.store(), 1000
 	create := func(c *tc) (string, map[string]any) {
-		out := c.must("POST", "/v1/food/reels", map[string]any{"bytes": 2048, "durationMs": 20000, "contentType": "video/mp4"})
+		reelSeq++
+		ord := newDeliveredOrder(t, w, c, fmt.Sprintf("reel-chk-%04d", reelSeq))
+		out := c.must("POST", "/v1/food/reels", map[string]any{"orderId": ord, "bytes": 2048, "durationMs": 20000, "contentType": "video/mp4"})
 		return out["reel"].(map[string]any)["id"].(string), out["upload"].(map[string]any)
 	}
 
@@ -493,7 +572,8 @@ func TestFoodReelUploadChecks(t *testing.T) {
 	for i := 1; i < reelWaitingMax; i++ {
 		create(asha)
 	}
-	if code, out := asha.do("POST", "/v1/food/reels", map[string]any{"bytes": 2048, "durationMs": 20000, "contentType": "video/mp4"}); code != 409 || errCode(out) != "too_many_waiting" {
+	extraOrd := newDeliveredOrder(t, w, asha, "reel-limit-extra")
+	if code, out := asha.do("POST", "/v1/food/reels", map[string]any{"orderId": extraOrd, "bytes": 2048, "durationMs": 20000, "contentType": "video/mp4"}); code != 409 || errCode(out) != "too_many_waiting" {
 		t.Fatalf("one more than the waiting limit: %d %v", code, out)
 	}
 	// An upload that never arrives is cleaned up, which frees the author's slots.
@@ -528,7 +608,7 @@ func TestFoodReelUploadChecks(t *testing.T) {
 		t.Fatalf("operations approving: %v", got)
 	}
 	// Two staff deciding at the same moment: exactly one wins.
-	race := newReelFor(t, client, "+919876500074", "Meena")
+	race := newReelFor(t, w, client, "+919876500074", "Meena")
 	uploadLinksExpired(t)
 	codes := make(chan int, 2)
 	for _, c := range []*tc{w.owner, ops} {
@@ -542,9 +622,9 @@ func TestFoodReelUploadChecks(t *testing.T) {
 	}
 }
 
-func newReelFor(t *testing.T, client func(string) *tc, phone, nick string) string {
+func newReelFor(t *testing.T, w *foodWorld, client func(string) *tc, phone, nick string) string {
 	t.Helper()
 	c := client(nick)
 	c.login(phone, foodLat, foodLng, nick)
-	return newReel(t, c, nil)
+	return newReel(t, w, c, nil)
 }

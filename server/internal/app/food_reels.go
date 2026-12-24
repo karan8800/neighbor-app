@@ -33,9 +33,9 @@ import (
 const (
 	reelMaxBytes   = 40 << 20 // 40 MB
 	reelMinMs      = 3_000
-	reelMaxMs      = 60_000
+	reelMaxMs      = 30_000
 	reelCaptionMax = 300
-	reelWaitingMax = 3 // reels one person may have uploading or in review at once
+	reelWaitingMax = 3 // reels one person (or restaurant) may have uploading or in review at once
 	reelType       = "video/mp4"
 
 	reelUploadFor = 10 * time.Minute // life of an upload link
@@ -59,6 +59,8 @@ type reelRow struct {
 	ID                      int64
 	PublicID, Caption       string
 	Status, Reason, Key     string
+	Source                  string
+	SourceOrderID           sql.NullInt64
 	Bytes                   int64
 	DurationMs              int
 	CreatedAt               time.Time
@@ -70,7 +72,7 @@ type reelRow struct {
 	RestID, RestName        string
 }
 
-const reelSelect = `SELECT x.id, x.public_id, x.caption, x.status, x.status_reason, x.object_key, x.bytes, x.duration_ms, x.created_at,
+const reelSelect = `SELECT x.id, x.public_id, x.caption, x.status, x.status_reason, x.object_key, x.source, x.source_order_id, x.bytes, x.duration_ms, x.created_at,
 	       x.published_at, u.public_id, COALESCE(u.name, ''), COALESCE(i.public_id, ''), COALESCE(i.name, ''), COALESCE(i.photos[1], ''),
 	       COALESCE(i.price_paise, 0), COALESCE(i.is_veg, false), COALESCE(r.is_open AND i.available, false),
 	       COALESCE(r.public_id, ''), COALESCE(r.name, '')
@@ -81,18 +83,23 @@ const reelSelect = `SELECT x.id, x.public_id, x.caption, x.status, x.status_reas
 
 func scanReel(s rowScanner) (*reelRow, error) {
 	x := &reelRow{}
-	err := s.Scan(&x.ID, &x.PublicID, &x.Caption, &x.Status, &x.Reason, &x.Key, &x.Bytes, &x.DurationMs, &x.CreatedAt, &x.PublishedAt,
+	err := s.Scan(&x.ID, &x.PublicID, &x.Caption, &x.Status, &x.Reason, &x.Key, &x.Source, &x.SourceOrderID, &x.Bytes, &x.DurationMs, &x.CreatedAt, &x.PublishedAt,
 		&x.AuthorID, &x.AuthorNick, &x.ItemID, &x.ItemName, &x.Photo, &x.ItemPaise, &x.ItemVeg, &x.Orderable, &x.RestID, &x.RestName)
 	return x, err
 }
 
 // json is the card every screen shows. The video link is empty while there is nothing to play.
 func (a *App) reelJSON(x *reelRow, viewFor time.Duration) map[string]any {
-	m := map[string]any{"id": x.PublicID, "caption": x.Caption, "status": x.Status, "reason": x.Reason, "durationMs": x.DurationMs,
+	m := map[string]any{"id": x.PublicID, "caption": x.Caption, "status": x.Status, "reason": x.Reason, "source": x.Source,
+		"verifiedOrder": x.SourceOrderID.Valid, "durationMs": x.DurationMs,
 		"createdAt": ms(x.CreatedAt), "publishedAt": ms(x.PublishedAt.Time), "videoUrl": "", "item": nil,
-		"author": map[string]any{"id": x.AuthorID, "nick": x.AuthorNick}}
+		"restaurant": nil,
+		"author":     map[string]any{"id": x.AuthorID, "nick": x.AuthorNick}}
 	if a.reelsOn() && (x.Status == "review" || x.Status == "live" || x.Status == "rejected") {
 		m["videoUrl"] = a.reels.presign(http.MethodGet, x.Key, viewFor, nil)
+	}
+	if x.RestID != "" {
+		m["restaurant"] = map[string]any{"id": x.RestID, "name": x.RestName}
 	}
 	if x.ItemID != "" && x.RestID != "" { // the dish is still on the menu of a live restaurant
 		m["item"] = map[string]any{"id": x.ItemID, "name": x.ItemName, "pricePaise": x.ItemPaise, "isVeg": x.ItemVeg, "photo": x.Photo,
@@ -186,7 +193,8 @@ func (a *App) loadReel(ctx context.Context, q rowQueryer, where string, args ...
 	return x, err
 }
 
-// POST /v1/food/reels  {bytes, durationMs, contentType, caption?, itemId?}
+// POST /v1/food/reels  {orderId, bytes, durationMs, contentType, caption?, itemId?}
+// Customer reels must come from one of the caller's own delivered orders (max 30 s, 1 active reel per order).
 func (a *App) foodCreateReel(w http.ResponseWriter, r *http.Request) error {
 	me := currentUser(r)
 	if me.Paused {
@@ -199,6 +207,7 @@ func (a *App) foodCreateReel(w http.ResponseWriter, r *http.Request) error {
 		return errRate
 	}
 	var in struct {
+		OrderID     string `json:"orderId"`
 		Bytes       int64  `json:"bytes"`
 		DurationMs  int    `json:"durationMs"`
 		ContentType string `json:"contentType"`
@@ -208,6 +217,9 @@ func (a *App) foodCreateReel(w http.ResponseWriter, r *http.Request) error {
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
+	if strings.TrimSpace(in.OrderID) == "" {
+		return badRequest("Choose a delivered order to make a reel for.")
+	}
 	if strings.ToLower(strings.TrimSpace(in.ContentType)) != reelType {
 		return badRequest("A reel must be an MP4 video.")
 	}
@@ -215,7 +227,7 @@ func (a *App) foodCreateReel(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("That video is too big. A reel can be up to 40 MB.")
 	}
 	if in.DurationMs < reelMinMs || in.DurationMs > reelMaxMs {
-		return badRequest("A reel must be between 3 and 60 seconds long.")
+		return badRequest("A reel must be between 3 and 30 seconds long.")
 	}
 	if utf8.RuneCountInString(strings.TrimSpace(in.Caption)) > reelCaptionMax {
 		return badRequest("That caption is too long. Keep it under 300 characters.")
@@ -238,20 +250,66 @@ func (a *App) foodCreateReel(w http.ResponseWriter, r *http.Request) error {
 	if waiting >= reelWaitingMax {
 		return conflict("too_many_waiting", "You already have "+strconv.Itoa(reelWaitingMax)+" reels waiting. Post the next one after they are reviewed.")
 	}
-	var itemID, restID sql.NullInt64
-	if in.ItemID != "" {
-		err := tx.QueryRowContext(ctx, `SELECT i.id, r.id FROM menu_items i JOIN restaurants r ON r.id = i.restaurant_id
-			WHERE i.public_id = $1 AND i.archived_at IS NULL AND r.status = 'live' AND r.archived_at IS NULL`, in.ItemID).Scan(&itemID, &restID)
+	var orderDBID, restID int64
+	var orderStatus string
+	err = tx.QueryRowContext(ctx, `SELECT id, restaurant_id, status FROM food_orders WHERE public_id = $1 AND customer_id = $2 FOR SHARE`,
+		strings.TrimSpace(in.OrderID), me.ID).Scan(&orderDBID, &restID, &orderStatus)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errNotFound
+	} else if err != nil {
+		return err
+	}
+	if orderStatus != "delivered" {
+		return conflict("not_delivered", "You can make a reel only after your order is delivered.")
+	}
+	var already bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM reels WHERE source_order_id = $1 AND status <> 'removed')`, orderDBID).Scan(&already); err != nil {
+		return err
+	}
+	if already {
+		return conflict("already_exists", "You already made a reel for this order.")
+	}
+	var itemID sql.NullInt64
+	if strings.TrimSpace(in.ItemID) != "" {
+		err = tx.QueryRowContext(ctx, `SELECT oi.item_id FROM food_order_items oi
+			JOIN menu_items i ON i.id = oi.item_id AND i.archived_at IS NULL
+			WHERE oi.order_id = $1 AND NOT EXISTS (SELECT 1 FROM food_order_item_removals rm WHERE rm.order_item_id = oi.id) AND i.public_id = $2 LIMIT 1`, orderDBID, strings.TrimSpace(in.ItemID)).Scan(&itemID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return badRequest("That dish is no longer on the menu. Choose another one.")
+			return badRequest("Choose a dish from this delivered order.")
 		} else if err != nil {
 			return err
+		}
+	} else {
+		rows, err := tx.QueryContext(ctx, `SELECT oi.item_id FROM food_order_items oi
+			JOIN menu_items i ON i.id = oi.item_id AND i.archived_at IS NULL
+			WHERE oi.order_id = $1 AND NOT EXISTS (SELECT 1 FROM food_order_item_removals rm WHERE rm.order_item_id = oi.id) LIMIT 2`, orderDBID)
+		if err != nil {
+			return err
+		}
+		var found []int64
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			found = append(found, id)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(found) == 1 {
+			itemID = sql.NullInt64{Int64: found[0], Valid: true}
+		} else if len(found) > 1 {
+			return badRequest("Choose which dish from this order to show in your reel.")
 		}
 	}
 	publicID := newPublicID('v')
 	key := "reels/" + me.PublicID + "/" + publicID + ".mp4"
-	if _, err := tx.ExecContext(ctx, `INSERT INTO reels (public_id, user_id, item_id, restaurant_id, caption, object_key, bytes, duration_ms)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, publicID, me.ID, itemID, restID, caption, key, in.Bytes, in.DurationMs); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO reels (public_id, user_id, item_id, restaurant_id, caption, object_key, bytes, duration_ms, source, source_order_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'customer', $9)`,
+		publicID, me.ID, itemID, restID, caption, key, in.Bytes, in.DurationMs, orderDBID); err != nil {
 		return err
 	}
 	x, err := a.loadReel(ctx, tx, `WHERE x.public_id = $1`, publicID)
@@ -266,6 +324,116 @@ func (a *App) foodCreateReel(w http.ResponseWriter, r *http.Request) error {
 		"url": a.reels.presign(http.MethodPut, key, reelUploadFor, headers), "headers": headers, "expiresInSec": int(reelUploadFor / time.Second)}})
 }
 
+// POST /v1/food/partner/restaurants/{id}/reels  {bytes, durationMs, contentType, caption?, itemId?}
+// Restaurants promote their kitchen or a specific dish (max 30 s, moderated in /ops -> Reels, ₹0 creator commission).
+func (a *App) partnerCreateReel(w http.ResponseWriter, r *http.Request) error {
+	me := currentUser(r)
+	if !a.reelsOn() {
+		return errReelsOff
+	}
+	if !a.rl.allow("preelnew:"+me.PublicID, a.reelBurst, 0.2) {
+		return errRate
+	}
+	var in struct {
+		Bytes       int64  `json:"bytes"`
+		DurationMs  int    `json:"durationMs"`
+		ContentType string `json:"contentType"`
+		Caption     string `json:"caption"`
+		ItemID      string `json:"itemId"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if strings.ToLower(strings.TrimSpace(in.ContentType)) != reelType {
+		return badRequest("A reel must be an MP4 video.")
+	}
+	if in.Bytes < 1 || in.Bytes > reelMaxBytes {
+		return badRequest("That video is too big. A reel can be up to 40 MB.")
+	}
+	if in.DurationMs < reelMinMs || in.DurationMs > reelMaxMs {
+		return badRequest("A reel must be between 3 and 30 seconds long.")
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(in.Caption)) > reelCaptionMax {
+		return badRequest("That caption is too long. Keep it under 300 characters.")
+	}
+	caption := clean(in.Caption, reelCaptionMax)
+	ctx := r.Context()
+	tx, err := a.begin(ctx, "partner")
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	rest, err := restaurantForStaff(ctx, tx, me.ID, chi.URLParam(r, "id"), true)
+	if err != nil {
+		return err
+	}
+	var waiting int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM reels WHERE restaurant_id = $1 AND source = 'restaurant' AND status IN ('uploading', 'review')`, rest.ID).Scan(&waiting); err != nil {
+		return err
+	}
+	if waiting >= reelWaitingMax {
+		return conflict("too_many_waiting", "You already have "+strconv.Itoa(reelWaitingMax)+" reels waiting for review.")
+	}
+	var itemID sql.NullInt64
+	if strings.TrimSpace(in.ItemID) != "" {
+		err = tx.QueryRowContext(ctx, `SELECT id FROM menu_items WHERE public_id = $1 AND restaurant_id = $2 AND archived_at IS NULL`,
+			strings.TrimSpace(in.ItemID), rest.ID).Scan(&itemID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return badRequest("Choose a dish from your menu.")
+		} else if err != nil {
+			return err
+		}
+	}
+	publicID := newPublicID('v')
+	key := "reels/rest-" + rest.PublicID + "/" + publicID + ".mp4"
+	if _, err := tx.ExecContext(ctx, `INSERT INTO reels (public_id, user_id, item_id, restaurant_id, caption, object_key, bytes, duration_ms, source)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'restaurant')`,
+		publicID, me.ID, itemID, rest.ID, caption, key, in.Bytes, in.DurationMs); err != nil {
+		return err
+	}
+	x, err := a.loadReel(ctx, tx, `WHERE x.public_id = $1`, publicID)
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	headers := map[string]string{"Content-Type": reelType, "Content-Length": strconv.FormatInt(in.Bytes, 10)}
+	return ok(w, map[string]any{"reel": a.reelJSON(x, reelViewFor), "upload": map[string]any{"method": http.MethodPut,
+		"url": a.reels.presign(http.MethodPut, key, reelUploadFor, headers), "headers": headers, "expiresInSec": int(reelUploadFor / time.Second)}})
+}
+
+// POST /v1/food/partner/restaurants/{id}/reels/{reelId}/uploaded
+func (a *App) partnerReelUploaded(w http.ResponseWriter, r *http.Request) error {
+	rest, err := a.partnerRead(r)
+	if err != nil {
+		return err
+	}
+	if !a.reelsOn() {
+		return errReelsOff
+	}
+	ctx := r.Context()
+	const scoped = `WHERE x.public_id = $1 AND x.restaurant_id = $2 AND x.source = 'restaurant' AND x.status <> 'removed'`
+	return a.finishReelUpload(w, ctx, scoped, chi.URLParam(r, "reelId"), rest.ID)
+}
+
+// DELETE /v1/food/partner/restaurants/{id}/reels/{reelId}
+func (a *App) partnerDeleteReel(w http.ResponseWriter, r *http.Request) error {
+	rest, err := a.partnerRead(r)
+	if err != nil {
+		return err
+	}
+	res, err := a.db.ExecContext(r.Context(), `UPDATE reels SET status = 'removed', removed_at = now(), purge_after = now(), updated_at = now()
+		WHERE public_id = $1 AND restaurant_id = $2 AND source = 'restaurant' AND status <> 'removed'`, chi.URLParam(r, "reelId"), rest.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errNotFound
+	}
+	return ok(w, nil)
+}
+
 // isMP4 reports whether a file starts like an MP4: its first box is "ftyp".
 func isMP4(head []byte) bool { return len(head) >= 8 && string(head[4:8]) == "ftyp" }
 
@@ -278,9 +446,12 @@ func (a *App) foodReelUploaded(w http.ResponseWriter, r *http.Request) error {
 	if !a.rl.allow("reelup:"+me.PublicID, 20, 10) {
 		return errRate
 	}
-	ctx := r.Context()
-	const mine = `WHERE x.public_id = $1 AND x.user_id = $2 AND x.status <> 'removed'`
-	x, err := a.loadReel(ctx, a.db, mine, chi.URLParam(r, "id"), me.ID)
+	const mine = `WHERE x.public_id = $1 AND x.user_id = $2 AND x.source = 'customer' AND x.status <> 'removed'`
+	return a.finishReelUpload(w, r.Context(), mine, chi.URLParam(r, "id"), me.ID)
+}
+
+func (a *App) finishReelUpload(w http.ResponseWriter, ctx context.Context, scope, publicID string, ownerID int64) error {
+	x, err := a.loadReel(ctx, a.db, scope, publicID, ownerID)
 	if err != nil {
 		return err
 	}
@@ -312,7 +483,7 @@ func (a *App) foodReelUploaded(w http.ResponseWriter, r *http.Request) error {
 	if _, err := a.db.ExecContext(ctx, `UPDATE reels SET status = 'review', updated_at = now() WHERE id = $1 AND status = 'uploading'`, x.ID); err != nil {
 		return err
 	}
-	if x, err = a.loadReel(ctx, a.db, mine, x.PublicID, me.ID); err != nil {
+	if x, err = a.loadReel(ctx, a.db, scope, x.PublicID, ownerID); err != nil {
 		return err
 	}
 	return ok(w, a.reelJSON(x, reelViewFor))
