@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:neighbor/core/api.dart';
 import 'package:neighbor/core/geo.dart';
 import 'package:neighbor/features/accounts/accounts.dart';
+import 'package:neighbor/food/rider/rider_alarm.dart';
 import 'package:neighbor/food/rider/rider_api.dart';
 import 'package:neighbor/food/rider/rider_controller.dart';
 import 'package:neighbor/food/rider/rider_earnings_screen.dart';
@@ -100,6 +101,20 @@ class _FakeAccounts extends AccountsClient {
 
   @override
   Future<AccountsData> accounts() async => data;
+}
+
+class _FakeAlarm extends RiderOfferAlarm {
+  int starts = 0;
+  int stops = 0;
+
+  @override
+  Future<void> startSound() async => starts++;
+
+  @override
+  Future<void> stopSound() async => stops++;
+
+  @override
+  void pulseHaptic() {}
 }
 
 void main() {
@@ -208,23 +223,40 @@ void main() {
       waitingPingEvery: const Duration(hours: 1),
       activePingEvery: const Duration(hours: 1),
     );
+    final alarm = _FakeAlarm();
     try {
-      await tester.pumpWidget(MaterialApp(theme: foodTheme(Brightness.light), home: FoodRiderScreen(api: api, controller: ctrl)));
+      await tester.pumpWidget(MaterialApp(theme: foodTheme(Brightness.light), home: FoodRiderScreen(api: api, controller: ctrl, alarm: alarm)));
       await tester.pumpAndSettle();
 
       expect(find.text('New delivery offer'), findsOneWidget);
       expect(find.text('Ready for pickup'), findsOneWidget);
       expect(find.text('₹50'), findsOneWidget);
       expect(find.text('Hello Pizza cafe'), findsOneWidget);
+      expect(alarm.playing, isTrue);
+      expect(alarm.starts, 1);
+
+      await tester.tap(find.byTooltip('Mute alarm'));
+      await tester.pump();
+      expect(alarm.muted, isTrue);
+      expect(alarm.playing, isFalse);
+
+      await tester.tap(find.byTooltip('Unmute alarm'));
+      await tester.pump();
+      expect(alarm.muted, isFalse);
+      expect(alarm.playing, isTrue);
+      expect(alarm.starts, 2);
 
       await tester.tap(find.text('Accept'));
       await tester.pumpAndSettle();
 
+      expect(alarm.playing, isFalse);
+      expect(alarm.activeOfferId, '');
       expect(find.text('4826'), findsOneWidget);
       expect(find.text('I reached restaurant'), findsOneWidget);
       expect(tester.takeException(), isNull);
     } finally {
       await tester.pumpWidget(const SizedBox());
+      alarm.dispose();
       ctrl.dispose();
     }
   });

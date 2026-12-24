@@ -35,6 +35,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    # Looping incoming-offer alarm for the standalone NeighborDoor Rider app
+    - assets/audio/rider_offer.mp3
   fonts:
     # DM Sans (SIL Open Font License, assets/fonts/OFL.txt): the food app's typeface
     - family: DMSans
