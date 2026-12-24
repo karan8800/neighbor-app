@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import 'core/api.dart';
 import 'core/appearance.dart';
 import 'core/store.dart';
 import 'features/accounts/seller_hub.dart';
@@ -84,7 +87,11 @@ class _RootState extends State<_Root> {
     _last = s.phase;
     switch (s.phase) {
       case AppPhase.starting:
-        return const BrandSplash();
+        return BrandSplash(
+          offline: !s.online && Api.instance.token != null,
+          onRetry: () => unawaited(s.refresh()),
+          onLogout: () => unawaited(s.logout()),
+        );
       case AppPhase.loggedOut:
         return const LoginScreen();
       case AppPhase.live:

@@ -126,10 +126,9 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     }
     Api.instance.token = token;
     await refresh();
-    if (phase == AppPhase.starting && Api.instance.token != null) {
-      // couldn't reach the server: open with what we have and keep retrying
-      _setPhase(AppPhase.live);
-      _startTimers();
+    if (phase == AppPhase.starting && Api.instance.token != null && !_loadedOnce) {
+      // Never enter an empty default shell (wrong app mode) before the first /feed succeeds.
+      _startRetryTimer();
     }
   }
 
@@ -150,8 +149,10 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     }
     logoutReason = null;
     await refresh();
-    if (phase != AppPhase.live) _setPhase(AppPhase.live);
-    _startTimers();
+    if (phase != AppPhase.live && Api.instance.token != null && !_loadedOnce) {
+      _setPhase(AppPhase.starting);
+      _startRetryTimer();
+    }
   }
 
   Future<void> logout({String? reason, bool tellServer = true}) async {
@@ -267,7 +268,7 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   /// Changes on every login and logout, so a feed (or socket) that was on its way for the old
   /// session can't bring it back.
   int _session = 0;
-  Timer? _feedTimer, _pollTimer;
+  Timer? _feedTimer, _pollTimer, _retryTimer;
 
   void scheduleRefresh([Duration delay = const Duration(milliseconds: 250)]) {
     _feedTimer?.cancel();
@@ -345,7 +346,20 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     _loadedOnce = true;
   }
 
+  void _startRetryTimer() {
+    _retryTimer?.cancel();
+    _retryTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (_foreground &&
+          phase == AppPhase.starting &&
+          Api.instance.token != null) {
+        unawaited(refresh());
+      }
+    });
+  }
+
   void _startTimers() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(const Duration(seconds: 45), (_) {
       if (_foreground) unawaited(refresh());
@@ -354,6 +368,8 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _stopTimers() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
     _pollTimer?.cancel();
     _pollTimer = null;
     _feedTimer?.cancel();
@@ -486,6 +502,8 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
       if (phase == AppPhase.live) {
         unawaited(refresh());
         unawaited(_connectSocket());
+      } else if (phase == AppPhase.starting && Api.instance.token != null) {
+        unawaited(refresh());
       }
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
