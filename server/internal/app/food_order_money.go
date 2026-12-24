@@ -376,9 +376,21 @@ func (a *App) settleFoodOrderTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow
 	if t != nil && t.RiderID.Valid { // a rider holds the order as it ends
 		closing.RiderAssigned, closing.WaitBonus, rider = true, t.WaitBonusPaise, t.RiderID.Int64
 	}
+	creatorID, creatorLedgerKind, creatorSource, creatorReelID, err := creatorForOrderTx(ctx, tx, o)
+	if err != nil {
+		return err
+	}
+	closing.FromReel = creatorID != nil
 	sp := pricing.Close(o.Bill, lines, closing, settings)
 	if sp.Rider != 0 && rider == nil {
 		return fmt.Errorf("order %s: rider pay without a rider", o.PublicID)
+	}
+	var creatorRef any
+	if creatorID != nil {
+		creatorRef = *creatorID
+	}
+	if creatorLedgerKind == "" {
+		creatorLedgerKind = "reel_share"
 	}
 	type row struct {
 		party, kind string
@@ -391,7 +403,7 @@ func (a *App) settleFoodOrderTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow
 		{"rider", "tip", sp.RiderTip, rider},
 		{"rider", "wait_bonus", sp.RiderBonus, rider},
 		{"tax", "gst", sp.Tax, nil},
-		{"creator", "reel_share", sp.Creator, nil},
+		{"creator", creatorLedgerKind, sp.Creator, creatorRef},
 		{"gateway", "fee", sp.Gateway, nil},
 	}
 	reason := o.Status
@@ -419,6 +431,13 @@ func (a *App) settleFoodOrderTx(ctx context.Context, tx *sql.Tx, o *foodOrderRow
 	rows = append(rows, row{"rider", riderKind, sp.Rider - sp.RiderTip - sp.RiderBonus, rider})
 	for _, x := range rows {
 		if err := ledgerTx(ctx, tx, o.ID, x.party, x.kind, x.amount, x.ref, actor, ""); err != nil {
+			return err
+		}
+	}
+	if creatorID != nil && sp.Creator > 0 && creatorSource != "" {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO creator_commissions (order_id, creator_id, restaurant_id, reel_id, source, amount_paise, status)
+			VALUES ($1, $2, $3, $4, $5, $6, 'pending_restaurant_payout') ON CONFLICT (order_id) DO NOTHING`,
+			o.ID, *creatorID, o.RestaurantID, creatorReelID, creatorSource, sp.Creator); err != nil {
 			return err
 		}
 	}

@@ -260,23 +260,26 @@ func (a *App) partnerReels(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rows, err := a.db.QueryContext(r.Context(), `SELECT v.public_id, v.caption, i.name, v.published_at FROM reels v JOIN menu_items i ON i.id = v.item_id
-		WHERE v.restaurant_id = $1 AND v.status = 'live' ORDER BY v.id DESC LIMIT 50`, x.ID)
+	rows, err := a.db.QueryContext(r.Context(), `SELECT v.public_id, v.caption, COALESCE(i.name, ''), v.source, v.status, v.status_reason, v.published_at, v.created_at
+		FROM reels v LEFT JOIN menu_items i ON i.id = v.item_id
+		WHERE v.restaurant_id = $1 AND v.status <> 'removed' ORDER BY v.id DESC LIMIT 50`, x.ID)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	items := []map[string]any{}
 	for rows.Next() {
-		var id, caption, dish string
-		var at sql.NullTime
-		if err := rows.Scan(&id, &caption, &dish, &at); err != nil {
+		var id, caption, dish, source, status, reason string
+		var publishedAt sql.NullTime
+		var createdAt time.Time
+		if err := rows.Scan(&id, &caption, &dish, &source, &status, &reason, &publishedAt, &createdAt); err != nil {
 			return err
 		}
-		items = append(items, map[string]any{"id": id, "caption": caption, "dish": dish, "publishedAt": nullTime(at)})
+		items = append(items, map[string]any{"id": id, "caption": caption, "dish": dish, "source": source, "status": status,
+			"reason": reason, "publishedAt": nullTime(publishedAt), "createdAt": createdAt.UTC().Format(time.RFC3339)})
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	return ok(w, map[string]any{"items": items})
+	return ok(w, map[string]any{"enabled": a.reelsOn(), "items": items})
 }

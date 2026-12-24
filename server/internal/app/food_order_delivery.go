@@ -62,6 +62,11 @@ func (a *App) foodOrderDetail(ctx context.Context, o *foodOrderRow) (map[string]
 		return nil, err
 	}
 	j := o.customerJSON(items)
+	var hasReel bool
+	if err := a.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM reels WHERE source_order_id = $1 AND status <> 'removed')`, o.ID).Scan(&hasReel); err != nil {
+		return nil, err
+	}
+	j["hasReel"] = hasReel
 	d, err := loadDeliveryView(ctx, a.db, o.ID)
 	if err != nil {
 		return nil, err

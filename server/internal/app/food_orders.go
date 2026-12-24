@@ -52,16 +52,21 @@ type foodOrderRow struct {
 	PromisedAt     sql.NullTime
 	ClosedAt       sql.NullTime
 	SettledAt      sql.NullTime
-	HoldUntil      sql.NullTime // waiting for the customer's choice about a dish that cannot be made
-	RemovedPaise   int64        // dishes taken off the bill, with their tax; refunded when they were removed
-	ExtendedMin    int
+	HoldUntil           sql.NullTime // waiting for the customer's choice about a dish that cannot be made
+	RemovedPaise        int64        // dishes taken off the bill, with their tax; refunded when they were removed
+	ExtendedMin         int
+	SourceReelID        sql.NullInt64
+	SourceShareUserID   sql.NullInt64
+	SourceShareKind     string
+	RestaurantPaidOutAt sql.NullTime
 }
 
 const foodOrderCols = `o.id, o.public_id, o.number, o.customer_id, o.restaurant_id, r.public_id, r.name, o.status,
 	o.drop_flat, o.drop_landmark, o.drop_area, ST_Y(o.drop_loc::geometry), ST_X(o.drop_loc::geometry), o.distance_m, o.note,
 	o.item_total_paise, o.delivery_fee_paise, o.food_tax_paise, o.platform_fee_paise, o.platform_gst_paise, o.tip_paise, o.to_pay_paise,
 	o.refunded_paise, o.settings, o.cancel_by, o.cancel_reason, o.pay_by, o.accept_by, o.created_at, o.placed_at, o.accepted_at,
-	o.ready_at, o.closed_at, o.settled_at, o.picked_at, o.arrived_at, o.promised_at, o.hold_until, o.removed_paise, o.extended_min`
+	o.ready_at, o.closed_at, o.settled_at, o.picked_at, o.arrived_at, o.promised_at, o.hold_until, o.removed_paise, o.extended_min,
+	o.source_reel_id, o.source_share_user_id, o.source_share_kind, o.restaurant_paid_out_at`
 
 const foodOrderFrom = ` FROM food_orders o JOIN restaurants r ON r.id = o.restaurant_id `
 
@@ -72,7 +77,8 @@ func scanFoodOrder(s interface{ Scan(...any) error }, extra ...any) (*foodOrderR
 		&o.DropFlat, &o.DropLandmark, &o.DropArea, &o.DropLat, &o.DropLng, &o.DistanceM, &o.Note,
 		&o.Bill.ItemTotal, &o.Bill.DeliveryFee, &o.Bill.FoodTax, &o.Bill.PlatformFee, &o.Bill.PlatformGST, &o.Bill.Tip, &o.Bill.ToPay,
 		&o.RefundedPaise, &o.Settings, &o.CancelBy, &o.CancelReason, &o.PayBy, &o.AcceptBy, &o.CreatedAt, &o.PlacedAt, &o.AcceptedAt,
-		&o.ReadyAt, &o.ClosedAt, &o.SettledAt, &o.PickedAt, &o.ArrivedAt, &o.PromisedAt, &o.HoldUntil, &o.RemovedPaise, &o.ExtendedMin}, extra...)...)
+		&o.ReadyAt, &o.ClosedAt, &o.SettledAt, &o.PickedAt, &o.ArrivedAt, &o.PromisedAt, &o.HoldUntil, &o.RemovedPaise, &o.ExtendedMin,
+		&o.SourceReelID, &o.SourceShareUserID, &o.SourceShareKind, &o.RestaurantPaidOutAt}, extra...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -216,6 +222,9 @@ func (a *App) foodPlaceOrder(w http.ResponseWriter, r *http.Request) error {
 		Note           string        `json:"note"`
 		Lines          []quoteLineIn `json:"lines"`
 		IdempotencyKey string        `json:"idempotencyKey"`
+		SourceReelID   string        `json:"sourceReelId"`
+		ShareRef       string        `json:"shareRef"`
+		ShareKind      string        `json:"shareKind"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
@@ -224,7 +233,8 @@ func (a *App) foodPlaceOrder(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("Something went wrong placing the order. Please try again.")
 	}
 	ctx := r.Context()
-	o, err := a.createFoodOrder(ctx, me, in.RestaurantID, in.AddressID, in.TipPaise, clean(in.Note, 200), in.Lines, in.IdempotencyKey)
+	o, err := a.createFoodOrder(ctx, me, in.RestaurantID, in.AddressID, in.TipPaise, clean(in.Note, 200), in.Lines, in.IdempotencyKey,
+		in.SourceReelID, in.ShareRef, in.ShareKind)
 	if err != nil {
 		return err
 	}
@@ -237,7 +247,7 @@ func (a *App) foodPlaceOrder(w http.ResponseWriter, r *http.Request) error {
 
 // createFoodOrder prices the cart and stores the order, or returns the order this key already created.
 func (a *App) createFoodOrder(ctx context.Context, me *user, restaurantID, addressID string, tipPaise int64, note string,
-	lines []quoteLineIn, key string) (*foodOrderRow, error) {
+	lines []quoteLineIn, key, sourceReelID, shareRef, shareKind string) (*foodOrderRow, error) {
 	tx, err := a.begin(ctx, "")
 	if err != nil {
 		return nil, err
@@ -278,15 +288,21 @@ func (a *App) createFoodOrder(ctx context.Context, me *user, restaurantID, addre
 		return nil, err
 	}
 	b := fq.Bill
+	srcReelID, srcShareUID, srcShareKind, err := resolveOrderAttributionTx(ctx, tx, me.ID, restID, sourceReelID, shareRef, shareKind)
+	if err != nil {
+		return nil, err
+	}
 	var orderID int64
 	err = tx.QueryRowContext(ctx, `INSERT INTO food_orders (public_id, customer_id, restaurant_id, idempotency_key, address_id,
 			drop_flat, drop_landmark, drop_area, drop_loc, distance_m, note, item_total_paise, delivery_fee_paise, food_tax_paise,
-			platform_fee_paise, platform_gst_paise, tip_paise, to_pay_paise, settings, pay_by)
+			platform_fee_paise, platform_gst_paise, tip_paise, to_pay_paise, settings, pay_by,
+			source_reel_id, source_share_user_id, source_share_kind)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, ST_SetSRID(ST_MakePoint($9, $10), 4326)::geography, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-			$20::jsonb, now() + make_interval(mins => $21))
+			$20::jsonb, now() + make_interval(mins => $21), $22, $23, $24)
 		ON CONFLICT (customer_id, idempotency_key) DO NOTHING RETURNING id`,
 		newPublicID('o'), me.ID, restID, key, addr.ID, addr.Flat, addr.Landmark, addr.Area, addr.Lng, addr.Lat, fq.DistanceM, note,
-		b.ItemTotal, b.DeliveryFee, b.FoodTax, b.PlatformFee, b.PlatformGST, b.Tip, b.ToPay, string(settings), fq.Settings.PayMinutes).Scan(&orderID)
+		b.ItemTotal, b.DeliveryFee, b.FoodTax, b.PlatformFee, b.PlatformGST, b.Tip, b.ToPay, string(settings), fq.Settings.PayMinutes,
+		srcReelID, srcShareUID, srcShareKind).Scan(&orderID)
 	if errors.Is(err, sql.ErrNoRows) {
 		// A parallel request with the same key won the insert; hand back its order.
 		_ = tx.Rollback()
@@ -323,7 +339,8 @@ func paiseText(p int64) string {
 // GET /v1/food/orders?after=<id of the last order>: the customer's own orders, newest first.
 func (a *App) foodMyOrders(w http.ResponseWriter, r *http.Request) error {
 	const page = 20
-	rows, err := a.db.QueryContext(r.Context(), `SELECT `+foodOrderCols+foodOrderFrom+`
+	rows, err := a.db.QueryContext(r.Context(), `SELECT `+foodOrderCols+`,
+			EXISTS (SELECT 1 FROM reels rl WHERE rl.source_order_id = o.id AND rl.status <> 'removed')`+foodOrderFrom+`
 		WHERE o.customer_id = $1 AND ($2 = '' OR o.id < (SELECT id FROM food_orders WHERE public_id = $2 AND customer_id = $1))
 		ORDER BY o.id DESC LIMIT $3`, currentUser(r).ID, r.URL.Query().Get("after"), page+1)
 	if err != nil {
@@ -333,7 +350,8 @@ func (a *App) foodMyOrders(w http.ResponseWriter, r *http.Request) error {
 	items := []map[string]any{}
 	next := ""
 	for rows.Next() {
-		o, err := scanFoodOrder(rows)
+		var hasReel bool
+		o, err := scanFoodOrder(rows, &hasReel)
 		if err != nil {
 			return err
 		}
@@ -341,7 +359,9 @@ func (a *App) foodMyOrders(w http.ResponseWriter, r *http.Request) error {
 			next = items[len(items)-1]["id"].(string)
 			break
 		}
-		items = append(items, o.customerJSON(nil))
+		j := o.customerJSON(nil)
+		j["hasReel"] = hasReel
+		items = append(items, j)
 	}
 	if err := rows.Err(); err != nil {
 		return err
