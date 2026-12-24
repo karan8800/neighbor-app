@@ -51,7 +51,7 @@ class FoodRiderApi {
     await _api.put('/food/rider/loc', {
       'lat': lat,
       'lng': lng,
-      if (battery != null) 'battery': battery,
+      'battery': ?battery,
     });
   }
 

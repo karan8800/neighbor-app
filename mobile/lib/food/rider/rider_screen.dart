@@ -392,7 +392,7 @@ class _StatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c, tt = context.tt;
-    final onBreak = rider.onBreakAt(now);
+    final isOnBreak = rider.onBreakAt(now);
     final paused = rider.offersPausedAt(now);
     return FoodCard(
       child: Column(
@@ -429,7 +429,7 @@ class _StatusCard extends StatelessWidget {
               spacing: Sp.x2,
               runSpacing: Sp.x2,
               children: [
-                if (onBreak)
+                if (isOnBreak)
                   ActionChip(label: const Text('End break'), onPressed: busy ? null : () => onBreak(0))
                 else ...[
                   ActionChip(label: const Text('Break 15 min'), onPressed: busy ? null : () => onBreak(15)),
