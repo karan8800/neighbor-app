@@ -5,7 +5,7 @@ import android.content.Intent
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
-/** Delivers Android App Link launches (/f/d/* and /f/r/*) to Flutter for cold and warm starts. */
+/** Delivers Android App Link launches (paths /f/d/ and /f/r/) to Flutter for cold and warm starts. */
 class NeighborLinks(activity: Activity, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "neighbor/deep_links")
     private var initialLink: String? = null
