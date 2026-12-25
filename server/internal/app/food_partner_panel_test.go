@@ -162,13 +162,13 @@ func TestPartnerPageIsServed(t *testing.T) {
 		t.Fatalf("/partner page: %d %v", code, h)
 	}
 	csp := h.Get("Content-Security-Policy")
-	for _, want := range []string{"default-src 'none'", "connect-src 'self'", "img-src 'self' blob:", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"} {
+	for _, want := range []string{"default-src 'none'", "connect-src 'self' https://*.r2.cloudflarestorage.com", "img-src 'self' blob:", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"} {
 		if !strings.Contains(csp, want) {
 			t.Fatalf("/partner policy misses %q: %s", want, csp)
 		}
 	}
-	if strings.Contains(csp, "http") {
-		t.Fatalf("/partner policy allows an outside domain: %s", csp)
+	if stripped := strings.Replace(csp, "https://*.r2.cloudflarestorage.com", "", 1); strings.Contains(stripped, "http") {
+		t.Fatalf("/partner policy allows an unexpected outside domain: %s", csp)
 	}
 	// the page itself is public; everything it shows needs a login
 	if code, _ := (&tc{t: t, srv: srv, c: &http.Client{}}).do("GET", "/v1/food/partner/restaurants", nil); code != 401 {

@@ -718,8 +718,8 @@ func (a *App) static() http.Handler {
 }
 
 // partnerPagePolicy is the Content-Security-Policy of /partner: like /ops, plus pictures from this server
-// (dish photos, the logo) and pictures the browser itself holds while it makes an upload smaller.
-const partnerPagePolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; " +
+// (dish photos, the logo), blobs while uploading photos, and direct MP4 uploads to Cloudflare R2.
+const partnerPagePolicy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://*.r2.cloudflarestorage.com; " +
 	"img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 // opsPagePolicy is the Content-Security-Policy of /ops: inline script and style of the page itself, requests to this

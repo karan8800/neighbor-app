@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../web/ops.html'), 'utf8');
 const NAMES = ['OPS_TABS', 'OPS_STATUS', 'OPS_FLAGS', 'OPS_ACTIONS', 'opsEsc', 'opsInr', 'opsPaise', 'opsStatus', 'opsStatusTone', 'opsFlag', 'opsRole', 'opsCan', 'opsTabs',
-  'opsOrderFromHash', 'opsAgo', 'opsTime', 'opsRefundPlan', 'opsError', 'opsVideoLink', 'opsSeconds', 'OPS_REEL_VIEWS', 'OPS_REEL_ACTIONS',
+  'opsOrderFromHash', 'opsAgo', 'opsTime', 'opsRefundPlan', 'opsError', 'opsVideoLink', 'opsSeconds', 'opsReelSourceBadge', 'opsPayoutToast', 'OPS_REEL_VIEWS', 'OPS_REEL_ACTIONS',
   'OPS_REST_STATUS', 'opsRestMoves', 'opsLatLng', 'opsRestaurantBody', 'opsWho',
   'OPS_BANNER_BADGES', 'OPS_BANNER_ACTIONS', 'OPS_BANNER_STATUS', 'opsUploadId', 'opsBannerPhoto', 'opsBannerUrlOk', 'opsBannerCtr', 'opsBannerBody'];
 function helpers() {
@@ -126,6 +126,13 @@ test('reels: the tab needs its permission and a video link is only ever a plain 
   assert.equal(h.opsSeconds(undefined), '1 s');
   assert.deepEqual(Array.from(h.OPS_REEL_VIEWS, v => v[0]), ['review', 'live', 'rejected', 'removed']);
   assert.deepEqual(Object.keys(h.OPS_REEL_ACTIONS), ['approve', 'reject', 'remove']);
+  assert.deepEqual(Array.from(h.opsReelSourceBadge({ verifiedOrder: true, source: 'customer' })), ['Verified order', 'good']);
+  assert.deepEqual(Array.from(h.opsReelSourceBadge({ verifiedOrder: false, source: 'restaurant' })), ['Kitchen promo', 'info']);
+  assert.equal(h.opsReelSourceBadge({ verifiedOrder: false, source: 'customer' }), null);
+  assert.equal(h.opsPayoutToast({ ordersMarked: 1, commissionsUnlocked: 1, unlockedPaise: 2500 }), 'Marked 1 delivered order paid · unlocked 1 creator commission (₹25)');
+  assert.equal(h.opsPayoutToast({ ordersMarked: 3, commissionsUnlocked: 2, unlockedPaise: 4550 }), 'Marked 3 delivered orders paid · unlocked 2 creator commissions (₹45.50)');
+  assert.match(html, /data-act="rest-payout"/);
+  assert.match(html, /\/admin\/food\/restaurants\/\$\{id\}\/payout/);
   assert.match(html, /target="_blank" rel="noopener noreferrer"/, 'the video tab cannot reach back into the desk');
 });
 test('restaurants: the tab needs its permission and each status offers only the moves the server allows', () => {

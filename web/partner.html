@@ -7,8 +7,8 @@
 <meta name="color-scheme" content="light dark">
 <title>NeighborDoor Partner</title>
 <style>
-:root { --mint: #2AFAC0; --ink: #0E1512; --bg: #F1F5F3; --card: #fff; --line: #D9E2DE; --text: #0E1512; --muted: #5C6B65; --good: #0B7A55; --bad: #C0392B; --warn: #9A6500; --soft: #E6FBF4; --pick: #FFE9A8; }
-@media (prefers-color-scheme: dark) { :root { --bg: #0E1512; --card: #18211D; --line: #2C3833; --text: #EEF3F1; --muted: #9DABA5; --good: #2AFAC0; --bad: #FF8A7A; --warn: #FFC861; --soft: #17332A; --pick: #5A4A12; } }
+:root { --mint: #2AFAC0; --ink: #0E1512; --bg: #F1F5F3; --card: #fff; --line: #D9E2DE; --text: #0E1512; --muted: #5C6B65; --good: #0B7A55; --bad: #C0392B; --warn: #9A6500; --info: #0A7387; --soft: #E6FBF4; --pick: #FFE9A8; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0E1512; --card: #18211D; --line: #2C3833; --text: #EEF3F1; --muted: #9DABA5; --good: #2AFAC0; --bad: #FF8A7A; --warn: #FFC861; --info: #4BC0D4; --soft: #17332A; --pick: #5A4A12; } }
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; }
 body { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
@@ -28,7 +28,8 @@ textarea { min-height: 80px; resize: vertical; }
 label { display: grid; gap: 4px; font-weight: 600; font-size: 14px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
 .pill { display: inline-block; padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; background: var(--line); white-space: nowrap; }
-.pill.good { background: var(--soft); color: var(--good); } .pill.bad { color: var(--bad); } .pill.warn { color: var(--warn); }
+.pill.good { background: var(--soft); color: var(--good); } .pill.bad { color: var(--bad); } .pill.warn { color: var(--warn); } .pill.info { color: var(--info); }
+.prog { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; } .prog i { display: block; height: 100%; width: 0; background: var(--mint); transition: width .15s; }
 .err { color: var(--bad); font-weight: 600; }
 a { color: var(--good); font-weight: 700; }
 .empty { text-align: center; padding: 36px 16px; color: var(--muted); }
@@ -53,7 +54,7 @@ a { color: var(--good); font-weight: 700; }
 .live h2 { font-size: 16px; display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); } .dot.on { animation: blink 1s infinite; }
 @keyframes blink { 50% { opacity: .25; } }
-@media (prefers-reduced-motion: reduce) { .dot.on { animation: none; } .switch i, .switch i::after { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dot.on { animation: none; } .switch i, .switch i::after, .prog i { transition: none; } }
 .order { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 10px; display: grid; gap: 8px; }
 .order.new { border: 2px solid var(--bad); }
 .order ul { margin: 0; padding-left: 18px; } .order li.gone { text-decoration: line-through; color: var(--muted); }
@@ -95,6 +96,58 @@ const P_STATUS = { placed: "New", accepted: "Cooking", ready: "Ready for rider",
   rejected: "Rejected", missed: "Missed", cancelled: "Cancelled", not_found: "Customer not found", refused: "Customer refused", failed: "Not delivered" };
 const P_RIDER = { searching: "Finding a rider", assigned: "Rider is coming", at_restaurant: "Rider is here", picked_up: "Rider has the bag", at_door: "Rider is at the door", delivered: "Delivered" };
 const P_REJECT_REASONS = ["A dish is finished", "Kitchen is too busy", "Kitchen is closing", "Other"];
+const P_REEL_STATUS = { uploading: ["Uploading", "warn"], review: ["In review", "warn"], live: ["Live", "good"], rejected: ["Rejected", "bad"] };
+const P_REEL_MAX_BYTES = 40 * 1024 * 1024;
+function pReelStatus(s) { return P_REEL_STATUS[s] || ["Unknown", ""]; }
+function pReelSource(s) { return s === "restaurant" ? ["Kitchen promo", "info"] : ["Verified order", "good"]; }
+function pReelSeconds(ms) { return Math.max(1, Math.round((Number(ms) || 0) / 1000)) + " s"; }
+function pReelBytes(n) { const b = Number(n) || 0, mb = b / (1024 * 1024); return mb >= 1 ? mb.toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"; }
+function pReelFileError(file, durationMs) {
+  if (!file) return "Choose an MP4 video first.";
+  const type = String(file.type || "").toLowerCase(), name = String(file.name || "");
+  if (type !== "video/mp4" && !(type === "" && /\.mp4$/i.test(name))) return "Choose an MP4 video (.mp4).";
+  const size = Number(file.size) || 0;
+  if (size < 1) return "That video file is empty.";
+  if (size > P_REEL_MAX_BYTES) return "That video is too big. Keep it under 40 MB.";
+  if (durationMs !== undefined) {
+    const d = Number(durationMs) || 0;
+    if (d < 3000) return "The video is too short. Keep it between 3 and 30 seconds.";
+    if (d > 30000) return "The video is " + Math.round(d / 1000) + " s long. Keep it between 3 and 30 seconds.";
+  }
+  return "";
+}
+// Reads the duration (ms) from an MP4 moov box's mvhd child, without loading or decoding video frames.
+function pMp4MvhdMs(bytes) {
+  if (!bytes || bytes.length < 28) return null;
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const tag = o => String.fromCharCode(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]);
+  let pos = 0;
+  for (let i = 0; i < 64 && pos + 8 <= bytes.length; i++) {
+    let size = v.getUint32(pos), hdr = 8;
+    const type = tag(pos + 4);
+    if (size === 1) {
+      if (pos + 16 > bytes.length) return null;
+      size = v.getUint32(pos + 8) * 4294967296 + v.getUint32(pos + 12); hdr = 16;
+    } else if (size === 0) { size = bytes.length - pos; }
+    if (size < hdr || pos + size > bytes.length) return null;
+    if (type === "mvhd") {
+      const base = pos + hdr;
+      if (base + 20 > bytes.length) return null;
+      const ver = v.getUint8(base);
+      let scale = 0, dur = 0;
+      if (ver === 0) {
+        scale = v.getUint32(base + 12); dur = v.getUint32(base + 16);
+      } else if (ver === 1) {
+        if (base + 32 > bytes.length) return null;
+        scale = v.getUint32(base + 20);
+        dur = v.getUint32(base + 24) * 4294967296 + v.getUint32(base + 28);
+      } else return null;
+      return scale > 0 ? Math.round((dur / scale) * 1000) : null;
+    }
+    pos += size;
+  }
+  return null;
+}
 function pEsc(v) { return String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function pInr(paise) {
   const n = Number(paise) || 0, r = Math.abs(n) / 100;
@@ -178,7 +231,7 @@ function pError(status, data) {
 
 const $ = s => document.querySelector(s), esc = pEsc;
 const st = { me: null, list: [], rest: null, tab: "home", seq: 0, timer: null, tick: null, news: [], active: [], seen: null, alarm: null, audio: null,
-  range: { history: pRange("today", Date.now()), earnings: pRange("week", Date.now()) }, history: { items: [], next: "" }, menu: null, busy: false };
+  range: { history: pRange("today", Date.now()), earnings: pRange("week", Date.now()) }, history: { items: [], next: "" }, menu: null, busy: false, reelBusy: false, reelProbe: null };
 
 async function api(method, path, body, raw) {
   const opt = { method, credentials: "same-origin", headers: { "X-Requested-With": "neighbor" } };
@@ -528,12 +581,81 @@ async function viewProfile() {
       <label>New PIN<input id="p1" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></label><label>New PIN again<input id="p2" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></label>
       <p class="err" id="pinErr" role="alert" hidden></p><button class="btn">Change PIN</button></form></div></div>`;
 }
+async function probeMp4(file) {
+  const maxBox = 16 * 1024 * 1024, tag = u => String.fromCharCode(u[0], u[1], u[2], u[3]);
+  let pos = 0, isMp4 = false, durationMs = null;
+  for (let i = 0; i < 64 && pos + 8 <= file.size; i++) {
+    const head = new Uint8Array(await file.slice(pos, pos + 16).arrayBuffer());
+    if (head.length < 8) break;
+    const hv = new DataView(head.buffer, head.byteOffset, head.byteLength);
+    let size = hv.getUint32(0), hdr = 8;
+    const type = tag(head.subarray(4, 8));
+    if (size === 1) {
+      if (head.length < 16) break;
+      size = hv.getUint32(8) * 4294967296 + hv.getUint32(12); hdr = 16;
+    } else if (size === 0) { size = file.size - pos; }
+    if (i === 0) isMp4 = type === "ftyp";
+    if (!isMp4 || size < hdr || pos + size > file.size) break;
+    if (type === "moov") {
+      if (size - hdr <= maxBox) {
+        const body = new Uint8Array(await file.slice(pos + hdr, pos + size).arrayBuffer());
+        durationMs = pMp4MvhdMs(body);
+      }
+      break;
+    }
+    pos += size;
+  }
+  return { isMp4, durationMs };
+}
+function putReelToStorage(upload, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const target = String(upload && upload.url || "");
+    if (!/^https:\/\/[^\s"'<>]+$/.test(target) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(target)) {
+      return reject(new Error("Invalid upload link from server."));
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", target, true);
+    xhr.timeout = 180000;
+    // Set only Content-Type: browsers block JS from setting Content-Length and calculate it from the File.
+    xhr.setRequestHeader("Content-Type", (upload.headers && upload.headers["Content-Type"]) || "video/mp4");
+    xhr.upload.onprogress = ev => { if (ev.lengthComputable && onProgress) onProgress(ev.loaded, ev.total); };
+    xhr.onload = () => xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error("Upload failed (HTTP " + xhr.status + "). Check Cloudflare R2 CORS rules and try again."));
+    xhr.onerror = () => reject(new Error("Couldn't upload the video to storage. Check your connection and Cloudflare R2 CORS rules, then try again."));
+    xhr.ontimeout = () => reject(new Error("Upload timed out. Try a smaller MP4 video or a faster connection."));
+    xhr.send(file);
+  });
+}
 async function viewReels() {
-  const items = (await api("GET", rp("/reels"))).items || [];
-  return `<div class="stack"><h2>Reels Promotion</h2><p class="muted">Short videos of your dishes in the NeighborDoor app. A customer who watches one can order that dish with one tap.</p>
-    <div class="card">${items.length ? `<div class="tablewrap"><table><thead><tr><th>Dish</th><th>Caption</th><th>Live since</th></tr></thead><tbody>${items.map(v => `<tr><td><b>${esc(v.dish)}</b></td><td>${esc(v.caption)}</td><td>${esc(pTime(v.publishedAt))}</td></tr>`).join("")}</tbody></table></div>`
-      : `<div class="empty">No videos of your dishes are live yet.</div>`}</div>
-    <p class="small muted">Videos are posted from the NeighborDoor app and checked by our team before customers see them. Posting from this page is coming soon.</p></div>`;
+  const [reelsOut, menuOut] = await Promise.all([api("GET", rp("/reels")), api("GET", rp("/menu")).catch(() => ({ categories: [] }))]);
+  const items = reelsOut.items || [];
+  const dishes = (menuOut.categories || []).flatMap(c => (c.items || []).map(i => ({ id: i.id, name: i.name })));
+  const waiting = items.filter(v => v.source === "restaurant" && (v.status === "uploading" || v.status === "review")).length;
+  st.reelProbe = null;
+  const uploadBox = reelsOut.enabled
+    ? `<div class="card stack"><h3>Upload a 30-second promo reel</h3>
+        <p class="small muted">Show a dish or your kitchen. MP4 only · 3 to 30 seconds · up to 40 MB. Our team reviews every reel before customers see it.</p>
+        ${waiting >= 3 ? `<div class="note">You already have 3 reels uploading or in review. Wait for review or delete one before uploading another.</div>` : ""}
+        <form id="reelForm" class="stack" novalidate>
+          <label>Video file (MP4)<input id="reelFile" type="file" accept="video/mp4"></label>
+          <div class="small muted" id="reelMeta" hidden></div>
+          <label>Tag a dish (optional)<select id="reelDish"><option value="">Whole kitchen (promo)</option>${dishes.map(d => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join("")}</select></label>
+          <label>Caption (optional)<textarea id="reelCaption" maxlength="300" placeholder="Fresh wood-fired pizza right out of the oven"></textarea></label>
+          <div id="reelProg" class="stack" style="gap:6px" hidden><div class="small muted" id="reelProgTxt">Preparing upload…</div><div class="prog"><i id="reelProgBar"></i></div></div>
+          <p class="err" id="reelErr" role="alert" hidden></p>
+          <div class="row"><button class="btn" id="reelGo" ${waiting >= 3 ? "disabled" : ""}>Upload reel</button></div>
+        </form></div>`
+    : `<div class="card stack" role="status"><h3>Video storage is not connected yet</h3>
+        <p class="muted">Reels start working after the NeighborDoor owner connects Cloudflare R2 storage on the server.</p></div>`;
+  const listBox = `<div class="card stack"><h3>Your reels</h3>${items.length
+    ? `<div class="tablewrap"><table><thead><tr><th>Type</th><th>Dish</th><th>Caption</th><th>Status</th><th>Date</th><th></th></tr></thead><tbody>${items.map(v => {
+        const src = pReelSource(v.source), rst = pReelStatus(v.status);
+        return `<tr><td>${pill(src[0], src[1])}</td><td>${v.dish ? `<b>${esc(v.dish)}</b>` : `<span class="muted">Whole kitchen</span>`}</td>
+          <td>${esc(v.caption || "—")}</td><td>${pill(rst[0], rst[1])}${v.reason ? `<div class="small muted">${esc(v.reason)}</div>` : ""}</td>
+          <td class="small muted">${esc(pTime(v.publishedAt || v.createdAt))}</td>
+          <td class="right">${v.source === "restaurant" ? `<button class="btn sm danger" data-act="delreel" data-id="${esc(v.id)}">Delete</button>` : ""}</td></tr>`;
+      }).join("")}</tbody></table></div>`
+    : `<div class="empty">${reelsOut.enabled ? "No reels yet. Upload your first 30-second dish or kitchen promo above." : "No videos of your dishes are live yet."}</div>`}</div>`;
+  return `<div class="stack"><h2>Reels Promotion</h2><p class="muted">Short videos (up to 30 seconds) of your dishes or kitchen in the NeighborDoor app. Customers can order straight from a reel.</p>${uploadBox}${listBox}</div>`;
 }
 async function viewHelp() {
   const out = await api("GET", "/support");
@@ -587,19 +709,78 @@ document.addEventListener("click", ev => {
     await api("PUT", rp("/items/" + encodeURIComponent(b.dataset.id) + "/available"), { available: want }); show("menu", true);
   });
   else if (a === "unlogo") act(async () => { await api("PUT", rp("/logo"), { photoId: "" }); show("profile", true); }, "Logo removed.");
+  else if (a === "delreel") { if (confirm("Delete this reel? Customers will stop seeing it.")) act(async () => { await api("DELETE", rp("/reels/" + encodeURIComponent(b.dataset.id))); show("reels", true); }, "Reel deleted."); }
   else if (a === "callme") act(async () => { const out = await api("POST", "/support/call"); $("#helpCard").outerHTML = helpCard(out); }, "We will call you.");
 });
 document.addEventListener("change", ev => {
   if (ev.target.id === "pick") { st.rest = st.list.find(x => x.id === ev.target.value) || st.rest; st.seen = null; st.news = []; st.active = []; alarm(false); renderTop(); renderLive(); show(st.tab); poll(); }
   if (ev.target.id === "logoFile" && ev.target.files[0]) act(async () => { const photoId = await uploadPhoto(ev.target.files[0]); await api("PUT", rp("/logo"), { photoId }); show("profile", true); }, "Logo saved.");
+  if (ev.target.id === "reelFile") {
+    const f = ev.target.files[0], meta = $("#reelMeta"), err = $("#reelErr");
+    st.reelProbe = null; if (err) err.hidden = true;
+    if (!f) { if (meta) meta.hidden = true; return; }
+    const bad = pReelFileError(f);
+    if (bad) { if (meta) meta.hidden = true; if (err) { err.textContent = bad; err.hidden = false; } return; }
+    if (meta) { meta.textContent = "Checking video length…"; meta.hidden = false; }
+    probeMp4(f).then(info => {
+      if ($("#reelFile") !== ev.target || ev.target.files[0] !== f) return;
+      if (!info.isMp4) { if (meta) meta.hidden = true; if (err) { err.textContent = "That file is not a valid MP4 video."; err.hidden = false; } return; }
+      if (!info.durationMs) { if (meta) meta.hidden = true; if (err) { err.textContent = "Couldn't read the length of that MP4 video. Re-export it as a standard MP4 (3 to 30 seconds)."; err.hidden = false; } return; }
+      const durBad = pReelFileError(f, info.durationMs);
+      if (durBad) { if (meta) meta.hidden = true; if (err) { err.textContent = durBad; err.hidden = false; } return; }
+      st.reelProbe = { file: f, durationMs: info.durationMs };
+      if (meta) { meta.textContent = "Ready: " + pReelBytes(f.size) + " · " + pReelSeconds(info.durationMs) + " MP4"; meta.hidden = false; }
+    }).catch(() => { if (meta) meta.hidden = true; if (err) { err.textContent = "Couldn't inspect that video file. Try another MP4."; err.hidden = false; } });
+  }
 });
-document.addEventListener("submit", ev => {
+document.addEventListener("submit", async ev => {
   const f = ev.target;
   if (f.dataset.range) {
     ev.preventDefault();
     const from = f.elements.from.value, to = f.elements.to.value, bad = pRangeError(from, to);
     if (bad) return toast(bad);
     st.range[f.dataset.range] = { from, to }; show(f.dataset.range);
+  } else if (f.id === "reelForm") {
+    ev.preventDefault();
+    if (st.reelBusy) return;
+    const err = $("#reelErr"), fail = m => { err.textContent = m; err.hidden = false; };
+    err.hidden = true;
+    const file = $("#reelFile").files[0];
+    const baseBad = pReelFileError(file);
+    if (baseBad) return fail(baseBad);
+    const go = $("#reelGo"), prog = $("#reelProg"), progTxt = $("#reelProgTxt"), progBar = $("#reelProgBar");
+    const restId = st.rest.id, base = rp("/reels");
+    st.reelBusy = true; go.disabled = true; $("#reelFile").disabled = true; $("#reelDish").disabled = true; $("#reelCaption").disabled = true;
+    let createdId = "";
+    try {
+      const info = st.reelProbe && st.reelProbe.file === file ? { isMp4: true, durationMs: st.reelProbe.durationMs } : await probeMp4(file);
+      if (!info.isMp4) return fail("That file is not a valid MP4 video.");
+      if (!info.durationMs) return fail("Couldn't read the length of that MP4 video. Re-export it as a standard MP4 (3 to 30 seconds).");
+      const durBad = pReelFileError(file, info.durationMs);
+      if (durBad) return fail(durBad);
+      const caption = $("#reelCaption").value.trim(), itemId = $("#reelDish").value;
+      prog.hidden = false; progTxt.textContent = "Requesting upload link…"; progBar.style.width = "5%";
+      const created = await api("POST", base, { bytes: file.size, durationMs: info.durationMs, contentType: "video/mp4", caption, itemId });
+      createdId = created.reel && created.reel.id || "";
+      progTxt.textContent = "Uploading video… 0%";
+      await putReelToStorage(created.upload, file, (loaded, total) => {
+        const pct = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0;
+        if ($("#reelProgBar") === progBar) { progBar.style.width = pct + "%"; progTxt.textContent = "Uploading video… " + pct + "%"; }
+      });
+      if ($("#reelProgBar") === progBar) { progBar.style.width = "100%"; progTxt.textContent = "Verifying video…"; }
+      await api("POST", base + "/" + encodeURIComponent(createdId) + "/uploaded", {});
+      createdId = "";
+      toast("Reel uploaded! Our team will review it shortly.");
+      if (st.tab === "reels" && st.rest && st.rest.id === restId) show("reels", true);
+    } catch (x) {
+      if (createdId) api("DELETE", base + "/" + encodeURIComponent(createdId)).catch(() => {});
+      if ($("#reelProg") === prog) prog.hidden = true;
+      if ($("#reelErr") === err) fail(x && x.message || "Couldn't upload the reel. Please try again.");
+      else toast(x && x.message || "Couldn't upload the reel. Please try again.");
+    } finally {
+      st.reelBusy = false;
+      if ($("#reelGo") === go) { go.disabled = false; $("#reelFile").disabled = false; $("#reelDish").disabled = false; $("#reelCaption").disabled = false; }
+    }
   } else if (f.id === "pinForm") {
     ev.preventDefault();
     const e = $("#pinErr"), fail = m => { e.textContent = m; e.hidden = false; }, cur = $("#p0").value.trim(), pin = $("#p1").value.trim();
