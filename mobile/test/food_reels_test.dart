@@ -178,7 +178,7 @@ void main() {
     expect(find.text('Kitchen promo'), findsOneWidget);
     expect(find.text('11 s'), findsOneWidget);
     expect(find.text('Cheese Corn Pizza'), findsOneWidget);
-    expect(find.text('Order this dish'), findsOneWidget);
+    expect(find.text('Order'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
