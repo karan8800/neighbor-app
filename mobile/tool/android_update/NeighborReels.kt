@@ -1,77 +1,96 @@
 package com.aitainment.neighbor
 
-import android.app.Activity
 import android.content.Context
-import android.content.Intent
-import android.media.AudioAttributes
-import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheWriter
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
-/** Native Android share sheet without an extra Flutter plugin dependency. */
-class NeighborShare(private val activity: Activity, messenger: BinaryMessenger) {
-    private val channel = MethodChannel(messenger, "neighbor/share")
-
-    init {
-        channel.setMethodCallHandler { call, result ->
-            if (call.method == "shareText") {
-                val text = call.argument<String>("text")?.trim().orEmpty()
-                val subject = call.argument<String>("subject")?.trim().orEmpty()
-                if (text.isEmpty()) {
-                    result.error("invalid_text", "Nothing to share.", null)
-                    return@setMethodCallHandler
-                }
-                try {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, text)
-                        if (subject.isNotEmpty()) putExtra(Intent.EXTRA_SUBJECT, subject)
-                    }
-                    activity.startActivity(Intent.createChooser(send, "Share via"))
-                    result.success(true)
-                } catch (_: Exception) {
-                    result.error("share_unavailable", "Could not open share sheet.", null)
-                }
-            } else {
-                result.notImplemented()
-            }
-        }
-    }
-
-    fun close() {
-        channel.setMethodCallHandler(null)
-    }
-}
-
 /**
- * Plays HTTPS MP4 reels straight onto Flutter GPU Textures (TextureRegistry), the same path
- * Flutter's video_player uses. Avoids nesting TextureView inside AndroidView/TLHC which can
- * stall on black frames on Android 9+ devices.
+ * Plays HTTPS MP4 reels onto Flutter GPU Textures using AndroidX Media3 (ExoPlayer) with:
+ * - A 50 MiB LRU temp disk cache in cacheDir/reels (keyed by reel id, surviving presigned URL refreshes).
+ * - Fast playback start (500 ms buffer) and background first-1.5 MB byte prefetch for upcoming reels.
+ * - Safe session cache wipe via clearCache (without corrupting SimpleCache's SQLite index).
  */
+@OptIn(UnstableApi::class)
 class NeighborReelPlayerManager(
-    private val context: Context,
+    context: Context,
     private val textures: TextureRegistry,
     messenger: BinaryMessenger
 ) {
+    private val appContext = context.applicationContext
     private val channel = MethodChannel(messenger, "neighbor/reel_video")
     private val main = Handler(Looper.getMainLooper())
-    private val releasePool = Executors.newSingleThreadExecutor()
+    private val ioPool = Executors.newFixedThreadPool(2)
     private val players = mutableMapOf<Long, Entry>()
+    private val prefetching = ConcurrentHashMap.newKeySet<String>()
+    private val cache: SimpleCache = sharedCache(appContext)
+    private val httpFactory = DefaultHttpDataSource.Factory()
+        .setConnectTimeoutMs(8_000)
+        .setReadTimeoutMs(12_000)
+        .setAllowCrossProtocolRedirects(false)
+    private val cacheFactory = CacheDataSource.Factory()
+        .setCache(cache)
+        .setUpstreamDataSourceFactory(httpFactory)
+        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    private val mediaSourceFactory = ProgressiveMediaSource.Factory(cacheFactory)
     @Volatile private var closed = false
+
+    companion object {
+        private const val MAX_CACHE_BYTES = 50L * 1024L * 1024L
+        private const val DEFAULT_PREFETCH_BYTES = 1_500_000L
+        private const val MAX_PREFETCH_BYTES = 2_000_000L
+        @Volatile private var singletonCache: SimpleCache? = null
+
+        private fun sharedCache(appContext: Context): SimpleCache {
+            val existing = singletonCache
+            if (existing != null) return existing
+            return synchronized(this) {
+                singletonCache ?: run {
+                    val dir = File(appContext.cacheDir, "reels")
+                    val created = SimpleCache(
+                        dir,
+                        LeastRecentlyUsedCacheEvictor(MAX_CACHE_BYTES),
+                        StandaloneDatabaseProvider(appContext)
+                    )
+                    singletonCache = created
+                    created
+                }
+            }
+        }
+    }
 
     private class Entry(
         val id: Long,
         val textureEntry: TextureRegistry.SurfaceTextureEntry,
         val surface: Surface,
-        val player: MediaPlayer,
-        var prepared: Boolean = false,
+        val player: ExoPlayer,
+        var listener: Player.Listener? = null,
         var playing: Boolean = false,
         var muted: Boolean = false,
         var disposed: Boolean = false
@@ -112,7 +131,7 @@ class NeighborReelPlayerManager(
                 val e = if (id != null) players[id] else null
                 if (e != null && !e.disposed) {
                     e.playing = call.argument<Boolean>("playing") ?: false
-                    syncPlayback(e)
+                    e.player.playWhenReady = e.playing
                 }
                 result.success(true)
             }
@@ -121,8 +140,16 @@ class NeighborReelPlayerManager(
                 val e = if (id != null) players[id] else null
                 if (e != null && !e.disposed) {
                     e.muted = call.argument<Boolean>("muted") ?: false
-                    applyVolume(e)
+                    e.player.volume = if (e.muted) 0f else 1f
                 }
+                result.success(true)
+            }
+            "prefetch" -> {
+                prefetch(call)
+                result.success(true)
+            }
+            "clearCache" -> {
+                clearCache()
                 result.success(true)
             }
             "dispose" -> {
@@ -134,8 +161,56 @@ class NeighborReelPlayerManager(
         }
     }
 
+    private fun prefetch(call: MethodCall) {
+        val url = call.argument<String>("url")?.trim().orEmpty()
+        val cacheKey = call.argument<String>("cacheKey")?.trim().orEmpty()
+        if (!isAllowedUrl(url) || cacheKey.isEmpty() || closed) return
+        val rawBytes = when (val v = call.argument<Any>("bytes")) {
+            is Int -> v.toLong()
+            is Long -> v
+            else -> DEFAULT_PREFETCH_BYTES
+        }
+        val bytes = rawBytes.coerceIn(256_000L, MAX_PREFETCH_BYTES)
+        if (!prefetching.add(cacheKey)) return
+        ioPool.execute {
+            try {
+                if (closed) return@execute
+                val already = cache.getCachedBytes(cacheKey, 0L, bytes)
+                if (already >= bytes) return@execute
+                val ds = cacheFactory.createDataSource()
+                val spec = DataSpec.Builder()
+                    .setUri(Uri.parse(url))
+                    .setKey(cacheKey)
+                    .setPosition(0L)
+                    .setLength(bytes)
+                    .build()
+                CacheWriter(ds, spec, null, null).cache()
+            } catch (_: Exception) {
+                // Best-effort prefetch; playback still streams normally on demand.
+            } finally {
+                prefetching.remove(cacheKey)
+            }
+        }
+    }
+
+    private fun clearCache() {
+        ioPool.execute {
+            try {
+                val keys = cache.keys.toList()
+                for (k in keys) {
+                    try {
+                        cache.removeResource(k)
+                    } catch (_: Exception) {
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     private fun create(call: MethodCall, result: MethodChannel.Result) {
         val url = call.argument<String>("url")?.trim().orEmpty()
+        val cacheKey = call.argument<String>("cacheKey")?.trim().orEmpty().ifEmpty { url }
         if (!isAllowedUrl(url)) {
             result.error("invalid_url", "Invalid video link.", null)
             return
@@ -145,75 +220,102 @@ class NeighborReelPlayerManager(
         val tex = textures.createSurfaceTexture()
         val id = tex.id()
         val surface = Surface(tex.surfaceTexture())
-        val mp = MediaPlayer()
-        val e = Entry(id = id, textureEntry = tex, surface = surface, player = mp, playing = playing, muted = muted)
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                1_500, // minBufferMs
+                15_000, // maxBufferMs
+                500, // bufferForPlaybackMs — start fast!
+                1_000 // bufferForPlaybackAfterRebufferMs
+            )
+            .build()
+        val exo = ExoPlayer.Builder(appContext)
+            .setLoadControl(loadControl)
+            .build()
+        val e = Entry(id = id, textureEntry = tex, surface = surface, player = exo, playing = playing, muted = muted)
         players[id] = e
         result.success(mapOf("id" to id))
 
         emit("buffering", mapOf("id" to id, "buffering" to true))
         try {
-            mp.setAudioAttributes(
+            exo.setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .build()
-            )
-            mp.isLooping = true
-            mp.setSurface(surface)
-            mp.setOnPreparedListener { ready ->
-                if (closed || e.disposed) return@setOnPreparedListener
-                e.prepared = true
-                val w = ready.videoWidth.coerceAtLeast(1)
-                val h = ready.videoHeight.coerceAtLeast(1)
-                try {
-                    tex.surfaceTexture().setDefaultBufferSize(w, h)
-                } catch (_: Exception) {
-                }
-                applyVolume(e)
-                emit(
-                    "ready",
-                    mapOf(
-                        "id" to id,
-                        "width" to w,
-                        "height" to h,
-                        "durationMs" to ready.duration
-                    )
-                )
-                emit("buffering", mapOf("id" to id, "buffering" to false))
-                if (e.playing) {
-                    syncPlayback(e)
-                } else {
-                    try { ready.seekTo(1) } catch (_: Exception) {}
-                }
-            }
-            mp.setOnVideoSizeChangedListener { _, w, h ->
-                if (closed || e.disposed || w <= 0 || h <= 0) return@setOnVideoSizeChangedListener
-                try {
-                    tex.surfaceTexture().setDefaultBufferSize(w, h)
-                } catch (_: Exception) {
-                }
-                emit("size", mapOf("id" to id, "width" to w, "height" to h))
-            }
-            mp.setOnInfoListener { _, what, _ ->
-                if (closed || e.disposed) return@setOnInfoListener false
-                when (what) {
-                    MediaPlayer.MEDIA_INFO_BUFFERING_START ->
-                        emit("buffering", mapOf("id" to id, "buffering" to true))
-                    MediaPlayer.MEDIA_INFO_BUFFERING_END, MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START ->
-                        emit("buffering", mapOf("id" to id, "buffering" to false))
-                }
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .setUsage(C.USAGE_MEDIA)
+                    .build(),
                 false
-            }
-            mp.setOnErrorListener { _, what, extra ->
-                if (!closed && !e.disposed) {
-                    e.prepared = false
-                    emit("buffering", mapOf("id" to id, "buffering" to false))
-                    emit("error", mapOf("id" to id, "message" to "Could not play this video ($what/$extra)."))
+            )
+            exo.repeatMode = Player.REPEAT_MODE_ONE
+            exo.volume = if (muted) 0f else 1f
+            exo.setVideoSurface(surface)
+
+            val listener = object : Player.Listener {
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    if (closed || e.disposed || videoSize.width <= 0 || videoSize.height <= 0) return
+                    try {
+                        tex.surfaceTexture().setDefaultBufferSize(videoSize.width, videoSize.height)
+                    } catch (_: Exception) {
+                    }
+                    emit("size", mapOf("id" to id, "width" to videoSize.width, "height" to videoSize.height))
                 }
-                true
+
+                override fun onRenderedFirstFrame() {
+                    if (closed || e.disposed) return
+                    val vs = exo.videoSize
+                    val w = if (vs.width > 0) vs.width else 9
+                    val h = if (vs.height > 0) vs.height else 16
+                    emit(
+                        "ready",
+                        mapOf(
+                            "id" to id,
+                            "width" to w,
+                            "height" to h,
+                            "durationMs" to exo.duration.coerceAtLeast(0L),
+                            "firstFrame" to true
+                        )
+                    )
+                    emit("buffering", mapOf("id" to id, "buffering" to false))
+                }
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (closed || e.disposed) return
+                    when (playbackState) {
+                        Player.STATE_BUFFERING -> emit("buffering", mapOf("id" to id, "buffering" to true))
+                        Player.STATE_READY -> {
+                            val vs = exo.videoSize
+                            val w = if (vs.width > 0) vs.width else 9
+                            val h = if (vs.height > 0) vs.height else 16
+                            emit(
+                                "ready",
+                                mapOf(
+                                    "id" to id,
+                                    "width" to w,
+                                    "height" to h,
+                                    "durationMs" to exo.duration.coerceAtLeast(0L),
+                                    "firstFrame" to false
+                                )
+                            )
+                            emit("buffering", mapOf("id" to id, "buffering" to false))
+                        }
+                        else -> Unit
+                    }
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    if (closed || e.disposed) return
+                    emit("buffering", mapOf("id" to id, "buffering" to false))
+                    emit("error", mapOf("id" to id, "message" to "Could not play this video (${error.errorCodeName})."))
+                }
             }
-            mp.setDataSource(context, Uri.parse(url))
-            mp.prepareAsync()
+            e.listener = listener
+            exo.addListener(listener)
+
+            val item = MediaItem.Builder()
+                .setUri(Uri.parse(url))
+                .setCustomCacheKey(cacheKey)
+                .build()
+            exo.setMediaSource(mediaSourceFactory.createMediaSource(item))
+            exo.playWhenReady = playing
+            exo.prepare()
         } catch (ex: Exception) {
             disposeOne(id)
             emit("buffering", mapOf("id" to id, "buffering" to false))
@@ -221,41 +323,19 @@ class NeighborReelPlayerManager(
         }
     }
 
-    private fun applyVolume(e: Entry) {
-        val vol = if (e.muted) 0f else 1f
-        try {
-            e.player.setVolume(vol, vol)
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun syncPlayback(e: Entry) {
-        if (!e.prepared || e.disposed || closed) return
-        try {
-            if (e.playing && !e.player.isPlaying) {
-                e.player.start()
-            } else if (!e.playing && e.player.isPlaying) {
-                e.player.pause()
-            }
-        } catch (_: Exception) {
-        }
-    }
-
     private fun disposeOne(id: Long) {
         val e = players.remove(id) ?: return
         if (e.disposed) return
         e.disposed = true
-        e.prepared = false
-        // Release MediaPlayer off the UI thread so fast swiping never triggers jank or ANRs.
-        releasePool.execute {
-            try { e.player.stop() } catch (_: Exception) {}
-            try { e.player.reset() } catch (_: Exception) {}
-            try { e.player.release() } catch (_: Exception) {}
-            try { e.surface.release() } catch (_: Exception) {}
-            main.post {
-                try { e.textureEntry.release() } catch (_: Exception) {}
-            }
+        e.listener?.let {
+            try { e.player.removeListener(it) } catch (_: Exception) {}
         }
+        e.listener = null
+        // ExoPlayer requires release on its main looper thread; internally teardown is non-blocking.
+        try { e.player.clearVideoSurface() } catch (_: Exception) {}
+        try { e.player.release() } catch (_: Exception) {}
+        try { e.surface.release() } catch (_: Exception) {}
+        try { e.textureEntry.release() } catch (_: Exception) {}
     }
 
     fun close() {
@@ -263,6 +343,6 @@ class NeighborReelPlayerManager(
         channel.setMethodCallHandler(null)
         val ids = players.keys.toList()
         for (id in ids) disposeOne(id)
-        releasePool.shutdown()
+        ioPool.shutdown()
     }
 }

@@ -7,6 +7,7 @@ import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'cart.dart';
 import 'models.dart';
+import 'reels/reels_screen.dart';
 import 'session.dart';
 import 'screens/about_screen.dart';
 import 'screens/cart_screen.dart';
@@ -62,6 +63,7 @@ class _FoodShellState extends State<FoodShell> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_notices?.cancel());
+    unawaited(clearReelCache());
     _session.stop();
     super.dispose();
   }

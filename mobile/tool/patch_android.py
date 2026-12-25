@@ -81,6 +81,15 @@ need(start >= 0 and end > start, "replace signing configuration")
 g = g[:start] + signing + g[end:]
 if 'implementation("androidx.core:core:' not in g:
     g += '\n// Private APK sharing with the Android installer, plus native validation tests.\ndependencies {\n    implementation("androidx.core:core:1.16.0")\n    testImplementation("junit:junit:4.13.2")\n}\n'
+if not is_rider and 'implementation("androidx.media3:media3-exoplayer:' not in g:
+    g += (
+        '\n// Customer app Reels streaming via Media3 ExoPlayer with temp LRU disk cache.\n'
+        'dependencies {\n'
+        '    implementation("androidx.media3:media3-exoplayer:1.8.0")\n'
+        '    implementation("androidx.media3:media3-datasource:1.8.0")\n'
+        '    implementation("androidx.media3:media3-database:1.8.0")\n'
+        '}\n'
+    )
 write(gradle, g)
 
 # ---- AndroidManifest.xml: name, icon, permissions, no cloud backup of the login, links the app opens
@@ -206,8 +215,13 @@ write(xml_dir / 'neighbor_update_paths.xml', '<?xml version="1.0" encoding="utf-
 native_dir = Path(main_kt).parent
 test_dir = Path(app) / 'src/test/kotlin/com/aitainment/neighbor'
 test_dir.mkdir(parents=True, exist_ok=True)
-for name in ('NeighborUpdater.kt', 'UpdatePolicy.kt', 'NeighborReels.kt'):
+native_files = ['NeighborUpdater.kt', 'UpdatePolicy.kt', 'NeighborShare.kt']
+if not is_rider:
+    native_files.append('NeighborReels.kt')
+for name in native_files:
     shutil.copyfile(Path(root) / 'tool/android_update' / name, native_dir / name)
+if is_rider and (native_dir / 'NeighborReels.kt').is_file():
+    (native_dir / 'NeighborReels.kt').unlink()
 shutil.copyfile(Path(root) / 'tool/android_update/UpdatePolicyTest.kt', test_dir / 'UpdatePolicyTest.kt')
 k = read(main_kt)
 if 'NeighborUpdater(this,' not in k:
@@ -231,25 +245,23 @@ if 'NeighborUpdater(this,' not in k:
     write(main_kt, k)
 k = read(main_kt)
 if 'NeighborShare(this,' not in k:
+    extra_field = '' if is_rider else '\n    private var neighborReelPlayers: NeighborReelPlayerManager? = null'
+    extra_init = '' if is_rider else '\n        neighborReelPlayers?.close()\n        neighborReelPlayers = NeighborReelPlayerManager(applicationContext, flutterEngine.renderer, flutterEngine.dartExecutor.binaryMessenger)'
+    extra_clean = '' if is_rider else '\n        neighborReelPlayers?.close()\n        neighborReelPlayers = null'
     k, n = re.subn(r'private var neighborUpdater: NeighborUpdater\? = null',
                    'private var neighborUpdater: NeighborUpdater? = null\n'
-                   '    private var neighborShare: NeighborShare? = null\n'
-                   '    private var neighborReelPlayers: NeighborReelPlayerManager? = null', k, count=1)
+                   '    private var neighborShare: NeighborShare? = null' + extra_field, k, count=1)
     need(n == 1, 'declare share and reel bridges')
     k, n = re.subn(r'neighborUpdater = NeighborUpdater\(this, flutterEngine\.dartExecutor\.binaryMessenger\)',
                    'neighborUpdater = NeighborUpdater(this, flutterEngine.dartExecutor.binaryMessenger)\n'
                    '        neighborShare?.close()\n'
-                   '        neighborShare = NeighborShare(this, flutterEngine.dartExecutor.binaryMessenger)\n'
-                   '        neighborReelPlayers?.close()\n'
-                   '        neighborReelPlayers = NeighborReelPlayerManager(applicationContext, flutterEngine.renderer, flutterEngine.dartExecutor.binaryMessenger)',
+                   '        neighborShare = NeighborShare(this, flutterEngine.dartExecutor.binaryMessenger)' + extra_init,
                    k, count=1)
     need(n == 1, 'register reels and share bridge')
     k, n = re.subn(r'neighborUpdater = null',
                    'neighborUpdater = null\n'
                    '        neighborShare?.close()\n'
-                   '        neighborShare = null\n'
-                   '        neighborReelPlayers?.close()\n'
-                   '        neighborReelPlayers = null', k, count=1)
+                   '        neighborShare = null' + extra_clean, k, count=1)
     need(n == 1, 'cleanup share and reel bridges')
     write(main_kt, k)
 
