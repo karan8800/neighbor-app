@@ -252,70 +252,212 @@ class _ReelPage extends StatefulWidget {
   State<_ReelPage> createState() => _ReelPageState();
 }
 
+class _ReelVideoHub {
+  _ReelVideoHub._();
+
+  static const MethodChannel channel = MethodChannel('neighbor/reel_video');
+  static final Map<int, void Function(MethodCall call)> _listeners = {};
+  static bool _installed = false;
+
+  static void ensureInstalled() {
+    if (_installed) return;
+    _installed = true;
+    channel.setMethodCallHandler((call) async {
+      final args = call.arguments;
+      final id = args is Map ? args['id'] : null;
+      if (id is int) {
+        _listeners[id]?.call(call);
+      }
+    });
+  }
+
+  static void attach(int id, void Function(MethodCall call) fn) {
+    ensureInstalled();
+    _listeners[id] = fn;
+  }
+
+  static void detach(int id) {
+    _listeners.remove(id);
+  }
+}
+
 class _ReelPageState extends State<_ReelPage> {
-  MethodChannel? _channel;
+  static const _loadTimeout = Duration(seconds: 15);
+
+  int? _textureId;
+  double _videoW = 9;
+  double _videoH = 16;
+  bool _ready = false;
   bool _buffering = true;
   bool _pausedByTap = false;
   String? _error;
+  Timer? _watchdog;
+  int _epoch = 0;
 
   bool get _shouldPlay => widget.playing && !_pausedByTap;
+  bool get _useNative => widget.enableNativeVideo && defaultTargetPlatform == TargetPlatform.android && !kIsWeb && widget.reel.videoUrl.isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_useNative) unawaited(_initPlayer(fromInit: true));
+  }
 
   @override
   void didUpdateWidget(covariant _ReelPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.playing != widget.playing && !widget.playing) _pausedByTap = false;
+    if (oldWidget.reel.videoUrl != widget.reel.videoUrl || oldWidget.enableNativeVideo != widget.enableNativeVideo) {
+      unawaited(_disposePlayer());
+      if (_useNative) unawaited(_initPlayer());
+      return;
+    }
     if (oldWidget.playing != widget.playing || oldWidget.muted != widget.muted) _syncNative();
   }
 
   @override
   void dispose() {
-    _channel?.setMethodCallHandler(null);
+    _epoch++;
+    _watchdog?.cancel();
+    final id = _textureId;
+    _textureId = null;
+    if (id != null) {
+      _ReelVideoHub.detach(id);
+      unawaited(_ReelVideoHub.channel.invokeMethod<bool>('dispose', {'id': id}).catchError((_) => false));
+    }
     super.dispose();
   }
 
-  void _onPlatformViewCreated(int viewId) {
-    final ch = MethodChannel('neighbor/reel_video_$viewId');
-    ch.setMethodCallHandler((call) async {
-      if (!mounted) return;
-      switch (call.method) {
-        case 'ready':
-          setState(() {
-            _buffering = false;
-            _error = null;
-          });
-        case 'buffering':
-          final args = call.arguments;
-          final b = args is Map && args['buffering'] == true;
-          setState(() => _buffering = b);
-        case 'error':
-          final args = call.arguments;
-          final msg = args is Map && args['message'] is String ? args['message'] as String : 'Could not play this video.';
-          setState(() {
-            _buffering = false;
-            _error = msg;
-          });
-      }
+  void _startWatchdog(int epoch) {
+    _watchdog?.cancel();
+    _watchdog = Timer(_loadTimeout, () {
+      if (!mounted || epoch != _epoch || _ready || _error != null) return;
+      setState(() {
+        _buffering = false;
+        _error = 'Video took too long to load. Tap Retry.';
+      });
     });
-    _channel = ch;
-    _syncNative();
+  }
+
+  Future<void> _initPlayer({bool fromInit = false}) async {
+    final epoch = ++_epoch;
+    _ReelVideoHub.ensureInstalled();
+    if (!fromInit) {
+      setState(() {
+        _ready = false;
+        _buffering = true;
+        _error = null;
+      });
+    }
+    _startWatchdog(epoch);
+    try {
+      final res = await _ReelVideoHub.channel.invokeMapMethod<Object?, Object?>('create', {
+        'url': widget.reel.videoUrl,
+        'playing': _shouldPlay,
+        'muted': widget.muted,
+      });
+      final rawId = res?['id'];
+      final id = rawId is int ? rawId : (rawId is num ? rawId.toInt() : null);
+      if (!mounted || epoch != _epoch) {
+        if (id != null) {
+          unawaited(_ReelVideoHub.channel.invokeMethod<bool>('dispose', {'id': id}).catchError((_) => false));
+        }
+        return;
+      }
+      if (id == null) {
+        _watchdog?.cancel();
+        setState(() {
+          _buffering = false;
+          _error = 'Could not start video player.';
+        });
+        return;
+      }
+      _ReelVideoHub.attach(id, (call) => _onPlayerEvent(epoch, call));
+      setState(() => _textureId = id);
+      _syncNative();
+    } on PlatformException catch (e) {
+      if (!mounted || epoch != _epoch) return;
+      _watchdog?.cancel();
+      setState(() {
+        _buffering = false;
+        _error = e.message ?? 'Could not play this video.';
+      });
+    } on MissingPluginException {
+      if (!mounted || epoch != _epoch) return;
+      _watchdog?.cancel();
+      setState(() {
+        _buffering = false;
+        _error = 'Update the app to play reels.';
+      });
+    }
+  }
+
+  void _onPlayerEvent(int epoch, MethodCall call) {
+    if (!mounted || epoch != _epoch) return;
+    final args = call.arguments;
+    final m = args is Map ? args : const <Object?, Object?>{};
+    switch (call.method) {
+      case 'ready':
+        _watchdog?.cancel();
+        final w = m['width'];
+        final h = m['height'];
+        setState(() {
+          if (w is num && w > 0) _videoW = w.toDouble();
+          if (h is num && h > 0) _videoH = h.toDouble();
+          _ready = true;
+          _buffering = false;
+          _error = null;
+        });
+        _syncNative();
+      case 'size':
+        final w = m['width'];
+        final h = m['height'];
+        if (w is num && w > 0 && h is num && h > 0) {
+          setState(() {
+            _videoW = w.toDouble();
+            _videoH = h.toDouble();
+          });
+        }
+      case 'buffering':
+        final b = m['buffering'] == true;
+        if (!b) _watchdog?.cancel();
+        setState(() => _buffering = b);
+      case 'error':
+        _watchdog?.cancel();
+        final msg = m['message'] is String ? m['message'] as String : 'Could not play this video.';
+        setState(() {
+          _ready = false;
+          _buffering = false;
+          _error = msg;
+        });
+    }
+  }
+
+  Future<void> _disposePlayer() async {
+    _watchdog?.cancel();
+    final id = _textureId;
+    _textureId = null;
+    if (id != null) {
+      _ReelVideoHub.detach(id);
+      await _ReelVideoHub.channel.invokeMethod<bool>('dispose', {'id': id}).catchError((_) => false);
+    }
   }
 
   void _syncNative() {
-    final ch = _channel;
-    if (ch == null) return;
-    unawaited(ch.invokeMethod<bool>('setPlaying', {'playing': _shouldPlay}).catchError((_) => false));
-    unawaited(ch.invokeMethod<bool>('setMuted', {'muted': widget.muted}).catchError((_) => false));
+    final id = _textureId;
+    if (id == null) return;
+    unawaited(_ReelVideoHub.channel.invokeMethod<bool>('setPlaying', {'id': id, 'playing': _shouldPlay}).catchError((_) => false));
+    unawaited(_ReelVideoHub.channel.invokeMethod<bool>('setMuted', {'id': id, 'muted': widget.muted}).catchError((_) => false));
   }
 
   void _retry() {
-    setState(() {
-      _error = null;
-      _buffering = true;
-    });
-    unawaited(_channel?.invokeMethod<bool>('retry').catchError((_) => false));
+    unawaited(_disposePlayer().then((_) {
+      if (mounted && _useNative) unawaited(_initPlayer());
+    }));
   }
 
   void _togglePlay() {
+    if (!_ready) return;
     setState(() => _pausedByTap = !_pausedByTap);
     _syncNative();
   }
@@ -324,31 +466,35 @@ class _ReelPageState extends State<_ReelPage> {
   Widget build(BuildContext context) {
     final reel = widget.reel;
     final dish = reel.item;
-    final isAndroid = widget.enableNativeVideo && defaultTargetPlatform == TargetPlatform.android && !kIsWeb;
     final hasVideo = reel.videoUrl.isNotEmpty;
     final badgeBg = reel.verifiedOrder ? context.c.ok : const Color(0xFF0A7387);
     final badgeLabel = reel.verifiedOrder ? 'Verified order' : 'Kitchen promo';
+    final texId = _textureId;
 
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (isAndroid && hasVideo)
-          AndroidView(
-            key: ValueKey('reel_${reel.id}_${reel.videoUrl}'),
-            viewType: 'neighbor/reel_video',
-            creationParams: {
-              'url': reel.videoUrl,
-              'playing': _shouldPlay,
-              'muted': widget.muted,
-            },
-            creationParamsCodec: const StandardMessageCodec(),
-            onPlatformViewCreated: _onPlatformViewCreated,
+        if (_useNative && texId != null)
+          ColoredBox(
+            color: Colors.black,
+            child: ClipRect(
+              child: FittedBox(
+                fit: BoxFit.cover,
+                child: SizedBox(
+                  width: _videoW,
+                  height: _videoH,
+                  child: Texture(textureId: texId),
+                ),
+              ),
+            ),
           )
         else
           Container(
             color: const Color(0xFF141B18),
             alignment: Alignment.center,
-            child: const Icon(Icons.play_circle_outline_rounded, color: Colors.white54, size: 72),
+            child: _useNative
+                ? const SizedBox.shrink()
+                : const Icon(Icons.play_circle_outline_rounded, color: Colors.white54, size: 72),
           ),
         // Tap anywhere on the video canvas to pause/resume.
         Positioned.fill(
@@ -358,12 +504,13 @@ class _ReelPageState extends State<_ReelPage> {
             child: Center(
               child: _error != null
                   ? Container(
+                      margin: const EdgeInsets.symmetric(horizontal: Sp.side),
                       padding: const EdgeInsets.all(Sp.x4),
-                      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.72), borderRadius: BorderRadius.circular(Rd.l)),
+                      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.78), borderRadius: BorderRadius.circular(Rd.l)),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(_error!, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                          Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
                           const SizedBox(height: Sp.x2),
                           FilledButton(onPressed: _retry, child: const Text('Retry')),
                         ],
@@ -375,7 +522,7 @@ class _ReelPageState extends State<_ReelPage> {
                       decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), shape: BoxShape.circle),
                       child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 48),
                     )
-                  : (isAndroid && hasVideo && _buffering)
+                  : (_useNative && _buffering)
                   ? const CircularProgressIndicator(color: Colors.white)
                   : const SizedBox.shrink(),
             ),
@@ -483,16 +630,20 @@ class _ReelPageState extends State<_ReelPage> {
                         ),
                         IconButton(
                           tooltip: 'Share dish',
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                          padding: EdgeInsets.zero,
                           onPressed: () => unawaited(FoodShare.shareDish(context, dish, api: widget.api)),
                           icon: const Icon(Icons.share_outlined, size: 20),
                         ),
+                        const SizedBox(width: 4),
                         FilledButton(
                           onPressed: dish.orderable ? () => unawaited(widget.onOrderDish()) : null,
                           style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: Sp.x3, vertical: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: Sp.x4, vertical: 8),
                             minimumSize: const Size(0, 36),
                           ),
-                          child: Text(dish.orderable ? 'Order this dish' : 'Unavailable'),
+                          child: Text(dish.orderable ? 'Order' : 'Unavailable'),
                         ),
                       ],
                     ),

@@ -232,18 +232,25 @@ if 'NeighborUpdater(this,' not in k:
 k = read(main_kt)
 if 'NeighborShare(this,' not in k:
     k, n = re.subn(r'private var neighborUpdater: NeighborUpdater\? = null',
-                   'private var neighborUpdater: NeighborUpdater? = null\n    private var neighborShare: NeighborShare? = null', k, count=1)
-    need(n == 1, 'declare share bridge')
+                   'private var neighborUpdater: NeighborUpdater? = null\n'
+                   '    private var neighborShare: NeighborShare? = null\n'
+                   '    private var neighborReelPlayers: NeighborReelPlayerManager? = null', k, count=1)
+    need(n == 1, 'declare share and reel bridges')
     k, n = re.subn(r'neighborUpdater = NeighborUpdater\(this, flutterEngine\.dartExecutor\.binaryMessenger\)',
                    'neighborUpdater = NeighborUpdater(this, flutterEngine.dartExecutor.binaryMessenger)\n'
                    '        neighborShare?.close()\n'
                    '        neighborShare = NeighborShare(this, flutterEngine.dartExecutor.binaryMessenger)\n'
-                   '        flutterEngine.platformViewsController.registry.registerViewFactory("neighbor/reel_video", NeighborReelViewFactory(flutterEngine.dartExecutor.binaryMessenger))',
+                   '        neighborReelPlayers?.close()\n'
+                   '        neighborReelPlayers = NeighborReelPlayerManager(applicationContext, flutterEngine.renderer, flutterEngine.dartExecutor.binaryMessenger)',
                    k, count=1)
     need(n == 1, 'register reels and share bridge')
     k, n = re.subn(r'neighborUpdater = null',
-                   'neighborUpdater = null\n        neighborShare?.close()\n        neighborShare = null', k, count=1)
-    need(n == 1, 'cleanup share bridge')
+                   'neighborUpdater = null\n'
+                   '        neighborShare?.close()\n'
+                   '        neighborShare = null\n'
+                   '        neighborReelPlayers?.close()\n'
+                   '        neighborReelPlayers = null', k, count=1)
+    need(n == 1, 'cleanup share and reel bridges')
     write(main_kt, k)
 
 # Firebase settings: customer uses google-services.json; rider uses google-services-rider.json
