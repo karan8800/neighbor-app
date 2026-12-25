@@ -10,6 +10,7 @@
 :root { --mint: #2AFAC0; --ink: #0E1512; --bg: #F1F5F3; --card: #fff; --line: #D9E2DE; --text: #0E1512; --muted: #5C6B65; --good: #0B7A55; --bad: #C0392B; --warn: #9A6500; --info: #0A7387; --soft: #E6FBF4; --pick: #FFE9A8; }
 @media (prefers-color-scheme: dark) { :root { --bg: #0E1512; --card: #18211D; --line: #2C3833; --text: #EEF3F1; --muted: #9DABA5; --good: #2AFAC0; --bad: #FF8A7A; --warn: #FFC861; --info: #4BC0D4; --soft: #17332A; --pick: #5A4A12; } }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body, #root { margin: 0; height: 100%; }
 body { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
 h1, h2, h3, p { margin: 0; }
@@ -80,6 +81,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); } .dlg { padding: 18px; displa
   .brand { margin: 0; padding: 6px 10px; flex: none; } .brand small { font-size: 10px; } .brand b { font-size: 15px; letter-spacing: 0; }
   .nav { display: flex; gap: 6px; } .nav button { white-space: nowrap; width: auto; } .nav .out { margin-top: 0; }
   .top { grid-column: auto; } .top h1 { white-space: normal; } .live { order: 3; } .main { order: 4; } .live { border-left: 0; border-bottom: 1px solid var(--line); overflow: visible; } .main { overflow: visible; }
+  .tablewrap table { min-width: 560px; }
 }
 </style>
 </head>

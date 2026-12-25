@@ -7,6 +7,7 @@ import '../../features/support/support_screen.dart';
 import '../../features/updates/app_update_host.dart';
 import '../../ui/theme.dart';
 import '../session.dart';
+import '../reels/commissions_screen.dart';
 import '../theme.dart';
 import 'about_screen.dart';
 import 'address.dart';
@@ -45,6 +46,7 @@ class FoodProfileScreen extends StatelessWidget {
         ),
       ),
       _Tile(Icons.campaign_outlined, 'Refer & Earn', () => _push(context, const FoodSoonScreen(title: 'Refer & Earn', icon: Icons.campaign_outlined, body: 'Soon you can invite friends to NeighborDoor.'))),
+      _Tile(Icons.payments_outlined, 'Commission Earned', () => openFoodCommissions(context), tint: c.ok),
       _Tile(Icons.info_outline_rounded, 'About Us', () => _push(context, const FoodAboutScreen())),
       _Tile(Icons.play_circle_outline_rounded, 'Reels Profile', () {
         // back to the tabs, on Reels

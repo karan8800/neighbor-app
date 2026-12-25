@@ -1,0 +1,527 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../core/api.dart';
+import '../../ui/theme.dart';
+import '../../ui/widgets.dart';
+import '../api.dart';
+import '../cart.dart';
+import '../models.dart';
+import '../screens/cart_screen.dart';
+import '../screens/restaurant_screen.dart';
+import '../session.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'food_share.dart';
+import 'make_reel_screen.dart';
+
+/// Full-screen vertical swipe feed for live food reels (verified customer orders and kitchen promos).
+class FoodReelsScreen extends StatefulWidget {
+  const FoodReelsScreen({super.key, required this.onExplore, this.api, this.cart, this.enableNativeVideo = true});
+  final VoidCallback onExplore;
+  final FoodApi? api;
+  final FoodCart? cart;
+
+  /// Disabled only in widget tests where Android PlatformViews are unavailable.
+  final bool enableNativeVideo;
+
+  @override
+  State<FoodReelsScreen> createState() => _FoodReelsScreenState();
+}
+
+class _FoodReelsScreenState extends State<FoodReelsScreen> with WidgetsBindingObserver {
+  late final FoodApi _api = widget.api ?? FoodApi.instance;
+  late final FoodCart _cart = widget.cart ?? FoodCart.instance;
+  final _pages = PageController();
+  final List<FoodReel> _items = [];
+  String _next = '';
+  bool _enabled = true;
+  bool _loading = false;
+  bool _first = true;
+  bool _muted = false;
+  bool _appActive = true;
+  int _index = 0;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    foodTab.addListener(_onTabChanged);
+    unawaited(_load(reset: true));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final active = state == AppLifecycleState.resumed;
+    if (active != _appActive && mounted) setState(() => _appActive = active);
+  }
+
+  void _onTabChanged() {
+    if (!mounted) return;
+    if (foodTab.value == FoodTab.reels && _items.isEmpty && !_loading) {
+      unawaited(_load(reset: true));
+    }
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    foodTab.removeListener(_onTabChanged);
+    WidgetsBinding.instance.removeObserver(this);
+    _pages.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({bool reset = false}) async {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final page = await _api.reels(after: reset ? '' : _next);
+      if (!mounted) return;
+      setState(() {
+        _enabled = page.enabled;
+        if (reset) {
+          _items.clear();
+          _index = 0;
+        }
+        _items.addAll(page.items);
+        _next = page.next;
+      });
+      if (reset && _pages.hasClients) _pages.jumpToPage(0);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _first = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _orderDish(FoodReel reel) async {
+    final dish = reel.item;
+    if (dish == null || !dish.orderable) return;
+    if (_cart.needsReplace(dish)) {
+      if (!await confirmReplaceCart(context, _cart, dish)) return;
+      _cart.replaceWith(dish);
+    } else if (!_cart.add(dish)) {
+      if (mounted) showToast(context, 'Your cart is full. Remove a dish to add another.');
+      return;
+    }
+    // Only verified customer reels earn creator commission; kitchen promos carry ₹0 creator share.
+    if (!reel.isKitchenPromo && reel.verifiedOrder) {
+      _cart.setAttribution(reelId: reel.id);
+    } else {
+      _cart.setAttribution();
+    }
+    if (mounted) openCart(context);
+  }
+
+  Widget _topChrome(BuildContext context, {bool onVideo = false}) {
+    final fg = onVideo ? Colors.white : context.c.ink;
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Sp.side, Sp.x2, Sp.x2, Sp.x2),
+        child: Row(
+          children: [
+            Text(
+              'Reels',
+              style: context.tt.headlineMedium?.copyWith(color: fg),
+            ),
+            const Spacer(),
+            if (onVideo)
+              IconButton(
+                tooltip: _muted ? 'Unmute' : 'Mute',
+                onPressed: () => setState(() => _muted = !_muted),
+                icon: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, color: fg),
+              ),
+            IconButton(
+              tooltip: 'My reels',
+              onPressed: () => openMyReels(context, api: _api),
+              icon: Icon(Icons.video_library_outlined, color: fg),
+            ),
+            IconButton(
+              tooltip: 'Refresh reels',
+              onPressed: _loading ? null : () => _load(reset: true),
+              icon: Icon(Icons.refresh_rounded, color: fg),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_first) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _topChrome(context),
+          const Expanded(child: LoadState()),
+        ],
+      );
+    }
+    if (!_enabled || _items.isEmpty) {
+      final hasErr = _error != null;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _topChrome(context),
+          Expanded(
+            child: Center(
+              child: hasErr
+                  ? LoadState(error: _error, onRetry: () => _load(reset: true))
+                  : FoodEmpty(
+                      icon: Icons.play_circle_outline_rounded,
+                      title: _enabled ? 'No food reels yet' : 'Food stories are coming soon',
+                      body: _enabled
+                          ? 'Kitchen promos and verified delivered-order reviews will appear here.'
+                          : 'Real videos from kitchens and neighbors, and you can order the dish right from the video.',
+                      action: 'Explore food',
+                      onAction: widget.onExplore,
+                    ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final onReelsTab = foodTab.value == FoodTab.reels && _appActive;
+    return ColoredBox(
+      color: Colors.black,
+      child: Stack(
+        children: [
+          PageView.builder(
+            controller: _pages,
+            scrollDirection: Axis.vertical,
+            itemCount: _items.length,
+            onPageChanged: (i) {
+              setState(() => _index = i);
+              if (i >= _items.length - 2 && _next.isNotEmpty && !_loading) {
+                unawaited(_load());
+              }
+            },
+            itemBuilder: (context, i) {
+              final reel = _items[i];
+              return _ReelPage(
+                reel: reel,
+                playing: onReelsTab && i == _index,
+                muted: _muted,
+                enableNativeVideo: widget.enableNativeVideo,
+                api: _api,
+                onOrderDish: () => _orderDish(reel),
+              );
+            },
+          ),
+          Positioned(top: 0, left: 0, right: 0, child: _topChrome(context, onVideo: true)),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReelPage extends StatefulWidget {
+  const _ReelPage({
+    required this.reel,
+    required this.playing,
+    required this.muted,
+    required this.enableNativeVideo,
+    required this.api,
+    required this.onOrderDish,
+  });
+
+  final FoodReel reel;
+  final bool playing;
+  final bool muted;
+  final bool enableNativeVideo;
+  final FoodApi api;
+  final Future<void> Function() onOrderDish;
+
+  @override
+  State<_ReelPage> createState() => _ReelPageState();
+}
+
+class _ReelPageState extends State<_ReelPage> {
+  MethodChannel? _channel;
+  bool _buffering = true;
+  bool _pausedByTap = false;
+  String? _error;
+
+  bool get _shouldPlay => widget.playing && !_pausedByTap;
+
+  @override
+  void didUpdateWidget(covariant _ReelPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.playing != widget.playing && !widget.playing) _pausedByTap = false;
+    if (oldWidget.playing != widget.playing || oldWidget.muted != widget.muted) _syncNative();
+  }
+
+  @override
+  void dispose() {
+    _channel?.setMethodCallHandler(null);
+    super.dispose();
+  }
+
+  void _onPlatformViewCreated(int viewId) {
+    final ch = MethodChannel('neighbor/reel_video_$viewId');
+    ch.setMethodCallHandler((call) async {
+      if (!mounted) return;
+      switch (call.method) {
+        case 'ready':
+          setState(() {
+            _buffering = false;
+            _error = null;
+          });
+        case 'buffering':
+          final args = call.arguments;
+          final b = args is Map && args['buffering'] == true;
+          setState(() => _buffering = b);
+        case 'error':
+          final args = call.arguments;
+          final msg = args is Map && args['message'] is String ? args['message'] as String : 'Could not play this video.';
+          setState(() {
+            _buffering = false;
+            _error = msg;
+          });
+      }
+    });
+    _channel = ch;
+    _syncNative();
+  }
+
+  void _syncNative() {
+    final ch = _channel;
+    if (ch == null) return;
+    unawaited(ch.invokeMethod<bool>('setPlaying', {'playing': _shouldPlay}).catchError((_) => false));
+    unawaited(ch.invokeMethod<bool>('setMuted', {'muted': widget.muted}).catchError((_) => false));
+  }
+
+  void _retry() {
+    setState(() {
+      _error = null;
+      _buffering = true;
+    });
+    unawaited(_channel?.invokeMethod<bool>('retry').catchError((_) => false));
+  }
+
+  void _togglePlay() {
+    setState(() => _pausedByTap = !_pausedByTap);
+    _syncNative();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reel = widget.reel;
+    final dish = reel.item;
+    final isAndroid = widget.enableNativeVideo && defaultTargetPlatform == TargetPlatform.android && !kIsWeb;
+    final hasVideo = reel.videoUrl.isNotEmpty;
+    final badgeBg = reel.verifiedOrder ? context.c.ok : const Color(0xFF0A7387);
+    final badgeLabel = reel.verifiedOrder ? 'Verified order' : 'Kitchen promo';
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (isAndroid && hasVideo)
+          AndroidView(
+            key: ValueKey('reel_${reel.id}_${reel.videoUrl}'),
+            viewType: 'neighbor/reel_video',
+            creationParams: {
+              'url': reel.videoUrl,
+              'playing': _shouldPlay,
+              'muted': widget.muted,
+            },
+            creationParamsCodec: const StandardMessageCodec(),
+            onPlatformViewCreated: _onPlatformViewCreated,
+          )
+        else
+          Container(
+            color: const Color(0xFF141B18),
+            alignment: Alignment.center,
+            child: const Icon(Icons.play_circle_outline_rounded, color: Colors.white54, size: 72),
+          ),
+        // Tap anywhere on the video canvas to pause/resume.
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: hasVideo ? _togglePlay : null,
+            child: Center(
+              child: _error != null
+                  ? Container(
+                      padding: const EdgeInsets.all(Sp.x4),
+                      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.72), borderRadius: BorderRadius.circular(Rd.l)),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_error!, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                          const SizedBox(height: Sp.x2),
+                          FilledButton(onPressed: _retry, child: const Text('Retry')),
+                        ],
+                      ),
+                    )
+                  : _pausedByTap
+                  ? Container(
+                      padding: const EdgeInsets.all(Sp.x3),
+                      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), shape: BoxShape.circle),
+                      child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 48),
+                    )
+                  : (isAndroid && hasVideo && _buffering)
+                  ? const CircularProgressIndicator(color: Colors.white)
+                  : const SizedBox.shrink(),
+            ),
+          ),
+        ),
+        // Bottom gradient scrim keeps overlays readable on bright food clips.
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: IgnorePointer(
+            child: Container(
+              height: 260,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.bottomCenter,
+                  end: Alignment.topCenter,
+                  colors: [Colors.black.withValues(alpha: 0.86), Colors.transparent],
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          left: Sp.side,
+          right: Sp.side,
+          bottom: Sp.x4,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(Rd.pill)),
+                    child: Text(badgeLabel, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12)),
+                  ),
+                  const SizedBox(width: Sp.x2),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(Rd.pill)),
+                    child: Text(reel.durationLabel, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Sp.x2),
+              Row(
+                children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: reel.restaurantId.isEmpty ? null : () => openRestaurant(context, reel.restaurantId),
+                      child: Text(
+                        [if (reel.authorNick.isNotEmpty) reel.authorNick, if (reel.restaurantName.isNotEmpty) reel.restaurantName].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (reel.caption.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  reel.caption,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.3),
+                ),
+              ],
+              const SizedBox(height: Sp.x3),
+              if (dish != null)
+                Material(
+                  color: context.c.surface,
+                  borderRadius: BorderRadius.circular(Rd.l),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: Sp.x3, vertical: Sp.x2),
+                    child: Row(
+                      children: [
+                        DishImage(dish.photo, width: 46, height: 46, radius: Rd.s),
+                        const SizedBox(width: Sp.x3),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                children: [
+                                  VegMark(dish.isVeg, size: 13),
+                                  const SizedBox(width: 5),
+                                  Expanded(
+                                    child: Text(
+                                      dish.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: context.tt.titleSmall,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Text(rupees(dish.pricePaise), style: context.tt.bodySmall?.copyWith(fontWeight: FontWeight.w700)),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Share dish',
+                          onPressed: () => unawaited(FoodShare.shareDish(context, dish, api: widget.api)),
+                          icon: const Icon(Icons.share_outlined, size: 20),
+                        ),
+                        FilledButton(
+                          onPressed: dish.orderable ? () => unawaited(widget.onOrderDish()) : null,
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: Sp.x3, vertical: 8),
+                            minimumSize: const Size(0, 36),
+                          ),
+                          child: Text(dish.orderable ? 'Order this dish' : 'Unavailable'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else if (reel.restaurantId.isNotEmpty)
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () => openRestaurant(context, reel.restaurantId),
+                        icon: const Icon(Icons.storefront_rounded, size: 18),
+                        label: const Text('View restaurant'),
+                      ),
+                    ),
+                    const SizedBox(width: Sp.x2),
+                    IconButton.filledTonal(
+                      tooltip: 'Share restaurant',
+                      onPressed: () => unawaited(
+                        FoodShare.shareRestaurant(context, id: reel.restaurantId, name: reel.restaurantName, api: widget.api),
+                      ),
+                      icon: const Icon(Icons.share_outlined),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}

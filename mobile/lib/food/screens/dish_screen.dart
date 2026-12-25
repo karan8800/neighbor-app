@@ -6,6 +6,7 @@ import '../../core/api.dart';
 import '../../ui/theme.dart';
 import '../api.dart';
 import '../models.dart';
+import '../reels/food_share.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'cart_screen.dart';
@@ -61,7 +62,16 @@ class _FoodDishScreenState extends State<FoodDishScreen> {
     final d = _dish;
     final photos = d.photos.isEmpty ? const [''] : d.photos;
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(
+        actions: [
+          if (!_gone)
+            IconButton(
+              tooltip: 'Share dish',
+              onPressed: () => unawaited(FoodShare.shareDish(context, d, api: _api)),
+              icon: const Icon(Icons.share_outlined),
+            ),
+        ],
+      ),
       bottomNavigationBar: SafeArea(top: false, child: CartBar(onOpen: () => openCart(context))),
       body: _gone
           ? const FoodEmpty(icon: Icons.no_food_outlined, title: 'This dish is no longer on the menu')

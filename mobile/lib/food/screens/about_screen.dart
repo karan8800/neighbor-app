@@ -6,6 +6,8 @@ import '../../ui/widgets.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
+export '../reels/reels_screen.dart';
+
 /// A part of the app that is designed but not open yet. It says so plainly instead of showing a dead button.
 class FoodSoonScreen extends StatelessWidget {
   const FoodSoonScreen({super.key, required this.title, required this.icon, required this.body, this.heading = 'Coming soon'});
@@ -16,37 +18,6 @@ class FoodSoonScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(title)),
     body: Center(child: FoodEmpty(icon: icon, title: heading, body: body)),
-  );
-}
-
-/// The Reels tab until food stories open (roadmap plan 8).
-class FoodReelsScreen extends StatelessWidget {
-  const FoodReelsScreen({super.key, required this.onExplore});
-  final VoidCallback onExplore;
-
-  @override
-  Widget build(BuildContext context) => SafeArea(
-    bottom: false,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Sp.side, Sp.x4, Sp.side, 0),
-          child: Text('Reels', style: context.tt.headlineMedium),
-        ),
-        Expanded(
-          child: Center(
-            child: FoodEmpty(
-              icon: Icons.play_circle_outline_rounded,
-              title: 'Food stories are coming soon',
-              body: 'Real videos from kitchens and neighbors, and you can order the dish right from the video.',
-              action: 'Explore food',
-              onAction: onExplore,
-            ),
-          ),
-        ),
-      ],
-    ),
   );
 }
 

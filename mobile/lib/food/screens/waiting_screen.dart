@@ -10,6 +10,7 @@ import '../../ui/widgets.dart';
 import '../api.dart';
 import '../cart.dart';
 import '../models.dart';
+import '../reels/make_reel_screen.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -179,6 +180,17 @@ class _FoodWaitingScreenState extends State<FoodWaitingScreen> {
         Text('Your last order', style: tt.titleMedium),
         const SizedBox(height: Sp.x2),
         OrderSummaryCard(last, onTap: () => openOrder(context, last)),
+        if (last.status == 'delivered' && !last.hasReel) ...[
+          const SizedBox(height: Sp.x2),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => openMakeReel(context, last, api: _api),
+              icon: const Icon(Icons.videocam_outlined, size: 18),
+              label: const Text('Make reel on this food'),
+            ),
+          ),
+        ],
         const SizedBox(height: Sp.x3),
         CtaButton(label: 'Reorder', onPressed: () => reorder(context, last)),
         const SizedBox(height: Sp.x2),
