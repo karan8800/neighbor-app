@@ -36,6 +36,7 @@ class NeighborApp extends StatelessWidget {
               title: 'NeighborDoor',
               debugShowCheckedModeBanner: false,
               navigatorKey: navigatorKey,
+              navigatorObservers: [appRouteObserver],
               scaffoldMessengerKey: messengerKey,
               theme: food
                   ? foodTheme(Brightness.light)
