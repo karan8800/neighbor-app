@@ -20,10 +20,13 @@ import 'make_reel_screen.dart';
 
 /// Full-screen vertical swipe feed for live food reels (verified customer orders and kitchen promos).
 class FoodReelsScreen extends StatefulWidget {
-  const FoodReelsScreen({super.key, required this.onExplore, this.api, this.cart});
+  const FoodReelsScreen({super.key, required this.onExplore, this.api, this.cart, this.enableNativeVideo = true});
   final VoidCallback onExplore;
   final FoodApi? api;
   final FoodCart? cart;
+
+  /// Disabled only in widget tests where Android PlatformViews are unavailable.
+  final bool enableNativeVideo;
 
   @override
   State<FoodReelsScreen> createState() => _FoodReelsScreenState();
@@ -215,6 +218,7 @@ class _FoodReelsScreenState extends State<FoodReelsScreen> with WidgetsBindingOb
                 reel: reel,
                 playing: onReelsTab && i == _index,
                 muted: _muted,
+                enableNativeVideo: widget.enableNativeVideo,
                 api: _api,
                 onOrderDish: () => _orderDish(reel),
               );
@@ -232,6 +236,7 @@ class _ReelPage extends StatefulWidget {
     required this.reel,
     required this.playing,
     required this.muted,
+    required this.enableNativeVideo,
     required this.api,
     required this.onOrderDish,
   });
@@ -239,6 +244,7 @@ class _ReelPage extends StatefulWidget {
   final FoodReel reel;
   final bool playing;
   final bool muted;
+  final bool enableNativeVideo;
   final FoodApi api;
   final Future<void> Function() onOrderDish;
 
@@ -318,7 +324,7 @@ class _ReelPageState extends State<_ReelPage> {
   Widget build(BuildContext context) {
     final reel = widget.reel;
     final dish = reel.item;
-    final isAndroid = defaultTargetPlatform == TargetPlatform.android && !kIsWeb;
+    final isAndroid = widget.enableNativeVideo && defaultTargetPlatform == TargetPlatform.android && !kIsWeb;
     final hasVideo = reel.videoUrl.isNotEmpty;
     final badgeBg = reel.verifiedOrder ? context.c.ok : const Color(0xFF0A7387);
     final badgeLabel = reel.verifiedOrder ? 'Verified order' : 'Kitchen promo';

@@ -171,7 +171,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: foodTheme(Brightness.light),
-        home: Scaffold(body: FoodReelsScreen(onExplore: () {}, api: api, cart: FoodCart())),
+        home: Scaffold(body: FoodReelsScreen(onExplore: () {}, api: api, cart: FoodCart(), enableNativeVideo: false)),
       ),
     );
     await tester.pumpAndSettle();
@@ -212,8 +212,8 @@ void main() {
     expect(find.text('₹15'), findsNWidgets(2)); // Pending card + history row
     expect(find.text('₹25'), findsOneWidget);
     expect(find.text('₹40'), findsOneWidget);
-    expect(find.text('Reel'), findsOneWidget);
-    expect(find.text('Pending payout'), findsOneWidget);
+    expect(find.text('REEL'), findsOneWidget);
+    expect(find.text('PENDING PAYOUT'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
