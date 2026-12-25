@@ -104,6 +104,12 @@ function pReelStatus(s) { return P_REEL_STATUS[s] || ["Unknown", ""]; }
 function pReelSource(s) { return s === "restaurant" ? ["Kitchen promo", "info"] : ["Verified order", "good"]; }
 function pReelSeconds(ms) { return Math.max(1, Math.round((Number(ms) || 0) / 1000)) + " s"; }
 function pReelBytes(n) { const b = Number(n) || 0, mb = b / (1024 * 1024); return mb >= 1 ? mb.toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"; }
+function pReelPerfHint(sizeBytes, faststart) {
+  const tips = [];
+  if ((Number(sizeBytes) || 0) > 10 * 1024 * 1024) tips.push("it is " + pReelBytes(sizeBytes));
+  if (faststart === false) tips.push("its video index is at the end");
+  return tips.length ? "Tip: " + tips.join(" and ") + ". 720p H.264 MP4s under 8 MB load much faster for customers on 4G." : "";
+}
 function pReelFileError(file, durationMs) {
   if (!file) return "Choose an MP4 video first.";
   const type = String(file.type || "").toLowerCase(), name = String(file.name || "");
@@ -585,7 +591,7 @@ async function viewProfile() {
 }
 async function probeMp4(file) {
   const maxBox = 16 * 1024 * 1024, tag = u => String.fromCharCode(u[0], u[1], u[2], u[3]);
-  let pos = 0, isMp4 = false, durationMs = null;
+  let pos = 0, isMp4 = false, durationMs = null, sawMdat = false, faststart = null;
   for (let i = 0; i < 64 && pos + 8 <= file.size; i++) {
     const head = new Uint8Array(await file.slice(pos, pos + 16).arrayBuffer());
     if (head.length < 8) break;
@@ -598,7 +604,9 @@ async function probeMp4(file) {
     } else if (size === 0) { size = file.size - pos; }
     if (i === 0) isMp4 = type === "ftyp";
     if (!isMp4 || size < hdr || pos + size > file.size) break;
+    if (type === "mdat") sawMdat = true;
     if (type === "moov") {
+      faststart = !sawMdat;
       if (size - hdr <= maxBox) {
         const body = new Uint8Array(await file.slice(pos + hdr, pos + size).arrayBuffer());
         durationMs = pMp4MvhdMs(body);
@@ -607,7 +615,7 @@ async function probeMp4(file) {
     }
     pos += size;
   }
-  return { isMp4, durationMs };
+  return { isMp4, durationMs, faststart };
 }
 function putReelToStorage(upload, file, onProgress) {
   return new Promise((resolve, reject) => {
@@ -730,8 +738,9 @@ document.addEventListener("change", ev => {
       if (!info.durationMs) { if (meta) meta.hidden = true; if (err) { err.textContent = "Couldn't read the length of that MP4 video. Re-export it as a standard MP4 (3 to 30 seconds)."; err.hidden = false; } return; }
       const durBad = pReelFileError(f, info.durationMs);
       if (durBad) { if (meta) meta.hidden = true; if (err) { err.textContent = durBad; err.hidden = false; } return; }
-      st.reelProbe = { file: f, durationMs: info.durationMs };
-      if (meta) { meta.textContent = "Ready: " + pReelBytes(f.size) + " · " + pReelSeconds(info.durationMs) + " MP4"; meta.hidden = false; }
+      st.reelProbe = { file: f, durationMs: info.durationMs, faststart: info.faststart };
+      const tip = pReelPerfHint(f.size, info.faststart);
+      if (meta) { meta.textContent = "Ready: " + pReelBytes(f.size) + " · " + pReelSeconds(info.durationMs) + " MP4" + (tip ? " — " + tip : ""); meta.hidden = false; }
     }).catch(() => { if (meta) meta.hidden = true; if (err) { err.textContent = "Couldn't inspect that video file. Try another MP4."; err.hidden = false; } });
   }
 });

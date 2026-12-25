@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../web/partner.html'), 'utf8');
-const NAMES = ['P_TABS', 'P_STATUS', 'P_RIDER', 'P_REJECT_REASONS', 'P_REEL_STATUS', 'P_REEL_MAX_BYTES', 'pReelStatus', 'pReelSource', 'pReelSeconds', 'pReelBytes', 'pReelFileError', 'pMp4MvhdMs', 'pEsc', 'pInr', 'pPaise', 'pStatus', 'pStatusTone', 'pRider', 'pUploadId', 'pPhoto', 'pDay', 'pRange',
+const NAMES = ['P_TABS', 'P_STATUS', 'P_RIDER', 'P_REJECT_REASONS', 'P_REEL_STATUS', 'P_REEL_MAX_BYTES', 'pReelStatus', 'pReelSource', 'pReelSeconds', 'pReelBytes', 'pReelPerfHint', 'pReelFileError', 'pMp4MvhdMs', 'pEsc', 'pInr', 'pPaise', 'pStatus', 'pStatusTone', 'pRider', 'pUploadId', 'pPhoto', 'pDay', 'pRange',
   'pRangeError', 'pTime', 'pDate', 'pLeft', 'pActions', 'pDishError', 'pPhoneError', 'pPinError', 'pNewIds', 'pError', 'pAccount'];
 function helpers() {
   const from = '// ---------- partner helpers ----------', to = '// ---------- end partner helpers ----------';
@@ -160,6 +160,10 @@ test('reels upload helpers validate MP4 files, duration boxes, statuses, and sto
   assert.equal(h.pReelSeconds(18400), '18 s');
   assert.equal(h.pReelBytes(512 * 1024), '512 KB');
   assert.equal(h.pReelBytes(12.5 * 1024 * 1024), '12.5 MB');
+  assert.equal(h.pReelPerfHint(4 * 1024 * 1024, true), '');
+  assert.match(h.pReelPerfHint(15 * 1024 * 1024, true), /15\.0 MB/);
+  assert.match(h.pReelPerfHint(4 * 1024 * 1024, false), /index is at the end/);
+  assert.match(h.pReelPerfHint(18 * 1024 * 1024, false), /720p H\.264/);
 
   assert.ok(h.pReelFileError(null));
   assert.ok(h.pReelFileError({ type: 'video/quicktime', name: 'clip.mov', size: 1024 }));

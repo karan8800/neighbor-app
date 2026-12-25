@@ -95,6 +95,14 @@ class _FoodReelsScreenState extends State<FoodReelsScreen> with WidgetsBindingOb
         _next = page.next;
       });
       if (reset && _pages.hasClients) _pages.jumpToPage(0);
+      if (widget.enableNativeVideo) {
+        // Warm the first 2 reels (on open) or upcoming 3 around the current position (first 1.5 MB each).
+        if (reset) {
+          _ReelVideoHub.prefetchRange(_items, 0, 2);
+        } else {
+          _ReelVideoHub.prefetchRange(_items, _index + 1, 3);
+        }
+      }
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -209,6 +217,9 @@ class _FoodReelsScreenState extends State<FoodReelsScreen> with WidgetsBindingOb
             itemCount: _items.length,
             onPageChanged: (i) {
               setState(() => _index = i);
+              if (widget.enableNativeVideo) {
+                _ReelVideoHub.prefetchRange(_items, i + 1, 3);
+              }
               if (i >= _items.length - 2 && _next.isNotEmpty && !_loading) {
                 unawaited(_load());
               }
@@ -253,12 +264,17 @@ class _ReelPage extends StatefulWidget {
   State<_ReelPage> createState() => _ReelPageState();
 }
 
+/// Clears temporary reel cache stored for the current app session (safe on non-Android/tests).
+Future<void> clearReelCache() => _ReelVideoHub.clearCache();
+
 class _ReelVideoHub {
   _ReelVideoHub._();
 
   static const MethodChannel channel = MethodChannel('neighbor/reel_video');
   static final Map<int, void Function(MethodCall call)> _listeners = {};
   static bool _installed = false;
+
+  static bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android && !kIsWeb;
 
   static void ensureInstalled() {
     if (_installed) return;
@@ -280,6 +296,35 @@ class _ReelVideoHub {
   static void detach(int id) {
     _listeners.remove(id);
   }
+
+  static void prefetchRange(List<FoodReel> items, int start, int count) {
+    if (!_isAndroid || items.isEmpty || count <= 0) return;
+    final end = (start + count).clamp(0, items.length);
+    for (var i = start.clamp(0, items.length); i < end; i++) {
+      final r = items[i];
+      if (r.videoUrl.isEmpty) continue;
+      unawaited(
+        channel
+            .invokeMethod<bool>('prefetch', {
+              'url': r.videoUrl,
+              'cacheKey': 'reel_${r.id}',
+              'bytes': 1500000,
+            })
+            .catchError((_) => false),
+      );
+    }
+  }
+
+  static Future<void> clearCache() async {
+    if (!_isAndroid) return;
+    try {
+      await channel.invokeMethod<bool>('clearCache');
+    } on MissingPluginException {
+      // Tests or older APK without the native reel cache bridge.
+    } on PlatformException {
+      // Best-effort temp cleanup.
+    }
+  }
 }
 
 class _ReelPageState extends State<_ReelPage> {
@@ -289,6 +334,7 @@ class _ReelPageState extends State<_ReelPage> {
   double _videoW = 9;
   double _videoH = 16;
   bool _ready = false;
+  bool _firstFrame = false;
   bool _buffering = true;
   bool _pausedByTap = false;
   String? _error;
@@ -346,6 +392,7 @@ class _ReelPageState extends State<_ReelPage> {
     if (!fromInit) {
       setState(() {
         _ready = false;
+        _firstFrame = false;
         _buffering = true;
         _error = null;
       });
@@ -354,6 +401,7 @@ class _ReelPageState extends State<_ReelPage> {
     try {
       final res = await _ReelVideoHub.channel.invokeMapMethod<Object?, Object?>('create', {
         'url': widget.reel.videoUrl,
+        'cacheKey': 'reel_${widget.reel.id}',
         'playing': _shouldPlay,
         'muted': widget.muted,
       });
@@ -402,10 +450,12 @@ class _ReelPageState extends State<_ReelPage> {
         _watchdog?.cancel();
         final w = m['width'];
         final h = m['height'];
+        final ff = m['firstFrame'] == true;
         setState(() {
           if (w is num && w > 0) _videoW = w.toDouble();
           if (h is num && h > 0) _videoH = h.toDouble();
           _ready = true;
+          if (ff) _firstFrame = true;
           _buffering = false;
           _error = null;
         });
@@ -496,6 +546,13 @@ class _ReelPageState extends State<_ReelPage> {
             child: _useNative
                 ? const SizedBox.shrink()
                 : const Icon(Icons.play_circle_outline_rounded, color: Colors.white54, size: 72),
+          ),
+        // Show the dish photo instantaneously until frame 1 of the video renders (no black flash).
+        if (!_firstFrame && dish != null && dish.photo.isNotEmpty)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DishImage(dish.photo, radius: 0),
+            ),
           ),
         // Tap anywhere on the video canvas to pause/resume.
         Positioned.fill(
