@@ -149,7 +149,7 @@ void main() {
   testWidgets('FoodReelsScreen displays live reel badges and Dish bar', (tester) async {
     foodTab.value = FoodTab.reels;
     final api = _FakeReelsApi(
-      page: FoodReelsPage(
+      page: const FoodReelsPage(
         enabled: true,
         items: [
           FoodReel(
