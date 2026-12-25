@@ -300,6 +300,7 @@ class FoodOrder {
     this.sealPhoto = '',
     this.dropLat,
     this.dropLng,
+    this.hasReel = false,
   });
   final String id, ref, status, restaurantId, restaurantName, addressLine, note, refundNote, cancelBy, cancelReason;
   final FoodBill bill;
@@ -316,6 +317,7 @@ class FoodOrder {
   final FoodRider? rider;
   final String deliveryOtp, sealPhoto;
   final double? dropLat, dropLng;
+  final bool hasReel;
 
   bool get isFinal => foodFinalStatuses.contains(status);
   bool get isLive => foodLiveStatuses.contains(status);
@@ -365,6 +367,7 @@ class FoodOrder {
       sealPhoto: okFileId(seal) ? seal as String : '',
       dropLat: asLat(addr['lat']),
       dropLng: asLng(addr['lng']),
+      hasReel: asBool(d['hasReel']),
     );
   }
 }
@@ -565,4 +568,184 @@ class FoodSuggestion {
       id: asId(d['id']) ?? '',
     );
   }
+}
+
+DateTime? _epochOrIso(Object? v) {
+  if (v is num && v > 0) return DateTime.fromMillisecondsSinceEpoch(v.round()).toLocal();
+  return _time(v);
+}
+
+bool isSafeReelUrl(String raw) {
+  final s = raw.trim();
+  if (s.isEmpty || s.length > 2048 || RegExp(r'\s').hasMatch(s)) return false;
+  final uri = Uri.tryParse(s);
+  return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty && uri.userInfo.isEmpty;
+}
+
+/// One short food video (verified customer delivered order or restaurant kitchen promo).
+class FoodReel {
+  const FoodReel({
+    required this.id,
+    required this.status,
+    required this.source,
+    required this.durationMs,
+    this.caption = '',
+    this.reason = '',
+    this.verifiedOrder = false,
+    this.videoUrl = '',
+    this.authorId = '',
+    this.authorNick = '',
+    this.restaurantId = '',
+    this.restaurantName = '',
+    this.item,
+    this.createdAt,
+    this.publishedAt,
+  });
+
+  final String id, status, source, caption, reason, videoUrl, authorId, authorNick, restaurantId, restaurantName;
+  final int durationMs;
+  final bool verifiedOrder;
+  final FoodDish? item;
+  final DateTime? createdAt, publishedAt;
+
+  bool get isKitchenPromo => source == 'restaurant';
+  String get durationLabel => '${(durationMs / 1000).round().clamp(1, 30)} s';
+
+  static FoodReel? parse(Object? v) {
+    final d = asMap(v);
+    final id = asId(d['id']);
+    if (id == null) return null;
+    final author = asMap(d['author']);
+    final rest = asMap(d['restaurant']);
+    final rawUrl = asStr(d['videoUrl'], 2048);
+    final item = d['item'] == null ? null : FoodDish.parse(d['item']);
+    final restId = asId(rest['id']) ?? item?.restaurantId ?? '';
+    final restName = asStr(rest['name'], 80).isNotEmpty ? asStr(rest['name'], 80) : (item?.restaurantName ?? '');
+    return FoodReel(
+      id: id,
+      status: asStr(d['status'], 20),
+      source: asStr(d['source'], 20),
+      caption: asStr(d['caption'], 300),
+      reason: asStr(d['reason'], 300),
+      verifiedOrder: asBool(d['verifiedOrder']),
+      durationMs: asInt(d['durationMs'], 0, 0, 60000),
+      videoUrl: isSafeReelUrl(rawUrl) ? rawUrl : '',
+      authorId: asId(author['id']) ?? '',
+      authorNick: asStr(author['nick'], 60),
+      restaurantId: restId,
+      restaurantName: restName,
+      item: item,
+      createdAt: _epochOrIso(d['createdAt']),
+      publishedAt: _epochOrIso(d['publishedAt']),
+    );
+  }
+}
+
+class FoodReelsPage {
+  const FoodReelsPage({required this.enabled, required this.items, this.next = ''});
+  final bool enabled;
+  final List<FoodReel> items;
+  final String next;
+}
+
+class FoodReelUpload {
+  const FoodReelUpload({
+    required this.reel,
+    required this.url,
+    required this.contentType,
+    required this.contentLength,
+    required this.expiresInSec,
+  });
+  final FoodReel reel;
+  final String url, contentType;
+  final int contentLength, expiresInSec;
+
+  static FoodReelUpload parse(Map<String, dynamic> r) {
+    final reel = FoodReel.parse(r['reel']);
+    final up = asMap(r['upload']);
+    final url = asStr(up['url'], 2048);
+    final headers = asMap(up['headers']);
+    if (reel == null || !isSafeReelUrl(url)) {
+      throw const FormatException('Invalid reel upload response.');
+    }
+    return FoodReelUpload(
+      reel: reel,
+      url: url,
+      contentType: asStr(headers['Content-Type'], 40).isNotEmpty ? asStr(headers['Content-Type'], 40) : 'video/mp4',
+      contentLength: asInt(headers['Content-Length'], 0, 0, 1 << 32),
+      expiresInSec: asInt(up['expiresInSec'], 600, 1, 3600),
+    );
+  }
+}
+
+class FoodCommissionEntry {
+  const FoodCommissionEntry({
+    required this.id,
+    required this.orderRef,
+    required this.restaurantName,
+    required this.source,
+    required this.amountPaise,
+    required this.status,
+    this.restaurantPaidOutAt,
+    this.paidAt,
+    this.createdAt,
+  });
+
+  final String id, orderRef, restaurantName, source, status;
+  final int amountPaise;
+  final DateTime? restaurantPaidOutAt, paidAt, createdAt;
+
+  String get sourceLabel => switch (source) {
+    'reel' => 'Reel',
+    'share_dish' => 'Dish share',
+    'share_restaurant' => 'Restaurant share',
+    _ => 'Referral',
+  };
+
+  String get statusLabel => switch (status) {
+    'paid' => 'Paid',
+    'eligible' => 'Eligible',
+    _ => 'Pending payout',
+  };
+
+  static FoodCommissionEntry? parse(Object? v) {
+    final d = asMap(v);
+    final id = asStr(d['id'], 40);
+    if (id.isEmpty) return null;
+    return FoodCommissionEntry(
+      id: id,
+      orderRef: asStr(d['orderRef'], 30),
+      restaurantName: asStr(d['restaurantName'], 80),
+      source: asStr(d['source'], 30),
+      amountPaise: _paise(d['amountPaise']),
+      status: asStr(d['status'], 40),
+      restaurantPaidOutAt: _time(d['restaurantPaidOutAt']),
+      paidAt: _time(d['paidAt']),
+      createdAt: _time(d['createdAt']),
+    );
+  }
+}
+
+class FoodCommissionsSummary {
+  const FoodCommissionsSummary({
+    required this.refCode,
+    required this.pendingPaise,
+    required this.eligiblePaise,
+    required this.paidPaise,
+    required this.items,
+    this.next = '',
+  });
+
+  final String refCode, next;
+  final int pendingPaise, eligiblePaise, paidPaise;
+  final List<FoodCommissionEntry> items;
+
+  static FoodCommissionsSummary parse(Map<String, dynamic> r) => FoodCommissionsSummary(
+    refCode: asStr(r['refCode'], 32),
+    pendingPaise: _paise(r['pendingPaise']),
+    eligiblePaise: _paise(r['eligiblePaise']),
+    paidPaise: _paise(r['paidPaise']),
+    items: asList(r['items']).map(FoodCommissionEntry.parse).whereType<FoodCommissionEntry>().toList(),
+    next: asStr(r['next'], 40),
+  );
 }

@@ -6,6 +6,7 @@ import '../../core/api.dart';
 import '../../ui/theme.dart';
 import '../api.dart';
 import '../models.dart';
+import '../reels/make_reel_screen.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'waiting_screen.dart';
@@ -236,7 +237,26 @@ class _FoodOrderScreenState extends State<FoodOrderScreen> {
           ? SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(Sp.side, Sp.x2, Sp.side, Sp.x3),
-                child: CtaButton(label: 'Reorder', onPressed: () => reorder(context, o)),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (o.status == 'delivered' && !o.hasReel) ...[
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            await Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => MakeReelScreen(order: o, api: widget.api)));
+                            if (mounted) unawaited(_load());
+                          },
+                          icon: const Icon(Icons.videocam_outlined, size: 18),
+                          label: const Text('Make reel on this food'),
+                        ),
+                      ),
+                      const SizedBox(height: Sp.x2),
+                    ],
+                    CtaButton(label: 'Reorder', onPressed: () => reorder(context, o)),
+                  ],
+                ),
               ),
             )
           : null,

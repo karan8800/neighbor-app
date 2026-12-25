@@ -118,6 +118,9 @@ class _FoodCartScreenState extends State<FoodCartScreen> {
       tipPaise: _cart.tipPaise,
       note: _cart.note.trim(),
       idempotencyKey: _cart.attemptKey(),
+      sourceReelId: _cart.sourceReelId,
+      shareRef: _cart.shareRef,
+      shareKind: _cart.shareKind,
     );
     try {
       FoodPlaced placed;

@@ -102,12 +102,18 @@ class FoodApi {
     required String idempotencyKey,
     int tipPaise = 0,
     String note = '',
+    String sourceReelId = '',
+    String shareRef = '',
+    String shareKind = '',
   }) async => FoodPlaced.parse(
     await _api.post('/food/orders', {
       'restaurantId': restaurantId,
       'addressId': addressId,
       'tipPaise': tipPaise,
       if (note.isNotEmpty) 'note': note,
+      if (sourceReelId.isNotEmpty) 'sourceReelId': sourceReelId,
+      if (shareRef.isNotEmpty) 'shareRef': shareRef,
+      if (shareKind.isNotEmpty) 'shareKind': shareKind,
       'lines': _lines(qty),
       'idempotencyKey': idempotencyKey,
     }),
@@ -160,6 +166,67 @@ class FoodApi {
       actionTarget: asStr(r['actionTarget'], 500),
     );
   }
+
+  /// Public live food reels feed, newest first.
+  Future<FoodReelsPage> reels({String after = '', int limit = 10}) async {
+    final r = await _api.get('/food/reels', {
+      if (after.isNotEmpty) 'after': after,
+      'limit': '$limit',
+    });
+    return FoodReelsPage(
+      enabled: asBool(r['enabled']),
+      items: asList(r['items']).map(FoodReel.parse).whereType<FoodReel>().toList(),
+      next: asStr(r['next'], 40),
+    );
+  }
+
+  /// The signed-in user's own reels across uploading/review/live/rejected.
+  Future<FoodReelsPage> myReels({String after = '', int limit = 20}) async {
+    final r = await _api.get('/food/reels/mine', {
+      if (after.isNotEmpty) 'after': after,
+      'limit': '$limit',
+    });
+    return FoodReelsPage(
+      enabled: asBool(r['enabled']),
+      items: asList(r['items']).map(FoodReel.parse).whereType<FoodReel>().toList(),
+      next: asStr(r['next'], 40),
+    );
+  }
+
+  /// Reserves an upload slot for a verified delivered-order MP4 reel (3–30 s, <= 40 MB).
+  Future<FoodReelUpload> createReel({
+    required String orderId,
+    required int bytes,
+    required int durationMs,
+    String caption = '',
+    String itemId = '',
+  }) async {
+    final r = await _api.post('/food/reels', {
+      'orderId': orderId,
+      'bytes': bytes,
+      'durationMs': durationMs,
+      'contentType': 'video/mp4',
+      if (caption.isNotEmpty) 'caption': caption,
+      if (itemId.isNotEmpty) 'itemId': itemId,
+    });
+    try {
+      return FoodReelUpload.parse(r);
+    } on FormatException {
+      throw ApiException('unknown', "Couldn't prepare the video upload. Please try again.");
+    }
+  }
+
+  Future<FoodReel> reelUploaded(String id) async {
+    final reel = FoodReel.parse(await _api.post('/food/reels/$id/uploaded'));
+    if (reel == null) throw ApiException('unknown', "Couldn't verify the uploaded video.");
+    return reel;
+  }
+
+  Future<void> deleteReel(String id) => _api.delete('/food/reels/$id');
+
+  /// The signed-in user's share link code and Commission Earned history.
+  Future<FoodCommissionsSummary> commissions({String after = ''}) async =>
+      FoodCommissionsSummary.parse(await _api.get('/food/me/commissions', after.isEmpty ? null : {'after': after}));
 
   static FoodOrder _order(Map<String, dynamic> r) {
     final o = FoodOrder.parse(r['order']);

@@ -19,6 +19,7 @@ class FoodCart extends ChangeNotifier {
   final Map<String, FoodDish> _dishes = {};
   final Map<String, int> _qty = {};
   String restaurantId = '', restaurantName = '';
+  String sourceReelId = '', shareRef = '', shareKind = '';
   String _note = '';
   int _tip = 0;
   String? _attemptKey;
@@ -65,6 +66,14 @@ class FoodCart extends ChangeNotifier {
     setQty(d, 1);
   }
 
+  /// Stores reel or share attribution for the current restaurant's order.
+  void setAttribution({String reelId = '', String ref = '', String kind = ''}) {
+    sourceReelId = reelId.trim();
+    shareRef = ref.trim();
+    shareKind = kind.trim();
+    _changed(newAttempt: false);
+  }
+
   set note(String v) {
     _note = v.length > 200 ? v.substring(0, 200) : v;
     _changed(newAttempt: false);
@@ -89,7 +98,7 @@ class FoodCart extends ChangeNotifier {
   void _reset() {
     _dishes.clear();
     _qty.clear();
-    restaurantId = restaurantName = _note = '';
+    restaurantId = restaurantName = sourceReelId = shareRef = shareKind = _note = '';
     _tip = 0;
   }
 
@@ -120,6 +129,9 @@ class FoodCart extends ChangeNotifier {
   Map<String, Object?> toJson() => {
     'restaurantId': restaurantId,
     'restaurantName': restaurantName,
+    if (sourceReelId.isNotEmpty) 'sourceReelId': sourceReelId,
+    if (shareRef.isNotEmpty) 'shareRef': shareRef,
+    if (shareKind.isNotEmpty) 'shareKind': shareKind,
     'note': _note,
     'tip': _tip,
     'key': _attemptKey,
@@ -146,6 +158,9 @@ class FoodCart extends ChangeNotifier {
       if (_qty.isNotEmpty) {
         restaurantId = rid;
         restaurantName = asStr(d['restaurantName'], 80);
+        sourceReelId = asId(d['sourceReelId']) ?? '';
+        shareRef = asStr(d['shareRef'], 32);
+        shareKind = asStr(d['shareKind'], 20);
         _note = asStr(d['note'], 200);
         _tip = asInt(d['tip'], 0, 0, maxTipPaise);
         final k = d['key'];

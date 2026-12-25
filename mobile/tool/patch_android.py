@@ -206,7 +206,7 @@ write(xml_dir / 'neighbor_update_paths.xml', '<?xml version="1.0" encoding="utf-
 native_dir = Path(main_kt).parent
 test_dir = Path(app) / 'src/test/kotlin/com/aitainment/neighbor'
 test_dir.mkdir(parents=True, exist_ok=True)
-for name in ('NeighborUpdater.kt', 'UpdatePolicy.kt'):
+for name in ('NeighborUpdater.kt', 'UpdatePolicy.kt', 'NeighborReels.kt'):
     shutil.copyfile(Path(root) / 'tool/android_update' / name, native_dir / name)
 shutil.copyfile(Path(root) / 'tool/android_update/UpdatePolicyTest.kt', test_dir / 'UpdatePolicyTest.kt')
 k = read(main_kt)
@@ -228,6 +228,22 @@ if 'NeighborUpdater(this,' not in k:
     }
 ''', k, count=1)
     need(n == 1, 'register updater bridge')
+    write(main_kt, k)
+k = read(main_kt)
+if 'NeighborShare(this,' not in k:
+    k, n = re.subn(r'private var neighborUpdater: NeighborUpdater\? = null',
+                   'private var neighborUpdater: NeighborUpdater? = null\n    private var neighborShare: NeighborShare? = null', k, count=1)
+    need(n == 1, 'declare share bridge')
+    k, n = re.subn(r'neighborUpdater = NeighborUpdater\(this, flutterEngine\.dartExecutor\.binaryMessenger\)',
+                   'neighborUpdater = NeighborUpdater(this, flutterEngine.dartExecutor.binaryMessenger)\n'
+                   '        neighborShare?.close()\n'
+                   '        neighborShare = NeighborShare(this, flutterEngine.dartExecutor.binaryMessenger)\n'
+                   '        flutterEngine.platformViewsController.registry.registerViewFactory("neighbor/reel_video", NeighborReelViewFactory(flutterEngine.dartExecutor.binaryMessenger))',
+                   k, count=1)
+    need(n == 1, 'register reels and share bridge')
+    k, n = re.subn(r'neighborUpdater = null',
+                   'neighborUpdater = null\n        neighborShare?.close()\n        neighborShare = null', k, count=1)
+    need(n == 1, 'cleanup share bridge')
     write(main_kt, k)
 
 # Firebase settings: customer uses google-services.json; rider uses google-services-rider.json

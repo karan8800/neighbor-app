@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'cart.dart';
 import 'models.dart';
+import 'reels/food_share.dart';
 import 'theme.dart';
 
 /// Shared pieces of the food screens.
@@ -337,6 +339,19 @@ class DishCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: tt.bodySmall?.copyWith(color: c.warn, fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Semantics(
+                        button: true,
+                        label: 'Share ${dish.name}',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(Rd.pill),
+                          onTap: () => unawaited(FoodShare.shareDish(context, dish)),
+                          child: Padding(
+                            padding: const EdgeInsets.all(1),
+                            child: Icon(Icons.share_outlined, size: 15, color: c.muted),
+                          ),
                         ),
                       ),
                     ],

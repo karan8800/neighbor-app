@@ -192,6 +192,8 @@ class _FakeFood extends FoodApi {
   }
 
   @override
+  Future<FoodReelsPage> reels({String after = '', int limit = 10}) async => const FoodReelsPage(enabled: false, items: []);
+  @override
   Future<FoodPlaced> place({
     required String restaurantId,
     required String addressId,
@@ -199,8 +201,20 @@ class _FakeFood extends FoodApi {
     required String idempotencyKey,
     int tipPaise = 0,
     String note = '',
+    String sourceReelId = '',
+    String shareRef = '',
+    String shareKind = '',
   }) async {
-    placedWith.add({'restaurantId': restaurantId, 'addressId': addressId, 'qty': qty, 'key': idempotencyKey, 'tip': tipPaise});
+    placedWith.add({
+      'restaurantId': restaurantId,
+      'addressId': addressId,
+      'qty': qty,
+      'key': idempotencyKey,
+      'tip': tipPaise,
+      if (sourceReelId.isNotEmpty) 'sourceReelId': sourceReelId,
+      if (shareRef.isNotEmpty) 'shareRef': shareRef,
+      if (shareKind.isNotEmpty) 'shareKind': shareKind,
+    });
     return placed!;
   }
 }
@@ -728,7 +742,7 @@ void main() {
       await phone(tester);
       for (final b in Brightness.values) {
         final session = FoodSession(api: _FakeFood());
-        await tester.pumpWidget(_app(FoodShell(key: UniqueKey(), cart: FoodCart(), session: session, pages: [const Text('home page'), const FoodReelsScreen(onExplore: _noop), FoodDealsScreen(onExplore: _noop, api: _FakeFood(), session: session), const Text('waiting page')]), b));
+        await tester.pumpWidget(_app(FoodShell(key: UniqueKey(), cart: FoodCart(), session: session, pages: [const Text('home page'), FoodReelsScreen(onExplore: _noop, api: _FakeFood()), FoodDealsScreen(onExplore: _noop, api: _FakeFood(), session: session), const Text('waiting page')]), b));
         await tester.pump();
         await tester.tap(find.text('Deals'));
         await tester.pump();
@@ -736,7 +750,7 @@ void main() {
         openFoodProfile(tester.element(find.byType(FoodTabBar)));
         await tester.pumpAndSettle();
         expect(find.byType(FoodTabBar), findsNothing, reason: 'Profile is a page over the tabs');
-        for (final label in ['Personal Details', 'Previous Orders', 'Saved Addresses', 'Saved Items', 'Help Center', 'Payment Methods', 'Refer & Earn', 'About Us', 'Reels Profile', 'Log out']) {
+        for (final label in ['Personal Details', 'Previous Orders', 'Saved Addresses', 'Saved Items', 'Help Center', 'Payment Methods', 'Refer & Earn', 'Commission Earned', 'About Us', 'Reels Profile', 'Log out']) {
           expect(find.text(label), findsOneWidget, reason: label);
         }
         expect(find.text('Offers & Coupons'), findsNothing, reason: 'no coupons in v1 (owner decision)');

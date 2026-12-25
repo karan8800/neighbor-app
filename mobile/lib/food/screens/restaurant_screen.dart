@@ -6,6 +6,7 @@ import '../../core/api.dart';
 import '../../ui/theme.dart';
 import '../api.dart';
 import '../models.dart';
+import '../reels/food_share.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'cart_screen.dart';
@@ -52,6 +53,16 @@ class _FoodRestaurantScreenState extends State<FoodRestaurantScreen> {
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
+        actions: [
+          if (menu != null)
+            IconButton(
+              tooltip: 'Share restaurant',
+              onPressed: () => unawaited(
+                FoodShare.shareRestaurant(context, id: menu.restaurant.id, name: menu.restaurant.name, api: _api),
+              ),
+              icon: const Icon(Icons.share_outlined),
+            ),
+        ],
         title: Padding(
           padding: const EdgeInsets.only(right: Sp.side),
           child: Row(
