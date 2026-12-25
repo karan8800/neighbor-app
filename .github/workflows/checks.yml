@@ -1,8 +1,10 @@
 name: Quality checks
 
+# Runs on every pull request, and on main through "Publish Android update" (android-release.yml calls
+# this workflow before publishing). It no longer runs on plain branch pushes: that doubled every
+# check (push + pull_request) and burned the private-repo Actions minutes twice.
 on:
   pull_request:
-  push:
   workflow_dispatch:
   workflow_call:
 
