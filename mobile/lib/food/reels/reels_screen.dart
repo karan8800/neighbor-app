@@ -205,6 +205,7 @@ class _FoodReelsScreenState extends State<FoodReelsScreen> with WidgetsBindingOb
           PageView.builder(
             controller: _pages,
             scrollDirection: Axis.vertical,
+            allowImplicitScrolling: true,
             itemCount: _items.length,
             onPageChanged: (i) {
               setState(() => _index = i);

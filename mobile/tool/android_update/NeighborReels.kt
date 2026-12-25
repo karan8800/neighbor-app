@@ -13,6 +13,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry
+import java.util.concurrent.Executors
 
 /** Native Android share sheet without an extra Flutter plugin dependency. */
 class NeighborShare(private val activity: Activity, messenger: BinaryMessenger) {
@@ -61,6 +62,7 @@ class NeighborReelPlayerManager(
 ) {
     private val channel = MethodChannel(messenger, "neighbor/reel_video")
     private val main = Handler(Looper.getMainLooper())
+    private val releasePool = Executors.newSingleThreadExecutor()
     private val players = mutableMapOf<Long, Entry>()
     @Volatile private var closed = false
 
@@ -178,7 +180,11 @@ class NeighborReelPlayerManager(
                     )
                 )
                 emit("buffering", mapOf("id" to id, "buffering" to false))
-                syncPlayback(e)
+                if (e.playing) {
+                    syncPlayback(e)
+                } else {
+                    try { ready.seekTo(1) } catch (_: Exception) {}
+                }
             }
             mp.setOnVideoSizeChangedListener { _, w, h ->
                 if (closed || e.disposed || w <= 0 || h <= 0) return@setOnVideoSizeChangedListener
@@ -240,11 +246,16 @@ class NeighborReelPlayerManager(
         if (e.disposed) return
         e.disposed = true
         e.prepared = false
-        try { e.player.stop() } catch (_: Exception) {}
-        try { e.player.reset() } catch (_: Exception) {}
-        try { e.player.release() } catch (_: Exception) {}
-        try { e.surface.release() } catch (_: Exception) {}
-        try { e.textureEntry.release() } catch (_: Exception) {}
+        // Release MediaPlayer off the UI thread so fast swiping never triggers jank or ANRs.
+        releasePool.execute {
+            try { e.player.stop() } catch (_: Exception) {}
+            try { e.player.reset() } catch (_: Exception) {}
+            try { e.player.release() } catch (_: Exception) {}
+            try { e.surface.release() } catch (_: Exception) {}
+            main.post {
+                try { e.textureEntry.release() } catch (_: Exception) {}
+            }
+        }
     }
 
     fun close() {
@@ -252,5 +263,6 @@ class NeighborReelPlayerManager(
         channel.setMethodCallHandler(null)
         val ids = players.keys.toList()
         for (id in ids) disposeOne(id)
+        releasePool.shutdown()
     }
 }
