@@ -123,11 +123,22 @@ func TestFoodCreatorCommissionsAndPayoutUnlock(t *testing.T) {
 		t.Fatalf("self-referral must be ignored, got %q err=%v", shareKind, err)
 	}
 
-	// Public share landing pages render safely without leaking errors.
-	if code, body, _ := getPage(t, w.srvURL, "/f/d/"+w.item+"?ref="+refCode); code != 200 || !strings.Contains(body, "Paneer Butter Masala") {
+	// Public share landing pages render safely with Open-in-App intent fallback.
+	if code, body, _ := getPage(t, w.srvURL, "/f/d/"+w.item+"?ref="+refCode); code != 200 || !strings.Contains(body, "Paneer Butter Masala") || !strings.Contains(body, "Open in NeighborDoor App") || !strings.Contains(body, "ref="+refCode) {
 		t.Fatalf("dish share page (%d): %s", code, body)
 	}
-	if code, body, _ := getPage(t, w.srvURL, "/f/r/"+w.rest+"?ref="+refCode); code != 200 || !strings.Contains(body, "Sharma Kitchen") {
+	if code, body, _ := getPage(t, w.srvURL, "/f/r/"+w.rest+"?ref="+refCode); code != 200 || !strings.Contains(body, "Sharma Kitchen") || !strings.Contains(body, "Open in NeighborDoor App") {
 		t.Fatalf("restaurant share page (%d): %s", code, body)
+	}
+	// Android App Links assetlinks.json returns [] when unconfigured and a valid entry when configured.
+	prevCert := testApp.cfg.AndroidCertSHA256
+	defer func() { testApp.cfg.AndroidCertSHA256 = prevCert }()
+	testApp.cfg.AndroidCertSHA256 = ""
+	if code, body, _ := getPage(t, w.srvURL, "/.well-known/assetlinks.json"); code != 200 || strings.TrimSpace(body) != "[]" {
+		t.Fatalf("empty assetlinks (%d): %s", code, body)
+	}
+	testApp.cfg.AndroidCertSHA256 = "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99"
+	if code, body, _ := getPage(t, w.srvURL, "/.well-known/assetlinks.json"); code != 200 || !strings.Contains(body, "com.aitainment.neighbor") || !strings.Contains(body, "AA:BB:CC:DD") {
+		t.Fatalf("configured assetlinks (%d): %s", code, body)
 	}
 }

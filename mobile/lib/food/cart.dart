@@ -20,6 +20,7 @@ class FoodCart extends ChangeNotifier {
   final Map<String, int> _qty = {};
   String restaurantId = '', restaurantName = '';
   String sourceReelId = '', shareRef = '', shareKind = '';
+  String _pendingShareRef = '', _pendingShareKind = '', _pendingShareDishId = '', _pendingShareRestId = '';
   String _note = '';
   int _tip = 0;
   String? _attemptKey;
@@ -53,6 +54,7 @@ class FoodCart extends ChangeNotifier {
       restaurantName = d.restaurantName;
       _dishes[d.id] = d;
       _qty[d.id] = q;
+      _applyPendingShare(d);
     }
     _changed();
     return true;
@@ -72,6 +74,26 @@ class FoodCart extends ChangeNotifier {
     shareRef = ref.trim();
     shareKind = kind.trim();
     _changed(newAttempt: false);
+  }
+
+  /// Remembers a shared dish or restaurant referral link until the user adds a matching item.
+  void rememberShare({required String ref, required String kind, String dishId = '', String restaurantId = ''}) {
+    if (ref.trim().isEmpty || (kind != 'dish' && kind != 'restaurant')) return;
+    _pendingShareRef = ref.trim();
+    _pendingShareKind = kind;
+    _pendingShareDishId = dishId.trim();
+    _pendingShareRestId = restaurantId.trim();
+  }
+
+  void _applyPendingShare(FoodDish d) {
+    if (_pendingShareRef.isEmpty) return;
+    final matches = (_pendingShareKind == 'dish' && d.id == _pendingShareDishId) ||
+        (_pendingShareKind == 'restaurant' && d.restaurantId == _pendingShareRestId);
+    if (!matches) return;
+    sourceReelId = '';
+    shareRef = _pendingShareRef;
+    shareKind = _pendingShareKind;
+    _pendingShareRef = _pendingShareKind = _pendingShareDishId = _pendingShareRestId = '';
   }
 
   set note(String v) {

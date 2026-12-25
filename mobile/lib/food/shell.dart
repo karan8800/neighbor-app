@@ -7,6 +7,7 @@ import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'cart.dart';
 import 'models.dart';
+import 'reels/deep_links.dart';
 import 'reels/reels_screen.dart';
 import 'session.dart';
 import 'screens/about_screen.dart';
@@ -48,6 +49,12 @@ class _FoodShellState extends State<FoodShell> with WidgetsBindingObserver {
       final toOrder = n.go != null && foodTab.value != FoodTab.waiting;
       showToast(context, n.text, actionLabel: toOrder ? 'Open' : null, onAction: toOrder ? () => foodTab.value = FoodTab.waiting : null);
     });
+    if (widget.pages == null) {
+      FoodDeepLinks.start((link) {
+        if (!mounted) return;
+        unawaited(FoodDeepLinks.open(context, link, cart: _cart));
+      });
+    }
   }
 
   @override
@@ -62,6 +69,7 @@ class _FoodShellState extends State<FoodShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    FoodDeepLinks.stop();
     unawaited(_notices?.cancel());
     unawaited(clearReelCache());
     _session.stop();

@@ -2,6 +2,7 @@
 """Applies NeighborDoor's Android settings to the files `flutter create` made. Safe to run again."""
 import os, re, shutil, sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 app = os.path.join(root, "android", "app")
@@ -217,11 +218,13 @@ test_dir = Path(app) / 'src/test/kotlin/com/aitainment/neighbor'
 test_dir.mkdir(parents=True, exist_ok=True)
 native_files = ['NeighborUpdater.kt', 'UpdatePolicy.kt', 'NeighborShare.kt']
 if not is_rider:
-    native_files.append('NeighborReels.kt')
+    native_files.extend(['NeighborReels.kt', 'NeighborLinks.kt'])
 for name in native_files:
     shutil.copyfile(Path(root) / 'tool/android_update' / name, native_dir / name)
-if is_rider and (native_dir / 'NeighborReels.kt').is_file():
-    (native_dir / 'NeighborReels.kt').unlink()
+if is_rider:
+    for removed in ('NeighborReels.kt', 'NeighborLinks.kt'):
+        if (native_dir / removed).is_file():
+            (native_dir / removed).unlink()
 shutil.copyfile(Path(root) / 'tool/android_update/UpdatePolicyTest.kt', test_dir / 'UpdatePolicyTest.kt')
 k = read(main_kt)
 if 'NeighborUpdater(this,' not in k:
@@ -245,9 +248,11 @@ if 'NeighborUpdater(this,' not in k:
     write(main_kt, k)
 k = read(main_kt)
 if 'NeighborShare(this,' not in k:
-    extra_field = '' if is_rider else '\n    private var neighborReelPlayers: NeighborReelPlayerManager? = null'
-    extra_init = '' if is_rider else '\n        neighborReelPlayers?.close()\n        neighborReelPlayers = NeighborReelPlayerManager(applicationContext, flutterEngine.renderer, flutterEngine.dartExecutor.binaryMessenger)'
-    extra_clean = '' if is_rider else '\n        neighborReelPlayers?.close()\n        neighborReelPlayers = null'
+    extra_field = '' if is_rider else '\n    private var neighborReelPlayers: NeighborReelPlayerManager? = null\n    private var neighborLinks: NeighborLinks? = null'
+    extra_init = '' if is_rider else '\n        neighborReelPlayers?.close()\n        neighborReelPlayers = NeighborReelPlayerManager(applicationContext, flutterEngine.renderer, flutterEngine.dartExecutor.binaryMessenger)\n        neighborLinks?.close()\n        neighborLinks = NeighborLinks(this, flutterEngine.dartExecutor.binaryMessenger)'
+    extra_clean = '' if is_rider else '\n        neighborReelPlayers?.close()\n        neighborReelPlayers = null\n        neighborLinks?.close()\n        neighborLinks = null'
+    if not is_rider and 'import android.content.Intent' not in k:
+        k = k.replace('import android.os.Bundle', 'import android.content.Intent\nimport android.os.Bundle', 1)
     k, n = re.subn(r'private var neighborUpdater: NeighborUpdater\? = null',
                    'private var neighborUpdater: NeighborUpdater? = null\n'
                    '    private var neighborShare: NeighborShare? = null' + extra_field, k, count=1)
@@ -263,7 +268,40 @@ if 'NeighborShare(this,' not in k:
                    '        neighborShare?.close()\n'
                    '        neighborShare = null' + extra_clean, k, count=1)
     need(n == 1, 'cleanup share and reel bridges')
+    if not is_rider and 'override fun onNewIntent(' not in k:
+        k, n = re.subn(r'(\n\}\s*)$', '''
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        neighborLinks?.handleIntent(intent)
+    }
+}
+''', k, count=1)
+        need(n == 1, 'register onNewIntent for deep links')
     write(main_kt, k)
+
+# ---- Android App Links for customer share URLs (/f/d/* and /f/r/*)
+if not is_rider:
+    m = read(manifest)
+    if 'android:pathPrefix="/f/d/"' not in m:
+        api_base = os.environ.get('NEIGHBOR_API_BASE', 'https://neighbor-app.onrender.com').strip()
+        host = (urlparse(api_base).hostname or 'neighbor-app.onrender.com').lower()
+        if not re.fullmatch(r'[a-z0-9.-]+', host):
+            host = 'neighbor-app.onrender.com'
+        link_filter = f'''            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="{host}" android:pathPrefix="/f/d/"/>
+                <data android:scheme="https" android:host="{host}" android:pathPrefix="/f/r/"/>
+            </intent-filter>
+        </activity>'''
+        m, n = re.subn(r'        </activity>', link_filter, m, count=1)
+        if n == 0:
+            m, n = re.subn(r'</activity>', link_filter, m, count=1)
+        need(n == 1, 'app links intent filter')
+        write(manifest, m)
 
 # Firebase settings: customer uses google-services.json; rider uses google-services-rider.json
 # once com.aitainment.neighbor.rider is registered in Firebase (no broken build before then).
