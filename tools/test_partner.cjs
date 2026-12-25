@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../web/partner.html'), 'utf8');
-const NAMES = ['P_TABS', 'P_STATUS', 'P_RIDER', 'P_REJECT_REASONS', 'pEsc', 'pInr', 'pPaise', 'pStatus', 'pStatusTone', 'pRider', 'pUploadId', 'pPhoto', 'pDay', 'pRange',
+const NAMES = ['P_TABS', 'P_STATUS', 'P_RIDER', 'P_REJECT_REASONS', 'P_REEL_STATUS', 'P_REEL_MAX_BYTES', 'pReelStatus', 'pReelSource', 'pReelSeconds', 'pReelBytes', 'pReelFileError', 'pMp4MvhdMs', 'pEsc', 'pInr', 'pPaise', 'pStatus', 'pStatusTone', 'pRider', 'pUploadId', 'pPhoto', 'pDay', 'pRange',
   'pRangeError', 'pTime', 'pDate', 'pLeft', 'pActions', 'pDishError', 'pPhoneError', 'pPinError', 'pNewIds', 'pError', 'pAccount'];
 function helpers() {
   const from = '// ---------- partner helpers ----------', to = '// ---------- end partner helpers ----------';
@@ -148,4 +148,49 @@ test('the page says who is logged in without showing the whole number', () => {
   assert.equal(h.pAccount({ nick: '', email: 'chef.sharma@gmail.com' }), 'c•••@gmail.com');
   assert.equal(h.pAccount(null), 'an account without a name');
   assert.match(html, /You are logged in as/);
+});
+test('reels upload helpers validate MP4 files, duration boxes, statuses, and storage upload headers', () => {
+  const h = helpers();
+  assert.deepEqual(Array.from(h.pReelStatus('review')), ['In review', 'warn']);
+  assert.deepEqual(Array.from(h.pReelStatus('live')), ['Live', 'good']);
+  assert.deepEqual(Array.from(h.pReelStatus('rejected')), ['Rejected', 'bad']);
+  assert.deepEqual(Array.from(h.pReelStatus('uploading')), ['Uploading', 'warn']);
+  assert.deepEqual(Array.from(h.pReelSource('restaurant')), ['Kitchen promo', 'info']);
+  assert.deepEqual(Array.from(h.pReelSource('customer')), ['Verified order', 'good']);
+  assert.equal(h.pReelSeconds(18400), '18 s');
+  assert.equal(h.pReelBytes(512 * 1024), '512 KB');
+  assert.equal(h.pReelBytes(12.5 * 1024 * 1024), '12.5 MB');
+
+  assert.ok(h.pReelFileError(null));
+  assert.ok(h.pReelFileError({ type: 'video/quicktime', name: 'clip.mov', size: 1024 }));
+  assert.ok(h.pReelFileError({ type: 'video/mp4', name: 'empty.mp4', size: 0 }));
+  assert.ok(h.pReelFileError({ type: 'video/mp4', name: 'huge.mp4', size: h.P_REEL_MAX_BYTES + 1 }));
+  assert.equal(h.pReelFileError({ type: '', name: 'clip.MP4', size: 2048 }), '');
+  assert.ok(h.pReelFileError({ type: 'video/mp4', name: 'short.mp4', size: 2048 }, 2000));
+  assert.ok(h.pReelFileError({ type: 'video/mp4', name: 'long.mp4', size: 2048 }, 31000));
+  assert.equal(h.pReelFileError({ type: 'video/mp4', name: 'good.mp4', size: 2048 }, 30000), '');
+
+  const mvhdV0 = new Uint8Array(36);
+  const dv0 = new DataView(mvhdV0.buffer);
+  dv0.setUint32(0, 36);
+  mvhdV0.set([0x6d, 0x76, 0x68, 0x64], 4); // "mvhd"
+  dv0.setUint8(8, 0); // version 0
+  dv0.setUint32(20, 1000); // timescale
+  dv0.setUint32(24, 18500); // duration
+  assert.equal(h.pMp4MvhdMs(mvhdV0), 18500);
+
+  const mvhdV1 = new Uint8Array(48);
+  const dv1 = new DataView(mvhdV1.buffer);
+  dv1.setUint32(0, 48);
+  mvhdV1.set([0x6d, 0x76, 0x68, 0x64], 4);
+  dv1.setUint8(8, 1); // version 1
+  dv1.setUint32(28, 600); // timescale
+  dv1.setUint32(36, 12000); // low 32 bits of duration = 20 s
+  assert.equal(h.pMp4MvhdMs(mvhdV1), 20000);
+  assert.equal(h.pMp4MvhdMs(new Uint8Array(12)), null);
+
+  assert.match(html, /xhr\.setRequestHeader\("Content-Type"/);
+  assert.ok(!/xhr\.setRequestHeader\("Content-Length"/i.test(html), 'browser forbids setting Content-Length');
+  assert.ok(!/xhr\.setRequestHeader\("X-Requested-With"/i.test(html), 'do not send app header to R2 presigned PUT');
+  assert.ok(!/Posting from this page is coming soon/.test(html));
 });

@@ -148,6 +148,11 @@ const opsCan = (me, permission) => !!me && Array.isArray(me.permissions) && me.p
 // A video link from the server opens in a new tab only if it is a plain web address (never javascript: or data:).
 const opsVideoLink = u => /^https:\/\/[^\s"'<>]+$/.test(String(u || "")) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/[^\s"'<>]*$/.test(String(u || "")) ? String(u) : "";
 const opsSeconds = ms => Math.max(1, Math.round((Number(ms) || 0) / 1000)) + " s";
+const opsReelSourceBadge = x => x && x.verifiedOrder ? ["Verified order", "good"] : x && x.source === "restaurant" ? ["Kitchen promo", "info"] : null;
+const opsPayoutToast = r => {
+  const orders = Number(r && r.ordersMarked) || 0, comms = Number(r && r.commissionsUnlocked) || 0;
+  return `Marked ${orders} delivered order${orders === 1 ? "" : "s"} paid · unlocked ${comms} creator commission${comms === 1 ? "" : "s"} (${opsInr(r && r.unlockedPaise)})`;
+};
 // Restaurants: what staff may do next with one, by its status (the server allows the same moves).
 const OPS_REST_STATUS = { draft: ["New, kitchen not checked", "warn"], inspected: ["Kitchen checked", "info"], live: ["Live", "good"], paused: ["Paused", "warn"], suspended: ["Suspended", "bad"], closed: ["Closed", ""] };
 const OPS_REST_MOVES = { draft: [["inspect", "Kitchen checked"], ["closed", "Close"]], inspected: [["live", "Make live"], ["closed", "Close"]], live: [["paused", "Pause"], ["suspended", "Suspend"]],
@@ -589,7 +594,7 @@ async function loadRestaurants() {
     <div class="list">${d.items.length ? d.items.map(k => `<div class="row">
       <span class="l1"><b>${esc(k.name)}</b>${pill((OPS_REST_STATUS[k.status] || [k.status, ""])[0], (OPS_REST_STATUS[k.status] || ["", ""])[1])}${k.status === "live" ? pill(k.isOpen ? "Open" : "Closed now", k.isOpen ? "good" : "") : ""}${k.bestFor ? pill(k.bestFor, "info") : ""}</span>
       <span class="l2">${esc(k.address)} · Commission ${esc(Number(k.commissionBps || 0) / 100)}% · Kitchen phone ${esc(k.phone || "none")}</span>
-      <span class="acts">${opsRestMoves(k.status).map(([to, label]) => `<button class="btn sm ${to === "live" || to === "inspect" ? "" : "ghost"}" data-act="rest-move" data-to="${to}" data-label="${esc(label)}" data-id="${esc(k.id)}" data-name="${esc(k.name)}">${esc(label)}</button>`).join("")}<button class="btn sm ghost" data-act="rest-best-for" data-id="${esc(k.id)}" data-name="${esc(k.name)}" data-best="${esc(k.bestFor || "")}">Best for</button><button class="btn sm ghost" data-act="rest-team" data-id="${esc(k.id)}" data-name="${esc(k.name)}">Team</button></span></div>`).join("")
+      <span class="acts">${opsRestMoves(k.status).map(([to, label]) => `<button class="btn sm ${to === "live" || to === "inspect" ? "" : "ghost"}" data-act="rest-move" data-to="${to}" data-label="${esc(label)}" data-id="${esc(k.id)}" data-name="${esc(k.name)}">${esc(label)}</button>`).join("")}<button class="btn sm ghost" data-act="rest-best-for" data-id="${esc(k.id)}" data-name="${esc(k.name)}" data-best="${esc(k.bestFor || "")}">Best for</button><button class="btn sm ghost" data-act="rest-team" data-id="${esc(k.id)}" data-name="${esc(k.name)}">Team</button>${k.status !== "draft" && k.status !== "inspected" ? `<button class="btn sm ghost" data-act="rest-payout" data-id="${esc(k.id)}" data-name="${esc(k.name)}">Mark paid out</button>` : ""}</span></div>`).join("")
       : `<div class="empty">No restaurants yet. Add the first one.</div>`}</div>`;
 }
 
@@ -611,8 +616,8 @@ async function loadReels() {
   const empty = { review: "No reel is waiting. Well done.", live: "No reel is live yet.", rejected: "No reel was rejected.", removed: "No reel was removed." }[s.status];
   return `<div class="bar">${OPS_REEL_VIEWS.map(([v, n]) => `<button class="chip" data-act="reels-status" data-status="${v}" aria-pressed="${v === s.status}">${n}</button>`).join("")}</div>
     ${d.enabled ? "" : `<div class="empty" role="status"><b>Video storage is not connected</b><p>Reels start working after the Owner adds the storage keys to the server.</p></div>`}
-    <div class="list">${d.items.length ? d.items.map(x => { const link = opsVideoLink(x.videoUrl), who = x.author && x.author.nick || "Someone"; return `<div class="row">
-      <span class="l1"><b>${esc(who)}</b>${pill(opsSeconds(x.durationMs))}${x.item ? pill(x.item.name + " · " + x.item.restaurant.name, "info") : ""}<span class="end">${esc(opsAgo(new Date(x.createdAt || 0).toISOString()))}</span></span>
+    <div class="list">${d.items.length ? d.items.map(x => { const link = opsVideoLink(x.videoUrl), who = x.author && x.author.nick || "Someone", srcBadge = opsReelSourceBadge(x); return `<div class="row">
+      <span class="l1"><b>${esc(who)}</b>${srcBadge ? pill(srcBadge[0], srcBadge[1]) : ""}${pill(opsSeconds(x.durationMs))}${x.item ? pill(x.item.name + " · " + x.item.restaurant.name, "info") : ""}<span class="end">${esc(opsAgo(new Date(x.createdAt || 0).toISOString()))}</span></span>
       <span class="l2">${x.caption ? "“" + esc(x.caption) + "”" : "No caption"}</span>
       ${x.reason ? `<span class="l2">Reason: “${esc(x.reason)}”</span>` : ""}
       <span class="acts">${link ? `<a class="btn sm ghost" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Watch video</a>` : ""}${x.status === "review" ? `<button class="btn sm" data-act="reel" data-do="approve" data-id="${esc(x.id)}" data-who="${esc(who)}">Approve</button><button class="btn sm bad" data-act="reel" data-do="reject" data-id="${esc(x.id)}" data-who="${esc(who)}">Reject</button>` : ""}${x.status === "live" ? `<button class="btn sm bad" data-act="reel" data-do="remove" data-id="${esc(x.id)}" data-who="${esc(who)}">Take down</button>` : ""}</span>
@@ -838,6 +843,13 @@ document.addEventListener("click", e => {
       done: () => { toast("Saved"); load(); } });
   }
   if (act === "rest-team") return openTeam(a.dataset.id, a.dataset.name);
+  if (act === "rest-payout") {
+    const id = encodeURIComponent(a.dataset.id);
+    return actionForm({ title: "Mark paid out", sub: esc(a.dataset.name) + " · marks delivered orders paid and unlocks linked creator commissions", submit: "Mark paid out",
+      reasonHint: "Bank transfer reference or payout batch",
+      run: reason => api("POST", `/admin/food/restaurants/${id}/payout`, { reason }),
+      done: r => { toast(opsPayoutToast(r)); load(); } });
+  }
   if (act === "rest-team-add" || act === "rest-team-remove") {
     const id = a.dataset.id, name = a.dataset.name, add = act === "rest-team-add", path = `/admin/food/restaurants/${encodeURIComponent(id)}/team`, again = () => openTeam(id, name);
     return actionForm({ title: add ? "Add team member" : "Remove from team", sub: esc(add ? name : `${a.dataset.who} · ${name}`), submit: add ? "Add" : "Remove", tone: add ? "" : "bad", back: again,
