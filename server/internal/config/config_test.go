@@ -146,3 +146,22 @@ func TestFoodTestPayConfig(t *testing.T) {
 		t.Fatalf("expected valid test pay config, got %+v err=%v", c, err)
 	}
 }
+
+func TestNormalizeCertFingerprints(t *testing.T) {
+	raw := strings.Repeat("ab", 32)
+	want := strings.TrimSuffix(strings.Repeat("AB:", 32), ":")
+	got, err := NormalizeCertFingerprints(raw)
+	if err != nil || got != want {
+		t.Fatalf("raw hex: got=%q err=%v want=%q", got, err, want)
+	}
+	got2, err := NormalizeCertFingerprints(strings.ToLower(want) + ", " + raw)
+	if err != nil || got2 != want+","+want {
+		t.Fatalf("multiple certs: got=%q err=%v", got2, err)
+	}
+	if _, err := NormalizeCertFingerprints("1234"); err == nil {
+		t.Fatal("short fingerprint must fail")
+	}
+	if _, err := NormalizeCertFingerprints(strings.Repeat("zz", 32)); err == nil {
+		t.Fatal("non-hex fingerprint must fail")
+	}
+}

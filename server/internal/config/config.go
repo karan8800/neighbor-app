@@ -91,6 +91,8 @@ type Config struct {
 	// on the server and must have read-only Contents permission for this repository.
 	AndroidReleaseRepo  string
 	AndroidReleaseToken string
+	// Comma-separated SHA-256 signing certificate fingerprints (with or without colons) for Android App Links.
+	AndroidCertSHA256 string
 	// Reels (short food videos) live in a private S3-compatible bucket: Cloudflare R2 today, AWS S3 by changing
 	// only these values. The phone uploads and plays with short-lived signed links, so the keys never leave
 	// the server. Reels are off while any of endpoint, bucket, key id or secret is empty.
@@ -151,6 +153,7 @@ func Load() (Config, error) {
 		PushContact:           strings.TrimSpace(env("PUSH_CONTACT", "mailto:karanshrivastav359@gmail.com")),
 		AndroidReleaseRepo:    strings.TrimSpace(env("ANDROID_RELEASE_REPO", "")),
 		AndroidReleaseToken:   strings.TrimSpace(env("ANDROID_RELEASE_TOKEN", "")),
+		AndroidCertSHA256:     strings.TrimSpace(env("ANDROID_CERT_SHA256", "")),
 		ReelsS3Endpoint:       strings.TrimRight(strings.TrimSpace(env("REELS_S3_ENDPOINT", "")), "/"),
 		ReelsS3Bucket:         strings.TrimSpace(env("REELS_S3_BUCKET", "")),
 		ReelsS3Region:         strings.TrimSpace(env("REELS_S3_REGION", "auto")),
@@ -159,6 +162,11 @@ func Load() (Config, error) {
 	}
 	if err := validateAndroidRelease(c.AndroidReleaseRepo, c.AndroidReleaseToken); err != nil {
 		return c, err
+	}
+	if normalized, err := NormalizeCertFingerprints(c.AndroidCertSHA256); err != nil {
+		return c, err
+	} else {
+		c.AndroidCertSHA256 = normalized
 	}
 	if err := validateReelsStore(c); err != nil {
 		return c, err
@@ -389,6 +397,36 @@ func normalizeDBURL(raw string) string {
 
 // validateReelsStore refuses a half-configured or unsafe video bucket at startup, where the mistake is easy to
 // see, instead of at the first upload. All four values empty means reels are off.
+// NormalizeCertFingerprints validates comma-separated SHA-256 cert fingerprints (64 hex chars, optional colons)
+// and returns uppercase colon-separated format required by Android Digital Asset Links.
+func NormalizeCertFingerprints(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		hexOnly := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(p), ":", ""))
+		if len(hexOnly) != 64 {
+			return "", errors.New("ANDROID_CERT_SHA256 entries must be 64 hex characters (with or without colons)")
+		}
+		var b strings.Builder
+		for i := 0; i < 64; i++ {
+			c := hexOnly[i]
+			if !((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F')) {
+				return "", errors.New("ANDROID_CERT_SHA256 must contain only hexadecimal characters")
+			}
+			if i > 0 && i%2 == 0 {
+				b.WriteByte(':')
+			}
+			b.WriteByte(c)
+		}
+		out = append(out, b.String())
+	}
+	return strings.Join(out, ","), nil
+}
+
 func validateReelsStore(c Config) error {
 	set := 0
 	for _, v := range []string{c.ReelsS3Endpoint, c.ReelsS3Bucket, c.ReelsS3KeyID, c.ReelsS3KeySecret} {

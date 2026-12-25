@@ -423,7 +423,8 @@ func (a *App) Routes() http.Handler {
 	r.Get("/pay/food/{id}", a.foodPayPage)
 	r.Post("/hooks/razorpay", h(a.rzpWebhook))
 
-	// shared cards: public preview pages and the app download (outside /v1: opened by any browser or chat app)
+	// shared cards: public preview pages, Android App Links verification and the app download (outside /v1)
+	r.Get("/.well-known/assetlinks.json", a.androidAssetLinks)
 	r.Get("/s/{id}", a.sharePage)
 	r.Get("/s/{id}/image", a.shareImage)
 	r.Get("/f/d/{id}", a.foodShareDishPage)

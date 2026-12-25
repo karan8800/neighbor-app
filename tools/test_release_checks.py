@@ -186,7 +186,7 @@ class AndroidPreparationTest(unittest.TestCase):
         main = self.app / "src/main"
         (main / "kotlin/com/aitainment/neighbor").mkdir(parents=True)
         (main / "kotlin/com/aitainment/neighbor/MainActivity.kt").write_text('package com.aitainment.neighbor\nimport io.flutter.embedding.android.FlutterActivity\nclass MainActivity : FlutterActivity()\n', encoding="utf-8")
-        (main / "AndroidManifest.xml").write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n    <application android:label="neighbor" android:icon="@mipmap/ic_launcher">\n    </application>\n    <queries>\n    </queries>\n</manifest>\n', encoding="utf-8")
+        (main / "AndroidManifest.xml").write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n    <application android:label="neighbor" android:icon="@mipmap/ic_launcher">\n        <activity android:name=".MainActivity">\n        </activity>\n    </application>\n    <queries>\n    </queries>\n</manifest>\n', encoding="utf-8")
 
     def prepare(self):
         return subprocess.run([sys.executable, str(self.mobile / "tool/patch_android.py")], capture_output=True, text=True, check=True)

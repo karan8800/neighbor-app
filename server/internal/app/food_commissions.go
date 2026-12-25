@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -303,6 +304,49 @@ func (a *App) adminMarkCommissionPaid(w http.ResponseWriter, r *http.Request) er
 	return ok(w, map[string]any{"id": strconv.FormatInt(commID, 10), "status": "paid"})
 }
 
+// GET /.well-known/assetlinks.json: lets Android open /f/d/* and /f/r/* directly in NeighborDoor without Chrome.
+func (a *App) androidAssetLinks(w http.ResponseWriter, r *http.Request) {
+	hd := w.Header()
+	hd.Set("Content-Type", "application/json; charset=utf-8")
+	hd.Set("Cache-Control", "public, max-age=300")
+	raw := strings.TrimSpace(a.cfg.AndroidCertSHA256)
+	if raw == "" {
+		fmt.Fprint(w, "[]")
+		return
+	}
+	fps := []string{}
+	for _, p := range strings.Split(raw, ",") {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			fps = append(fps, p)
+		}
+	}
+	writeJSON(w, http.StatusOK, []map[string]any{{
+		"relation": []string{"delegate_permission/common.handle_all_urls"},
+		"target": map[string]any{
+			"namespace":                "android_app",
+			"package_name":             "com.aitainment.neighbor",
+			"sha256_cert_fingerprints": fps,
+		},
+	}})
+}
+
+var shareHostRe = regexp.MustCompile(`^[A-Za-z0-9.-]+(?::\d{1,5})?$`)
+
+func shareIntentURL(r *http.Request, path, ref string) string {
+	host := r.Host
+	if !shareHostRe.MatchString(host) {
+		host = "neighbor-app.onrender.com"
+	}
+	q := ""
+	ref = strings.ToLower(strings.TrimSpace(ref))
+	if refCodeRe.MatchString(ref) {
+		q = "?ref=" + url.QueryEscape(ref)
+	}
+	fallback := url.QueryEscape("https://" + host + "/download")
+	return "intent://" + host + path + q + "#Intent;scheme=https;package=com.aitainment.neighbor;S.browser_fallback_url=" + fallback + ";end"
+}
+
 // GET /f/d/{dishId}?ref=... and GET /f/r/{restId}?ref=...: safe public preview pages for shared food links.
 func (a *App) foodShareDishPage(w http.ResponseWriter, r *http.Request) {
 	hd := w.Header()
@@ -310,10 +354,11 @@ func (a *App) foodShareDishPage(w http.ResponseWriter, r *http.Request) {
 	hd.Set("Content-Type", "text/html; charset=utf-8")
 	var name, restName, portion string
 	var price int64
+	dishID := chi.URLParam(r, "id")
 	err := a.db.QueryRowContext(r.Context(), `SELECT i.name, r.name, i.portion, i.price_paise
 		FROM menu_items i JOIN restaurants r ON r.id = i.restaurant_id
 		WHERE i.public_id = $1 AND i.archived_at IS NULL AND r.status = 'live' AND r.archived_at IS NULL`,
-		chi.URLParam(r, "id")).Scan(&name, &restName, &portion, &price)
+		dishID).Scan(&name, &restName, &portion, &price)
 	if err != nil {
 		w.WriteHeader(http.StatusNotFound)
 		fmt.Fprint(w, foodShareHTML("Dish not found", "<h1>Dish not found</h1><p>This dish is no longer available on NeighborDoor.</p>"))
@@ -323,8 +368,9 @@ func (a *App) foodShareDishPage(w http.ResponseWriter, r *http.Request) {
 	if portion != "" {
 		sub += " · " + portion
 	}
-	body := fmt.Sprintf(`<h1>%s</h1><p>%s</p><p class="price">%s</p><p class="muted">Open the NeighborDoor app to order this dish.</p>`,
-		html.EscapeString(name), html.EscapeString(sub), html.EscapeString(paiseText(price)))
+	openURL := shareIntentURL(r, "/f/d/"+url.PathEscape(dishID), r.URL.Query().Get("ref"))
+	body := fmt.Sprintf(`<div class="badge">NeighborDoor</div><h1>%s</h1><p>%s</p><p class="price">%s</p><a class="cta" href="%s">Open in NeighborDoor App</a><p class="muted">Don't have the app yet? <a class="link" href="/download">Download NeighborDoor</a></p>`,
+		html.EscapeString(name), html.EscapeString(sub), html.EscapeString(paiseText(price)), html.EscapeString(openURL))
 	fmt.Fprint(w, foodShareHTML(name+" · NeighborDoor", body))
 }
 
@@ -333,9 +379,10 @@ func (a *App) foodShareRestaurantPage(w http.ResponseWriter, r *http.Request) {
 	hd.Set("Cache-Control", "no-store")
 	hd.Set("Content-Type", "text/html; charset=utf-8")
 	var name, address, bestFor string
+	restID := chi.URLParam(r, "id")
 	err := a.db.QueryRowContext(r.Context(), `SELECT name, address, COALESCE(best_for, '')
 		FROM restaurants WHERE public_id = $1 AND status = 'live' AND archived_at IS NULL`,
-		chi.URLParam(r, "id")).Scan(&name, &address, &bestFor)
+		restID).Scan(&name, &address, &bestFor)
 	if err != nil {
 		w.WriteHeader(http.StatusNotFound)
 		fmt.Fprint(w, foodShareHTML("Restaurant not found", "<h1>Restaurant not found</h1><p>This restaurant is no longer on NeighborDoor.</p>"))
@@ -345,17 +392,22 @@ func (a *App) foodShareRestaurantPage(w http.ResponseWriter, r *http.Request) {
 	if bestFor != "" {
 		sub = "Best for " + bestFor
 	}
-	body := fmt.Sprintf(`<h1>%s</h1><p>%s</p><p class="muted">Open the NeighborDoor app to browse the menu and order.</p>`,
-		html.EscapeString(name), html.EscapeString(sub))
+	openURL := shareIntentURL(r, "/f/r/"+url.PathEscape(restID), r.URL.Query().Get("ref"))
+	body := fmt.Sprintf(`<div class="badge">NeighborDoor</div><h1>%s</h1><p>%s</p><a class="cta" href="%s">Open in NeighborDoor App</a><p class="muted">Don't have the app yet? <a class="link" href="/download">Download NeighborDoor</a></p>`,
+		html.EscapeString(name), html.EscapeString(sub), html.EscapeString(openURL))
 	fmt.Fprint(w, foodShareHTML(name+" · NeighborDoor", body))
 }
 
 func foodShareHTML(title, body string) string {
 	return fmt.Sprintf(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>%s</title><style>
-:root{--bg:#f7f6f2;--ink:#161616;--muted:#6b6b6b;--accent:#1147c5}
-@media (prefers-color-scheme:dark){:root{--bg:#101216;--ink:#f1f1ee;--muted:#a3a6ad;--accent:#7fa2ff}}
+:root{--bg:#f1f5f3;--ink:#0e1512;--muted:#5c6b65;--mint:#2afac0;--accent:#0b7a55}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1512;--ink:#eef3f1;--muted:#9daba5;--mint:#2afac0;--accent:#2afac0}}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}
-main{max-width:420px;padding:32px 20px;text-align:center}h1{font-size:1.6rem;margin:0 0 8px}.price{font-size:1.4rem;font-weight:800;color:var(--accent)}.muted{color:var(--muted);font-size:.9rem}
+main{max-width:420px;width:calc(100%% - 32px);padding:32px 24px;text-align:center}
+.badge{display:inline-block;background:var(--mint);color:#0e1512;font-weight:900;font-size:.82rem;padding:4px 12px;border-radius:99px;margin-bottom:14px}
+h1{font-size:1.6rem;margin:0 0 8px}.price{font-size:1.5rem;font-weight:800;color:var(--accent);margin:14px 0 20px}
+.cta{display:inline-block;width:100%%;box-sizing:border-box;background:var(--mint);color:#0e1512;text-decoration:none;font-weight:800;padding:14px 20px;border-radius:14px;margin:8px 0 14px}
+.muted{color:var(--muted);font-size:.9rem}.link{color:var(--accent);font-weight:700}
 </style></head><body><main>%s</main></body></html>`, html.EscapeString(title), body)
 }
