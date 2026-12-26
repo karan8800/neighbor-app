@@ -90,6 +90,7 @@ class _RootState extends State<_Root> {
       case AppPhase.starting:
         return BrandSplash(
           offline: !s.online && Api.instance.token != null,
+          message: s.startupError,
           onRetry: () => unawaited(s.refresh()),
           onLogout: () => unawaited(s.logout()),
         );
