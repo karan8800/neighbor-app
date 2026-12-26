@@ -5,6 +5,14 @@ name: Publish Android update
 on:
   push:
     branches: [main]
+    paths:
+      - 'mobile/**'
+      - 'tools/android_release.py'
+      - 'tools/publish_android_release.py'
+      - 'tools/sign_android_release.py'
+      - 'tools/check_release.py'
+      - '.github/workflows/android-release.yml'
+      - '.github/workflows/android.yml'
   workflow_dispatch:
     inputs:
       notes:
