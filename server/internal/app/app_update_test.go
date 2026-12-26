@@ -523,3 +523,46 @@ func TestAppUpdateRejectsRedirectAttacks(t *testing.T) {
 		}
 	}
 }
+
+func TestAppUpdateDirectRedirectsWithoutProxyingAPK(t *testing.T) {
+	t.Run("redirects without reading APK bytes or holding slot", func(t *testing.T) {
+		var cdnCalls atomic.Int32
+		const signed = "https://release-assets.githubusercontent.com/private.apk?signature=short"
+		a := updateTestApp(t, func(r *http.Request) (*http.Response, error) {
+			if r.URL.Host == "release-assets.githubusercontent.com" {
+				cdnCalls.Add(1)
+				return updateTestResponse(r, 200, "apkbytes"), nil
+			}
+			if strings.HasSuffix(r.URL.Path, "/assets/201") {
+				resp := updateTestResponse(r, 302, "")
+				resp.Header.Set("Location", signed)
+				return resp, nil
+			}
+			return nil, nil
+		})
+		for range cap(a.updates.downloads) {
+			a.updates.downloads <- struct{}{}
+		}
+		w := updateTestRequest(a, "/v1/app-update/apk/101/201?direct=1")
+		if w.Code != http.StatusTemporaryRedirect || w.Header().Get("Location") != signed || w.Header().Get("Cache-Control") != "no-store" || w.Body.Len() != 0 {
+			t.Fatalf("unexpected direct response: code %d loc %q cc %q body %q", w.Code, w.Header().Get("Location"), w.Header().Get("Cache-Control"), w.Body.String())
+		}
+		if cdnCalls.Load() != 0 {
+			t.Fatalf("server proxied APK bytes during direct redirect: %d calls", cdnCalls.Load())
+		}
+	})
+	t.Run("rejects disallowed redirect host", func(t *testing.T) {
+		a := updateTestApp(t, func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "/assets/201") {
+				resp := updateTestResponse(r, 302, "")
+				resp.Header.Set("Location", "https://evil.invalid/app.apk")
+				return resp, nil
+			}
+			return nil, nil
+		})
+		w := updateTestRequest(a, "/v1/app-update/apk/101/201?direct=1")
+		if w.Code != http.StatusServiceUnavailable || w.Header().Get("Location") != "" {
+			t.Fatalf("unsafe direct redirect allowed: code %d loc %q", w.Code, w.Header().Get("Location"))
+		}
+	})
+}

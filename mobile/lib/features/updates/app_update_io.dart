@@ -114,6 +114,69 @@ class HttpAppUpdateTransport implements AppUpdateTransport {
     return response;
   }
 
+  bool _allowedDirectAssetUri(Uri uri) {
+    final local =
+        allowLocalhostForTests &&
+        {'localhost', '127.0.0.1', '::1'}.contains(uri.host) &&
+        uri.scheme == 'http';
+    if (local) return uri.userInfo.isEmpty && !uri.hasFragment;
+    if (uri.scheme != 'https' ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasFragment ||
+        (uri.hasPort && uri.port != 443)) {
+      return false;
+    }
+    return const {
+      'release-assets.githubusercontent.com',
+      'objects.githubusercontent.com',
+      'github-releases.githubusercontent.com',
+    }.contains(uri.host.toLowerCase());
+  }
+
+  Future<HttpClientResponse> _directDownloadResponse(
+    HttpClient client,
+    Uri start,
+  ) async {
+    var current = start;
+    for (var hops = 0; ; hops++) {
+      final request = await client.getUrl(current);
+      request.followRedirects = false;
+      request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+      final response = await request.close();
+      final status = response.statusCode;
+      if (const {301, 302, 303, 307, 308}.contains(status)) {
+        final location = response.headers.value(HttpHeaders.locationHeader);
+        await response.drain<void>();
+        if (hops >= 3 || location == null || location.trim().isEmpty) {
+          throw const AppUpdateException(
+            'The update could not be downloaded. Please retry later.',
+          );
+        }
+        final target = Uri.tryParse(location.trim());
+        if (target == null ||
+            !target.hasScheme ||
+            !_allowedDirectAssetUri(target)) {
+          throw const AppUpdateException(
+            'The update redirect is not allowed.',
+          );
+        }
+        current = target;
+        continue;
+      }
+      if (status != HttpStatus.ok) {
+        throw const AppUpdateException(
+          'The update could not be downloaded. Please retry later.',
+        );
+      }
+      if (response.headers.value(HttpHeaders.contentEncodingHeader) != null &&
+          response.headers.value(HttpHeaders.contentEncodingHeader) !=
+              'identity') {
+        throw const AppUpdateException('The update response is not supported.');
+      }
+      return response;
+    }
+  }
+
   @override
   Future<AppUpdateRelease?> fetch(UpdateCancellation cancellation) =>
       _request(cancellation, metadataTimeout, (client) async {
@@ -142,7 +205,10 @@ class HttpAppUpdateTransport implements AppUpdateTransport {
     UpdateCancellation cancellation,
     void Function(int bytes) onProgress,
   ) => _request(cancellation, downloadTimeout, (client) async {
-    final response = await _response(client, _uri(release.downloadPath));
+    final directUri = _uri(
+      release.downloadPath,
+    ).replace(queryParameters: const {'direct': '1'});
+    final response = await _directDownloadResponse(client, directUri);
     if (response.contentLength != -1 &&
         response.contentLength != release.apkSize) {
       throw const AppUpdateException(

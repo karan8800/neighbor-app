@@ -185,12 +185,37 @@ func (a *App) serveAppUpdateDownload(w http.ResponseWriter, r *http.Request, sta
 		chi.URLParam(r, "assetID") != strconv.FormatInt(release.assetID, 10) {
 		return errf(http.StatusNotFound, "update_changed", "This update is no longer available. Please check for updates again.")
 	}
+	direct := r.URL.Query().Get("direct") == "1"
+	if direct {
+		ctx, cancel := context.WithTimeout(r.Context(), appUpdateTimeout)
+		defer cancel()
+		signedURL, fallbackResp, err := state.resolveAssetRedirect(ctx, release.assetID)
+		if err != nil {
+			return errf(http.StatusServiceUnavailable, "update_unavailable", "The update could not be downloaded. Please try again later.")
+		}
+		if signedURL != "" {
+			// Hand back the short-lived GitHub CDN URL so the APK bypasses Render's bandwidth quota.
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Location", signedURL)
+			w.WriteHeader(http.StatusTemporaryRedirect)
+			return nil
+		}
+		defer fallbackResp.Body.Close()
+		select {
+		case state.downloads <- struct{}{}:
+			defer func() { <-state.downloads }()
+		default:
+			w.Header().Set("Retry-After", "30")
+			return errf(http.StatusServiceUnavailable, "update_busy", "Many people are downloading this update. Please try shortly.")
+		}
+		return streamAppUpdateAPK(w, fallbackResp, release.APKSize, state.downloadFilename)
+	}
 	select {
 	case state.downloads <- struct{}{}:
 		defer func() { <-state.downloads }()
 	default:
 		w.Header().Set("Retry-After", "30")
-		return errf(http.StatusServiceUnavailable, "update_busy", "Many people are downloading this update. Please try again shortly.")
+		return errf(http.StatusServiceUnavailable, "update_busy", "Many people are downloading this update. Please try shortly.")
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), appUpdateTimeout)
 	defer cancel()
@@ -199,7 +224,11 @@ func (a *App) serveAppUpdateDownload(w http.ResponseWriter, r *http.Request, sta
 		return errf(http.StatusServiceUnavailable, "update_unavailable", "The update could not be downloaded. Please try again later.")
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || resp.ContentLength != release.APKSize ||
+	return streamAppUpdateAPK(w, resp, release.APKSize, state.downloadFilename)
+}
+
+func streamAppUpdateAPK(w http.ResponseWriter, resp *http.Response, size int64, filename string) error {
+	if resp.StatusCode != http.StatusOK || resp.ContentLength != size ||
 		(resp.Header.Get("Content-Encoding") != "" && resp.Header.Get("Content-Encoding") != "identity") {
 		return errf(http.StatusServiceUnavailable, "update_unavailable", "The update could not be downloaded. Please try again later.")
 	}
@@ -208,10 +237,10 @@ func (a *App) serveAppUpdateDownload(w http.ResponseWriter, r *http.Request, sta
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(appUpdateTimeout))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/vnd.android.package-archive")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+state.downloadFilename+`"`)
-	w.Header().Set("Content-Length", strconv.FormatInt(release.APKSize, 10))
+	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.WriteHeader(http.StatusOK)
-	_, _ = io.CopyN(w, resp.Body, release.APKSize)
+	_, _ = io.CopyN(w, resp.Body, size)
 	return nil
 }
 
@@ -438,6 +467,30 @@ func (s *appUpdateState) githubRequest(ctx context.Context, raw string, binary b
 		return nil, errAppUpdateUpstream
 	}
 	return resp, nil
+}
+
+func (s *appUpdateState) resolveAssetRedirect(ctx context.Context, id int64) (string, *http.Response, error) {
+	if id <= 0 {
+		return "", nil, errAppUpdateUpstream
+	}
+	resp, err := s.githubRequest(ctx, fmt.Sprintf("https://api.github.com/repos/%s/releases/assets/%d", s.repo, id), true)
+	if err != nil {
+		return "", nil, err
+	}
+	switch resp.StatusCode {
+	case 301, 302, 303, 307, 308:
+		u, err := resp.Location()
+		resp.Body.Close()
+		if err != nil || !allowedUpdateAssetURL(u) {
+			return "", nil, errAppUpdateUpstream
+		}
+		return u.String(), nil, nil
+	case http.StatusOK:
+		return "", resp, nil
+	default:
+		resp.Body.Close()
+		return "", nil, errAppUpdateUpstream
+	}
 }
 
 func (s *appUpdateState) getAsset(ctx context.Context, id int64) (*http.Response, error) {

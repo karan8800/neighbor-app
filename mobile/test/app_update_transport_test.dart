@@ -206,4 +206,56 @@ void main() {
       isEmpty,
     );
   });
+
+  test('download follows allowlisted direct redirect without auth headers', () async {
+    final cdn = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final cdnSub = cdn.listen((req) async {
+      expect(req.headers.value(HttpHeaders.authorizationHeader), isNull);
+      expect(req.headers.value(HttpHeaders.cookieHeader), isNull);
+      req.response.contentLength = 4;
+      req.response.add([9, 8, 7, 6]);
+      await req.response.close();
+    });
+    addTearDown(() async {
+      await cdnSub.cancel();
+      await cdn.close(force: true);
+    });
+    var apiHits = 0;
+    handler = (request) async {
+      apiHits++;
+      expect(request.uri.queryParameters['direct'], '1');
+      request.response.statusCode = HttpStatus.temporaryRedirect;
+      request.response.headers.set(
+        HttpHeaders.locationHeader,
+        'http://127.0.0.1:${cdn.port}/neighbordoor.apk',
+      );
+      await request.response.close();
+    };
+    final path = await transport.download(
+      release(4),
+      UpdateCancellation(),
+      (_) {},
+    );
+    expect(apiHits, 1);
+    expect(await File(path).readAsBytes(), [9, 8, 7, 6]);
+    await transport.remove(path);
+  });
+
+  test('download rejects redirects to disallowed hosts without following', () async {
+    var apiHits = 0;
+    handler = (request) async {
+      apiHits++;
+      request.response.statusCode = HttpStatus.temporaryRedirect;
+      request.response.headers.set(
+        HttpHeaders.locationHeader,
+        'https://evil.invalid/neighbordoor.apk',
+      );
+      await request.response.close();
+    };
+    await expectLater(
+      transport.download(release(4), UpdateCancellation(), (_) {}),
+      throwsA(isA<AppUpdateException>()),
+    );
+    expect(apiHits, 1);
+  });
 }
