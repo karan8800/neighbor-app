@@ -10,11 +10,12 @@ import 'json.dart';
 
 /// An error from the server (or from the network) with a message that can be shown to people.
 class ApiException implements Exception {
-  ApiException(this.code, this.message, [this.status = 0]);
+  ApiException(this.code, this.message, [this.status = 0, this.detail]);
 
   final String code;
   final String message;
   final int status;
+  final String? detail;
 
   bool get isAuthLost =>
       code == 'unauthorized' || code == 'signed_out_elsewhere';
@@ -165,8 +166,14 @@ class Api {
       return b.takeBytes();
     } on ApiException {
       rethrow;
+    } on TimeoutException {
+      throw ApiException('unavailable', errorWords['unavailable']!, 0, 'timeout');
+    } on HandshakeException {
+      throw ApiException('unavailable', errorWords['unavailable']!, 0, 'tls');
+    } on SocketException {
+      throw ApiException('unavailable', errorWords['unavailable']!, 0, 'network');
     } on Object {
-      throw ApiException('unavailable', errorWords['unavailable']!);
+      throw ApiException('unavailable', errorWords['unavailable']!, 0, 'error');
     }
   }
 
@@ -250,8 +257,14 @@ class Api {
       }
       res = await req.close().timeout(timeout);
       text = await res.transform(utf8.decoder).join().timeout(timeout);
+    } on TimeoutException {
+      throw ApiException('unavailable', errorWords['unavailable']!, 0, 'timeout');
+    } on HandshakeException {
+      throw ApiException('unavailable', errorWords['unavailable']!, 0, 'tls');
+    } on SocketException {
+      throw ApiException('unavailable', errorWords['unavailable']!, 0, 'network');
     } on Object {
-      throw ApiException('unavailable', errorWords['unavailable']!);
+      throw ApiException('unavailable', errorWords['unavailable']!, 0, 'error');
     }
     Object? data;
     if (text.isNotEmpty) {

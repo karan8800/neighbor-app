@@ -13,8 +13,9 @@ const kBrandInk = Color(0xFF000000);
 /// When [offline] is true (first load failed), it stays on the splash with a Retry action
 /// instead of falling back into an empty home screen.
 class BrandSplash extends StatelessWidget {
-  const BrandSplash({super.key, this.offline = false, this.onRetry, this.onLogout});
+  const BrandSplash({super.key, this.offline = false, this.message, this.onRetry, this.onLogout});
   final bool offline;
+  final String? message;
   final VoidCallback? onRetry, onLogout;
 
   @override
@@ -57,10 +58,10 @@ class BrandSplash extends StatelessWidget {
                 ),
                 if (offline) ...[
                   const SizedBox(height: 20),
-                  const Text(
-                    "Couldn't reach the server.\nRetrying automatically…",
+                  Text(
+                    message ?? "Couldn't reach the server.\nRetrying automatically…",
                     textAlign: TextAlign.center,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontFamily: 'DMSans',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,

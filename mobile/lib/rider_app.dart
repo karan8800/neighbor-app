@@ -71,8 +71,8 @@ class _RiderRootState extends State<_RiderRoot> {
 
   void _syncRetry(AppStore s, bool needRetry) {
     if (needRetry) {
-      _retry ??= Timer.periodic(const Duration(seconds: 4), (_) {
-        if (mounted && !s.loaded && Api.instance.token != null) unawaited(s.refresh());
+      _retry ??= Timer.periodic(const Duration(seconds: 8), (_) {
+        if (mounted && !s.loaded && Api.instance.token != null) unawaited(s.refresh(fromRetry: true));
       });
     } else {
       _retry?.cancel();
@@ -96,6 +96,7 @@ class _RiderRootState extends State<_RiderRoot> {
       case AppPhase.starting:
         return _RiderSplash(
           offline: !s.online && Api.instance.token != null,
+          message: s.startupError,
           onRetry: () => unawaited(s.refresh()),
           onLogout: () => unawaited(s.logout()),
         );
@@ -105,6 +106,7 @@ class _RiderRootState extends State<_RiderRoot> {
         if (!s.loaded && Api.instance.token != null) {
           return _RiderSplash(
             offline: !s.online,
+            message: s.startupError,
             onRetry: () => unawaited(s.refresh()),
             onLogout: () => unawaited(s.logout()),
           );
@@ -121,8 +123,9 @@ class _RiderRootState extends State<_RiderRoot> {
 }
 
 class _RiderSplash extends StatelessWidget {
-  const _RiderSplash({required this.offline, required this.onRetry, required this.onLogout});
+  const _RiderSplash({required this.offline, this.message, required this.onRetry, required this.onLogout});
   final bool offline;
+  final String? message;
   final VoidCallback onRetry, onLogout;
 
   @override
@@ -172,10 +175,10 @@ class _RiderSplash extends StatelessWidget {
                 ),
                 if (offline) ...[
                   const SizedBox(height: 20),
-                  const Text(
-                    "Couldn't reach the server.\nRetrying automatically…",
+                  Text(
+                    message ?? "Couldn't reach the server.\nRetrying automatically…",
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontFamily: 'DMSans', fontSize: 14, fontWeight: FontWeight.w600, color: kBrandInk),
+                    style: const TextStyle(fontFamily: 'DMSans', fontSize: 14, fontWeight: FontWeight.w600, color: kBrandInk),
                   ),
                   const SizedBox(height: 16),
                   FilledButton(

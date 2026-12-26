@@ -54,6 +54,8 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
 
   /// False while the server can't be reached.
   bool online = true;
+  /// Clear startup failure hint shown on the splash screen while retrying.
+  String? startupError;
   bool _loadedOnce = false;
   bool get loaded => _loadedOnce;
   bool _endingSession = false;
@@ -126,9 +128,9 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     }
     Api.instance.token = token;
     await refresh();
-    if (phase == AppPhase.starting && Api.instance.token != null && !_loadedOnce) {
+    if (phase == AppPhase.starting && Api.instance.token != null && !_loadedOnce && _retryTimer == null) {
       // Never enter an empty default shell (wrong app mode) before the first /feed succeeds.
-      _startRetryTimer();
+      _scheduleRetry();
     }
   }
 
@@ -138,6 +140,8 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     _endingSession = false;
     _wsTries = 0;
     _loadedOnce = false;
+    startupError = null;
+    _retryTries = 0;
     me = Me();
     posts = {};
     Api.instance.token = token;
@@ -151,7 +155,7 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     await refresh();
     if (phase != AppPhase.live && Api.instance.token != null && !_loadedOnce) {
       _setPhase(AppPhase.starting);
-      _startRetryTimer();
+      if (_retryTimer == null) _scheduleRetry();
     }
   }
 
@@ -184,6 +188,9 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     posts = {};
     people = {};
     _loadedOnce = false;
+    startupError = null;
+    _retryTries = 0;
+    online = true;
     Cart.instance
         .clear(); // a shared phone must not hand the next person this cart
     Prefs.instance.set('food:address', null);
@@ -268,6 +275,7 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   /// Changes on every login and logout, so a feed (or socket) that was on its way for the old
   /// session can't bring it back.
   int _session = 0;
+  int _retryTries = 0;
   Timer? _feedTimer, _pollTimer, _retryTimer;
 
   void scheduleRefresh([Duration delay = const Duration(milliseconds: 250)]) {
@@ -275,11 +283,34 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     _feedTimer = Timer(delay, () => unawaited(refresh()));
   }
 
-  Future<void> refresh() async {
+  String _formatStartupError(ApiException e) {
+    if (e.status == 429 || e.code == 'rate_limited') {
+      return 'Too many requests right now.\nWaiting a moment… (HTTP 429)';
+    }
+    if (e.status == 502 || e.status == 503 || e.status == 504) {
+      return 'Server is waking up or restarting.\nRetrying automatically… (HTTP ${e.status})';
+    }
+    if (e.status >= 500) {
+      return 'Server hit a temporary error.\nRetrying automatically… (HTTP ${e.status})';
+    }
+    return switch (e.detail) {
+      'timeout' => 'Server is waking up or slow.\nRetrying automatically… (timeout)',
+      'tls' => 'Secure connection failed.\nCheck phone date/time or network… (TLS)',
+      'network' => 'No internet or server unreachable.\nRetrying automatically… (network)',
+      _ => "Couldn't reach the server.\nRetrying automatically…${e.status > 0 ? ' (HTTP ${e.status})' : ''}",
+    };
+  }
+
+  Future<void> refresh({bool fromRetry = false}) async {
     if (Api.instance.token == null) return;
     if (_feedBusy) {
-      _feedAgain = true;
+      // Background retry ticks must not queue another immediate request after a slow failure.
+      if (!fromRetry) _feedAgain = true;
       return;
+    }
+    if (!fromRetry) {
+      _retryTimer?.cancel();
+      _retryTimer = null;
     }
     _feedBusy = true;
     final session = _session;
@@ -296,6 +327,8 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
       }
       _apply(f);
       online = true;
+      startupError = null;
+      _retryTries = 0;
       if (phase != AppPhase.live) {
         phase = AppPhase.live;
         _startTimers();
@@ -304,6 +337,10 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     } on ApiException catch (e) {
       if (!e.isAuthLost && session == _session) {
         online = false;
+        if (!_loadedOnce) startupError = _formatStartupError(e);
+        if (phase == AppPhase.starting && !_loadedOnce) {
+          _scheduleRetry(rateLimited: e.status == 429 || e.code == 'rate_limited');
+        }
         notifyListeners();
       }
     } finally {
@@ -346,13 +383,15 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     _loadedOnce = true;
   }
 
-  void _startRetryTimer() {
+  void _scheduleRetry({bool rateLimited = false}) {
     _retryTimer?.cancel();
-    _retryTimer = Timer.periodic(const Duration(seconds: 4), (_) {
-      if (_foreground &&
-          phase == AppPhase.starting &&
-          Api.instance.token != null) {
-        unawaited(refresh());
+    const backoff = [3, 5, 8, 12];
+    final secs = rateLimited ? 15 : backoff[_retryTries.clamp(0, backoff.length - 1)];
+    if (!rateLimited && _retryTries < backoff.length - 1) _retryTries++;
+    _retryTimer = Timer(Duration(seconds: secs), () {
+      _retryTimer = null;
+      if (_foreground && phase == AppPhase.starting && Api.instance.token != null && !_loadedOnce) {
+        unawaited(refresh(fromRetry: true));
       }
     });
   }
@@ -360,6 +399,7 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
   void _startTimers() {
     _retryTimer?.cancel();
     _retryTimer = null;
+    _retryTries = 0;
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(const Duration(seconds: 45), (_) {
       if (_foreground) unawaited(refresh());

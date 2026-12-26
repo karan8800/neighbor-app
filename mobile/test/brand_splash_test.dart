@@ -56,4 +56,24 @@ void main() {
     expect(logouts, 1);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('offline splash renders custom startup diagnostic message', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: BrandSplash(
+          offline: true,
+          message: 'Server is waking up or slow.\nRetrying automatically… (timeout)',
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.textContaining('waking up'), findsOneWidget);
+    expect(find.textContaining('(timeout)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
