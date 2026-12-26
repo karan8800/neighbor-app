@@ -396,14 +396,22 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
+  static const _pollConnected = Duration(minutes: 3);
+  static const _pollDisconnected = Duration(seconds: 45);
+
+  void _resetPollTimer() {
+    _pollTimer?.cancel();
+    final every = _ws != null ? _pollConnected : _pollDisconnected;
+    _pollTimer = Timer.periodic(every, (_) {
+      if (_foreground) unawaited(refresh());
+    });
+  }
+
   void _startTimers() {
     _retryTimer?.cancel();
     _retryTimer = null;
     _retryTries = 0;
-    _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(seconds: 45), (_) {
-      if (_foreground) unawaited(refresh());
-    });
+    _resetPollTimer();
     _connectSocket();
   }
 
@@ -453,6 +461,7 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
       ws.pingInterval = const Duration(seconds: 25);
       _ws = ws;
       _wsTries = 0;
+      _resetPollTimer();
       scheduleRefresh();
       _wsSub = ws.listen(
         _onSocket,
@@ -516,6 +525,7 @@ class AppStore extends ChangeNotifier with WidgetsBindingObserver {
     if (phase != AppPhase.live || Api.instance.token == null || !_foreground) {
       return;
     }
+    _resetPollTimer();
     _wsRetry?.cancel();
     final secs = (1 << _wsTries.clamp(0, 5)).clamp(1, 30);
     _wsTries++;

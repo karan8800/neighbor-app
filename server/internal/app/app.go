@@ -111,7 +111,7 @@ func (a *App) Start(ctx context.Context) {
 
 func (a *App) Routes() http.Handler {
 	r := chi.NewRouter()
-	r.Use(a.requestID, a.recoverer, a.logRequests, securityHeaders)
+	r.Use(a.requestID, a.recoverer, a.logRequests, securityHeaders, a.gzipResponses)
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
