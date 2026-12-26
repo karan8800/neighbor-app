@@ -32,7 +32,7 @@ class FoodReelsScreen extends StatefulWidget {
   State<FoodReelsScreen> createState() => _FoodReelsScreenState();
 }
 
-class _FoodReelsScreenState extends State<FoodReelsScreen> with WidgetsBindingObserver {
+class _FoodReelsScreenState extends State<FoodReelsScreen> with WidgetsBindingObserver, RouteAware {
   late final FoodApi _api = widget.api ?? FoodApi.instance;
   late final FoodCart _cart = widget.cart ?? FoodCart.instance;
   final _pages = PageController();
@@ -43,6 +43,8 @@ class _FoodReelsScreenState extends State<FoodReelsScreen> with WidgetsBindingOb
   bool _first = true;
   bool _muted = false;
   bool _appActive = true;
+  bool _covered = false;
+  PageRoute<dynamic>? _route;
   int _index = 0;
   String? _error;
 
@@ -52,6 +54,28 @@ class _FoodReelsScreenState extends State<FoodReelsScreen> with WidgetsBindingOb
     WidgetsBinding.instance.addObserver(this);
     foodTab.addListener(_onTabChanged);
     unawaited(_load(reset: true));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute<dynamic> && route != _route) {
+      if (_route != null) appRouteObserver.unsubscribe(this);
+      _route = route;
+      _covered = !route.isCurrent;
+      appRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPushNext() {
+    if (!_covered && mounted) setState(() => _covered = true);
+  }
+
+  @override
+  void didPopNext() {
+    if (_covered && mounted) setState(() => _covered = false);
   }
 
   @override
@@ -70,6 +94,7 @@ class _FoodReelsScreenState extends State<FoodReelsScreen> with WidgetsBindingOb
 
   @override
   void dispose() {
+    if (_route != null) appRouteObserver.unsubscribe(this);
     foodTab.removeListener(_onTabChanged);
     WidgetsBinding.instance.removeObserver(this);
     _pages.dispose();
@@ -205,7 +230,7 @@ class _FoodReelsScreenState extends State<FoodReelsScreen> with WidgetsBindingOb
       );
     }
 
-    final onReelsTab = foodTab.value == FoodTab.reels && _appActive;
+    final onReelsTab = foodTab.value == FoodTab.reels && _appActive && !_covered;
     return ColoredBox(
       color: Colors.black,
       child: Stack(

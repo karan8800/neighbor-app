@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neighbor/food/api.dart';
 import 'package:neighbor/food/cart.dart';
@@ -12,6 +13,7 @@ import 'package:neighbor/food/reels/reels_screen.dart';
 import 'package:neighbor/food/session.dart';
 import 'package:neighbor/food/theme.dart';
 import 'package:neighbor/food/widgets.dart';
+import 'package:neighbor/ui/widgets.dart';
 
 class _FakeReelsApi extends FoodApi {
   _FakeReelsApi({this.page, this.summary});
@@ -179,6 +181,67 @@ void main() {
     expect(find.text('11 s'), findsOneWidget);
     expect(find.text('Cheese Corn Pizza'), findsOneWidget);
     expect(find.text('Order'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('FoodReelsScreen pauses playback when covered by Cart and resumes on back', (tester) async {
+    foodTab.value = FoodTab.reels;
+    addTearDown(() => foodTab.value = FoodTab.home);
+    const channel = MethodChannel('neighbor/reel_video');
+    final playingEvents = <bool>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      final args = call.arguments;
+      if (call.method == 'create') return <String, Object?>{'id': 7};
+      if (call.method == 'setPlaying' && args is Map && args['playing'] is bool) {
+        playingEvents.add(args['playing'] as bool);
+      }
+      return true;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+    final api = _FakeReelsApi(
+      page: const FoodReelsPage(
+        enabled: true,
+        items: [
+          FoodReel(
+            id: 'v_promo1',
+            status: 'live',
+            source: 'restaurant',
+            verifiedOrder: false,
+            durationMs: 11000,
+            caption: 'Cheese corn pizza is hot!',
+            videoUrl: 'https://acct.r2.cloudflarestorage.com/neighbordoor-reels/a.mp4',
+            authorNick: 'Krsna',
+            restaurantId: 'k_hello1',
+            restaurantName: 'Hello Pizza cafe',
+            item: _pizza,
+          ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: foodTheme(Brightness.light),
+        navigatorObservers: [appRouteObserver],
+        home: Scaffold(body: FoodReelsScreen(onExplore: () {}, api: api, cart: FoodCart())),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(playingEvents, isNotEmpty);
+    expect(playingEvents.last, isTrue);
+
+    await tester.tap(find.text('Order'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Your cart'), findsOneWidget);
+    expect(playingEvents.last, isFalse);
+
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(playingEvents.last, isTrue);
     expect(tester.takeException(), isNull);
   });
 

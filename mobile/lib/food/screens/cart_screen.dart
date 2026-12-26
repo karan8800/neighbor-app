@@ -260,7 +260,7 @@ class _FoodCartScreenState extends State<FoodCartScreen> {
                               Text(
                                 _cart.qtyOf(d.id) > 1
                                     ? '${rupees(d.pricePaise)} each · ${rupees(d.pricePaise * _cart.qtyOf(d.id))}'
-                                    : '${rupees(d.pricePaise)} · ${d.portion}',
+                                    : (d.portion.trim().isEmpty ? rupees(d.pricePaise) : '${rupees(d.pricePaise)} · ${d.portion.trim()}'),
                                 style: tt.bodySmall?.copyWith(color: c.muted),
                               ),
                             ],

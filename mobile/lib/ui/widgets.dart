@@ -14,6 +14,7 @@ import 'theme.dart';
 /// The app's navigator and toast host, for the few places that have no BuildContext.
 final navigatorKey = GlobalKey<NavigatorState>();
 final messengerKey = GlobalKey<ScaffoldMessengerState>();
+final appRouteObserver = RouteObserver<PageRoute<dynamic>>();
 
 // ---------------------------------------------------------------- store access
 
