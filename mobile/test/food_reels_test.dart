@@ -8,6 +8,7 @@ import 'package:neighbor/food/cart.dart';
 import 'package:neighbor/food/models.dart';
 import 'package:neighbor/food/reels/commissions_screen.dart';
 import 'package:neighbor/food/reels/food_share.dart';
+import 'package:neighbor/food/reels/make_reel_screen.dart';
 import 'package:neighbor/food/reels/mp4_probe.dart';
 import 'package:neighbor/food/reels/reels_screen.dart';
 import 'package:neighbor/food/session.dart';
@@ -277,6 +278,32 @@ void main() {
     expect(find.text('₹40'), findsOneWidget);
     expect(find.text('REEL'), findsOneWidget);
     expect(find.text('PENDING PAYOUT'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('MakeReelScreen offers direct camera recording and gallery choice', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const order = FoodOrder(
+      id: 'o_test1',
+      ref: 'ND-100023',
+      status: 'delivered',
+      restaurantId: 'k_hello1',
+      restaurantName: 'Hello Pizza cafe',
+      bill: FoodBill(),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: foodTheme(Brightness.light),
+        home: MakeReelScreen(order: order, api: _FakeReelsApi()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Record video'), findsOneWidget);
+    expect(find.text('Choose from gallery'), findsOneWidget);
+    expect(find.text('Submit reel'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

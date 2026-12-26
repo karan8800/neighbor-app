@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/api.dart';
@@ -41,6 +42,7 @@ class _MakeReelScreenState extends State<MakeReelScreen> {
   String _stage = '';
   String? _error;
   bool _busy = false;
+  bool _picking = false;
 
   @override
   void dispose() {
@@ -48,30 +50,59 @@ class _MakeReelScreenState extends State<MakeReelScreen> {
     super.dispose();
   }
 
-  Future<void> _pickVideo() async {
-    setState(() => _error = null);
-    final picked = await ImagePicker().pickVideo(source: ImageSource.gallery, maxDuration: const Duration(seconds: 30));
-    if (picked == null || !mounted) return;
-    final file = File(picked.path);
-    final bytes = await file.length();
-    final info = await probeMp4File(file);
-    final err = validateReelFile(bytes: bytes, info: info);
-    if (!mounted) return;
-    if (err != null) {
-      setState(() {
-        _file = null;
-        _bytes = 0;
-        _durationMs = null;
-        _error = err;
-      });
-      return;
-    }
+  Future<void> _pickVideo(ImageSource source) async {
+    if (_busy || _picking) return;
     setState(() {
-      _file = file;
-      _bytes = bytes;
-      _durationMs = info.durationMs;
+      _picking = true;
       _error = null;
     });
+    try {
+      final picked = await ImagePicker().pickVideo(
+        source: source,
+        preferredCameraDevice: CameraDevice.rear,
+        maxDuration: const Duration(seconds: 30),
+      );
+      if (picked == null || !mounted) return;
+      final file = File(picked.path);
+      final bytes = await file.length();
+      final info = await probeMp4File(file);
+      final err = validateReelFile(bytes: bytes, info: info);
+      if (!mounted) return;
+      if (err != null) {
+        setState(() {
+          _file = null;
+          _bytes = 0;
+          _durationMs = null;
+          _error = err;
+        });
+        return;
+      }
+      setState(() {
+        _file = file;
+        _bytes = bytes;
+        _durationMs = info.durationMs;
+        _error = null;
+      });
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      final msg = e.message?.trim() ?? '';
+      setState(() {
+        _error = msg.isNotEmpty
+            ? msg
+            : (source == ImageSource.camera
+                  ? "Couldn't open the camera. Allow access in Settings and try again."
+                  : "Couldn't open the gallery. Allow access in Settings and try again.");
+      });
+    } on Object {
+      if (!mounted) return;
+      setState(() {
+        _error = source == ImageSource.camera
+            ? "Couldn't read the recorded video. Please try again."
+            : "Couldn't read that video file. Please choose another MP4.";
+      });
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
   }
 
   Future<void> _putToR2(FoodReelUpload upload, File file) async {
@@ -183,10 +214,26 @@ class _MakeReelScreenState extends State<MakeReelScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : _pickVideo,
-                  icon: const Icon(Icons.video_file_outlined),
-                  label: Text(_file == null ? 'Choose MP4 video' : 'Change video'),
+                Wrap(
+                  spacing: Sp.x2,
+                  runSpacing: Sp.x2,
+                  children: [
+                    FilledButton.tonalIcon(
+                      onPressed: (_busy || _picking) ? null : () => unawaited(_pickVideo(ImageSource.camera)),
+                      icon: const Icon(Icons.videocam_outlined),
+                      label: Text(_file == null ? 'Record video' : 'Record again'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: (_busy || _picking) ? null : () => unawaited(_pickVideo(ImageSource.gallery)),
+                      icon: const Icon(Icons.video_library_outlined),
+                      label: Text(_file == null ? 'Choose from gallery' : 'Choose another'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: Sp.x2),
+                Text(
+                  'Tip: Record in 720p or 1080p so a 30 s video stays under 40 MB.',
+                  style: tt.bodySmall?.copyWith(color: c.muted),
                 ),
                 if (_file != null && _durationMs != null) ...[
                   const SizedBox(height: Sp.x2),
@@ -199,7 +246,7 @@ class _MakeReelScreenState extends State<MakeReelScreen> {
                   for (final d in _dishes)
                     InkWell(
                       borderRadius: BorderRadius.circular(Rd.m),
-                      onTap: _busy ? null : () => setState(() => _itemId = d.itemId),
+                      onTap: (_busy || _picking) ? null : () => setState(() => _itemId = d.itemId),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: Sp.x2, horizontal: 2),
                         child: Row(
@@ -221,7 +268,7 @@ class _MakeReelScreenState extends State<MakeReelScreen> {
                 const SizedBox(height: Sp.x4),
                 TextField(
                   controller: _caption,
-                  enabled: !_busy,
+                  enabled: !_busy && !_picking,
                   maxLength: 300,
                   maxLines: 3,
                   decoration: const InputDecoration(
@@ -241,7 +288,7 @@ class _MakeReelScreenState extends State<MakeReelScreen> {
                   Text(_error!, style: tt.bodySmall?.copyWith(color: c.danger, fontWeight: FontWeight.w600)),
                 ],
                 const SizedBox(height: Sp.x4),
-                CtaButton(label: 'Submit reel', onPressed: _busy ? null : _submit),
+                CtaButton(label: 'Submit reel', onPressed: (_busy || _picking) ? null : _submit),
                 const SizedBox(height: Sp.x2),
                 Text(
                   'Our team checks every reel before it goes live. When others order from your reel, you earn commission from NeighborDoor’s fee after the restaurant is paid out.',
